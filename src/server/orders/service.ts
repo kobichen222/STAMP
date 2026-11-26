@@ -10,7 +10,7 @@ import { notify } from '../notifications';
 import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
 import { logoFiles, runProductionEngine } from '../production-engine';
-import { carrierCardFor, createShipment, datalogicsConfigured } from '../shipping/datalogics';
+import { carrierCardFor, createShipment, datalogicsConfigured, splitStreet } from '../shipping/datalogics';
 import { getStore } from '../store';
 import { canTransition, type Order, type OrderItem, type OrderStatus, type ProductionFileRef } from './types';
 
@@ -253,6 +253,8 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
   if (!method) throw new CheckoutError('שיטת משלוח לא תקינה');
   const need = addressNeed(method);
   if (need === 'full' && (!input.shipping.address?.street || !input.shipping.address?.city)) throw new CheckoutError('נא למלא כתובת למשלוח');
+  // The courier (ZigZag) does not take an address without a house number.
+  if (need === 'full' && !splitStreet(input.shipping.address!.street).house) throw new CheckoutError('נא למלא מספר בית בכתובת למשלוח');
   if (need === 'city' && !input.shipping.address?.city) throw new CheckoutError('נא למלא עיר לנקודת המסירה');
   const cart = quoteCart(
     items.map((i) => i.total),

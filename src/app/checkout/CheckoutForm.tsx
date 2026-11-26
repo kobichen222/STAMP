@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export function CheckoutForm({ shipping, paymentLabel, manual }: { shipping: ShippingMethod[]; paymentLabel: string; manual: boolean }) {
   const items = useCart();
   const router = useRouter();
-  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', companyId: '', poNumber: '', street: '', city: '', zip: '', notes: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', companyId: '', poNumber: '', street: '', house: '', city: '', zip: '', notes: '' });
   const [method, setMethod] = useState(shipping[0].id);
   const [b2b, setB2b] = useState(false);
   const [coupon, setCoupon] = useState('');
@@ -34,15 +34,22 @@ export function CheckoutForm({ shipping, paymentLabel, manual }: { shipping: Shi
     idem.current = `chk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-      if (d) setForm((f) => ({ ...f, ...d }));
+      if (d) {
+        // Older drafts kept "street and number" in one field – split the number out.
+        if (!d.house && typeof d.street === 'string') {
+          const m = /^(.*?)[\s,]+(\d+[\wא-ת]?(?:\/\d+)?)\s*$/.exec(d.street.trim());
+          if (m) Object.assign(d, { street: m[1], house: m[2] });
+        }
+        setForm((f) => ({ ...f, ...d }));
+      }
     } catch {
       /* ignore */
     }
   }, []);
   useEffect(() => {
     try {
-      const { name, phone, email, company, companyId, street, city, zip } = form;
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, phone, email, company, companyId, street, city, zip }));
+      const { name, phone, email, company, companyId, street, house, city, zip } = form;
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, phone, email, company, companyId, street, house, city, zip }));
     } catch {
       /* ignore */
     }
@@ -110,7 +117,12 @@ export function CheckoutForm({ shipping, paymentLabel, manual }: { shipping: Shi
       body: JSON.stringify({
         idempotencyKey: idem.current,
         customer: { name: form.name, phone: form.phone, email: form.email, company: form.company || undefined, companyId: form.companyId || undefined, poNumber: form.poNumber || undefined },
-        shipping: { method, address: needsAddress ? { street: form.street, city: form.city, zip: need === 'full' ? form.zip : undefined } : undefined },
+        shipping: {
+          method,
+          address: needsAddress
+            ? { street: need === 'full' ? `${form.street.trim()} ${form.house.trim()}` : form.street, city: form.city, zip: need === 'full' ? form.zip : undefined }
+            : undefined,
+        },
         couponCode: applied,
         notes: form.notes || undefined,
         items: items.map((i) => ({ productSlug: i.productSlug, design: i.design, ink: i.ink, bodyColor: i.bodyColor, quantity: i.quantity, addons: i.addons })),
@@ -253,10 +265,24 @@ export function CheckoutForm({ shipping, paymentLabel, manual }: { shipping: Shi
             </div>
           )}
           {need === 'full' && (
-            <div className="mt-4 grid animate-fade-up gap-4 sm:grid-cols-[2fr_1fr_1fr]">
-              <label>
-                <span className="label">רחוב ומספר *</span>
-                <input className="input" required value={form.street} onChange={set('street')} autoComplete="street-address" />
+            <div className="mt-4 grid animate-fade-up grid-cols-[minmax(0,1fr)_6.5rem] gap-4 sm:grid-cols-[2fr_7rem_1.4fr_1fr]">
+              <label className="min-w-0">
+                <span className="label">רחוב *</span>
+                <input className="input" required value={form.street} onChange={set('street')} autoComplete="address-line1" />
+              </label>
+              <label className="min-w-0">
+                <span className="label">מספר בית *</span>
+                <input
+                  className="input"
+                  required
+                  value={form.house}
+                  onChange={set('house')}
+                  inputMode="text"
+                  pattern="\s*\d+[\u05D0-\u05EAa-zA-Z]?(/\d+)?\s*"
+                  title="מספר בית, למשל 12, 12א או 13/4"
+                  placeholder="12"
+                  dir="ltr"
+                />
               </label>
               <label>
                 <span className="label">עיר *</span>
