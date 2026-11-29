@@ -1,41 +1,68 @@
 // NOT a 'use server' file on purpose - server-internal, shared by api.ts and the evals.
 // one turn in three stations. 1 extract: the model writes down the lines of the stamp in the customer's words and the
-// look keys asked for. 2 place: the model puts those lines into ONE closed template, or says "none". code checks after
-// each station that no word was invented and what did not get onto the stamp (check.ts).
-// a stamp that is not one of the templates is refused: the form stays exactly as it was, and the miss is logged.
-// a stamp whose template is clear is made, and the customer is told exactly which words were left out
-import { fromCustomer, hasSign, placed, sameLines, sourceLines, tokens } from './check'
-import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, templatesFor, type Form, type IconPos, type Ink, type Kind, type Msg } from './form'
+// look keys asked for. 2 place: the model puts those lines into ONE closed template - every line, and every part of a
+// line, into a slot, a tail part or the free lines - or answers "written" for a stamp that is none of the templates.
+// code checks after each station that no word was invented, that nothing is printed twice, and what did not get onto
+// the stamp (check.ts). every word the customer wrote has a place: a placement code cannot use is not refused - the
+// stamp is made from the customer's own lines ("written"), and the miss is logged. the customer is told exactly which
+// words were left out (a limit, a character no font draws, a word station 1 dropped)
+import { dropped, fromCustomer, hasSign, locate, overPrinted, placed, sameLines, signSlots, sourceLines, tokens } from './check'
+import {
+  asks,
+  badIds,
+  cleanForm,
+  getTemplate,
+  LIMITS,
+  lockedLook,
+  oddIds,
+  templatesFor,
+  WRITTEN,
+  type Form,
+  type IconPos,
+  type Ink,
+  type Kind,
+  type Level,
+  type Msg,
+  type Phone,
+  type Template,
+} from './form'
+import { unprintable } from './glyphs'
 import { isIcon } from './icons'
 import { INKS, KINDS, KIND_NAMES, sizeName } from './kinds'
 import { extractRequest, HISTORY, LOOK_KEYS, placeRequest, type Extracted, type Placed, type Said } from './prompt'
 
 export type Outcome = 'ok' | 'look' | 'chat' | 'none' | 'unread'
-// ok = content placed in a template (maybe with a look change). look = only the look changed. chat = nothing changed, Extracted.say is the answer
+// ok = content placed (maybe with a look change). look = only the look changed. chat = nothing changed, Extracted.say
+// is the answer. none = a new stamp with nothing on it that can be printed. unread = station 1's reply is not usable
 export type Turned = { say: string; form: Form | null; prev: Form | null; outcome: Outcome; text: string[]; left: string[]; why: string }
-// text = the clean text of station 1 ([] when none). left = the words of the text that did not get onto the stamp.
+// text = the clean text of station 1 ([] when none). left = the customer's words that did not get onto the stamp.
 // why = for the log and the evals: which check failed and on which words
 export type Miss = { at: string; outcome: Outcome; message: string; text: string[]; tmpl: string; why: string }
 export type Stations = { extract: (req: string) => Promise<string>; place: (req: string) => Promise<string>; log?: (m: Miss) => void }
 
 const MAX_REPLY = 12000
-const MAX_FORM = 8000
+const MAX_FORM = 16000
 export const MAX_TEXT = 4000 // one customer message; split.ts cuts its input to the same length
-const MAX_LINES = 12
-const MAX_LINE = 200
+// a bound on a reply, not a content limit: the form's own limits (form.ts LIMITS) cut later, where check B sees the cut
+const MAX_LINES = 40
+const MAX_LINE = 400
 const MAX_SAY = 600
 
 // what the customer is told. composed by code, the same words every time - only a 'chat' answer is the model's
 const SAY = {
-  none: 'אין לנו עדיין תבנית לסוג החותמת הזה, ולכן לא הכנתי אותה.',
+  none: 'לא מצאתי בהודעה טקסט שאפשר להדפיס על החותמת.',
   unread: 'לא הצלחתי להבין מה צריך להיות כתוב על החותמת. אפשר לכתוב שוב רק את מה שמופיע עליה?',
   change: 'עדכנתי את החותמת.',
   look: 'עדכנתי את המראה.',
+  written: 'הכנתי חותמת מהשורות שכתבת.',
 }
 const made = (label: string) => `הכנתי חותמת בתבנית "${label}".`
 const leftOut = (words: string[]) => `לא נכנס לחותמת: ${words.join(', ')}.`
-// a number the customer confirmed although its check digit fails: the change is in `confirmed`, not on the stamp
+// a number the customer confirmed although code asked about it: the change is in `confirmed`, not on the stamp
 const kept = (d: string) => `המספר ${d} נשאר כמו שהוא.`
+// the fixed questions about a checked number, asked by code
+const badDigit = (d: string) => `המספר ${d} לא עובר את בדיקת ספרת הביקורת — הוא נכון?`
+const oddLength = (d: string) => `במספר ${d} יש ${d.length} ספרות ולא 9 — הוא נכון?`
 
 // ---- reading the replies: everything in them is untrusted ----
 
@@ -77,7 +104,8 @@ function readExtracted(o: Record<string, unknown> | null): Extracted | null {
   for (const k of LOOK_KEYS) if (typeof rl[k] === 'string') look[k] = (rl[k] as string).trim()
   return {
     text: lines(o.text, MAX_LINES),
-    fields: lines(o.fields, LIMITS.fields),
+    // more than the form holds are passed on: cleanForm cuts them, and check B names the ones that are gone
+    fields: lines(o.fields, MAX_LINES),
     look: look as Extracted['look'],
     exact: o.exact === true,
     confirm: o.confirm === true,
@@ -85,13 +113,37 @@ function readExtracted(o: Record<string, unknown> | null): Extracted | null {
   }
 }
 
+// phones as { label, number } objects; a plain string is a phone with no label
+function phonesOf(v: unknown): Phone[] {
+  const list = typeof v === 'string' ? v.split('\n') : Array.isArray(v) ? v : []
+  return list
+    .map((x) => {
+      const o = typeof x === 'string' || typeof x === 'number' ? { number: x } : (obj(x) ?? {})
+      return { label: line(o.label), number: line(o.number) }
+    })
+    .filter((p) => p.number)
+    .slice(0, MAX_LINES)
+}
+
+// the levels of written lines: a list of 1 | 2 | 3, else null
+function levelsOf(v: unknown): Level[] | null {
+  if (!Array.isArray(v) || !v.length) return null
+  const l = v.map(Number)
+  return l.every((x) => x === 1 || x === 2 || x === 3) ? (l as Level[]) : null
+}
+
 function readPlaced(o: Record<string, unknown> | null): Placed | null {
   if (!o) return null
   const slots: Record<string, string> = {}
   for (const [k, v] of Object.entries(obj(o.slots) ?? {})) if (line(v)) slots[k] = line(v)
   const t = obj(o.tail) ?? {}
-  // more phones than the form holds are passed on: cleanForm cuts them, and check B sees the one that is gone
-  return { tmpl: line(o.tmpl), slots, tail: { address: line(t.address), phones: lines(t.phones, 6) ?? [], email: line(t.email), web: line(t.web) } }
+  // more phones or free lines than the form holds are passed on: cleanForm cuts them, and check B sees the ones gone
+  return {
+    tmpl: line(o.tmpl),
+    slots,
+    tail: { address: line(t.address), phones: phonesOf(t.phones), email: line(t.email), web: line(t.web), extra: lines(t.extra, MAX_LINES) ?? [] },
+    levels: levelsOf(o.levels),
+  }
 }
 
 // ---- the form ----
@@ -106,9 +158,9 @@ export function readForm(json: unknown): Form | null {
   }
 }
 
-// the fixed question about a number whose check digit fails - asked by code, the same words every time
+// the fixed questions about the numbers code asks about: a failing check digit, a digit count that is not 9
 export function badQuestion(form: Form | null) {
-  return form ? badIds(form).map((x) => `המספר ${x} לא עובר את בדיקת ספרת הביקורת — הוא נכון?`).join(' ') : ''
+  return form ? [...badIds(form).map(badDigit), ...oddIds(form).map(oddLength)].join(' ') : ''
 }
 
 function sameTokens(a: string[], b: string[]) {
@@ -162,6 +214,66 @@ function numbersIn(text: string) {
     .filter(Boolean)
 }
 
+// ---- placing ----
+
+// a place in station 1's lines as one number: earlier lines first, then earlier tokens in a line
+const at = (p: [number, number]) => p[0] * 10000 + p[1]
+
+// the free lines of a placement, by the customer's own order among station 1's lines: before the first line that went
+// into a template slot -> top; after it and before the first tail detail (address, phone, email, web) -> mid; else
+// extra. a free line is the station's (`placed`, a line or the unplaced rest of one) or carried from the stamp before
+// (`carried`, whole lines). null = a placed free line is not the customer's: no line of station 1 holds it (guard 1)
+function freeLines(tpl: Template, p: Placed, carried: string[], all: string[]): { top: string[]; mid: string[]; extra: string[] } | null {
+  const lines: { text: string; pos: number }[] = []
+  for (const x of p.tail.extra) {
+    const pos = locate(x, all)
+    if (!pos) return null
+    lines.push({ text: x, pos: at(pos) })
+  }
+  for (const x of carried) {
+    if (lines.some((l) => sameTokens([l.text], [x]))) continue
+    const pos = locate(x, all)
+    if (pos) lines.push({ text: x, pos: at(pos) })
+  }
+  lines.sort((a, b) => a.pos - b.pos)
+
+  const where = (vs: string[]) => Math.min(...vs.map((v) => locate(v, all)).flatMap((q) => (q ? [at(q)] : [])))
+  const slot = where(tpl.slots.filter((s) => !s.options).map((s) => p.slots[s.key] ?? ''))
+  const t = p.tail
+  const tail = where([t.address, ...t.phones.map((x) => x.number), t.email, t.web])
+  const out = { top: [] as string[], mid: [] as string[], extra: [] as string[] }
+  for (const l of lines) {
+    if (Number.isFinite(slot) && l.pos < slot) out.top.push(l.text)
+    else if (l.pos < tail) out.mid.push(l.text)
+    else out.extra.push(l.text)
+  }
+  return out
+}
+
+// A12: a value with a character no bundled font can draw is never placed on the stamp (it would print as a hole): it
+// is taken off, and check B names its words as left out. so a missing glyph can never print as a blank, whatever the script
+function printable(form: Form): Form {
+  const ok = (v: string) => !v || !unprintable(v).length
+  const slots = { ...form.slots }
+  for (const s of getTemplate(form.tmpl)?.slots ?? []) if (!s.options && !ok(slots[s.key] ?? '')) slots[s.key] = ''
+  const t = form.tail
+  return {
+    ...form,
+    slots,
+    tail: {
+      address: ok(t.address) ? t.address : '',
+      phones: t.phones.filter((x) => ok(x.label) && ok(x.number)),
+      email: ok(t.email) ? t.email : '',
+      web: ok(t.web) ? t.web : '',
+      top: t.top.filter(ok),
+      mid: t.mid.filter(ok),
+      extra: t.extra.filter(ok),
+    },
+    fields: form.fields.filter(ok),
+    written: form.written.filter((w) => ok(w.text)),
+  }
+}
+
 // ---- the turn ----
 
 // the last msg is the customer's new message; its form is the form as the customer sees it now (maybe hand-edited,
@@ -187,9 +299,9 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
   const fields = ex.fields ?? prevFields
   const said = text ?? []
 
-  // logged: every refusal, and a stamp made with words left out - both are what the templates still lack
+  // logged: every refusal, every placement code could not use, and a stamp made with words left out
   const done = (outcome: Outcome, form: Form | null, say: string, why = '', tmpl = '', left: string[] = []): Turned => {
-    if (outcome === 'none' || outcome === 'unread' || left.length) {
+    if (outcome === 'none' || outcome === 'unread' || left.length || why) {
       try {
         st.log?.({ at: new Date().toISOString(), outcome, message: last.text, text: said, tmpl, why })
       } catch {} // the log never fails the turn
@@ -204,50 +316,83 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
   const a = fromCustomer([...(text ?? []), ...(ex.fields ?? [])], sources)
   if (!a.ok) return refuse('unread', `extract: not the customer's words: ${a.words.join(' ')}`)
 
-  // a first message with nothing to write on the stamp. only hand-fill lines: understood, but no template holds a stamp
-  // of fields alone. a question or a greeting gets its answer. anything else (a look alone, or a message station 1
-  // found nothing in) gets the unread sentence - there is no stamp to lay a look on yet
-  if (!prev && !text) {
-    if (ex.fields?.length) return refuse('none', 'fields only, no template')
-    return ex.say ? done('chat', null, ex.say) : refuse('unread', 'extract: no lines for a new stamp')
-  }
+  // a first message with nothing to write on the stamp and no field to fill in: a question or a greeting gets its
+  // answer. anything else (a look alone, or a message station 1 found nothing in) gets the unread sentence - there is no
+  // stamp to lay a look on yet. a first message of hand-fill fields only is a stamp (below)
+  if (!prev && !text && !ex.fields?.length) return ex.say ? done('chat', null, ex.say) : refuse('unread', 'extract: no lines for a new stamp')
 
   const changed = (!!text && !sameTokens(text, prevText)) || !sameTokens(fields, prevFields)
   let form = prev
   let label = ''
   let left: string[] = []
+  let why = ''
   if (changed) {
     const all = text ?? prevText
-    // the extra lines were added by hand in the editor: code carries them, station 2 never places them
-    const extras = prev?.tail.extra ?? []
-    const isExtra = (l: string) => extras.some((x) => sameTokens([x], [l]))
-    const carried = extras.filter((x) => all.some((l) => sameTokens([x], [l])))
+    const words = [...all, ...fields]
+    const base = { ...lookOf(prev), frame: prev?.frame ?? '', confirmed: prev?.confirmed ?? [], fields }
+    // the customer's lines as they are: station 1's lines in order, at the levels station 2 gave, or the first line the
+    // main one and the rest details
+    const asWritten = (levels: Level[] | null | undefined) => {
+      const lv = levels && levels.length === all.length ? levels : all.map((_, i): Level => (i ? 3 : 1))
+      return cleanForm({ ...base, tmpl: WRITTEN, written: all.map((t, i) => ({ text: t, level: lv[i] })) })
+    }
 
-    // STATION 2
-    const p = readPlaced(parseObj(await st.place(placeRequest(all.filter((l) => !isExtra(l)), prev))))
-    if (!p) return refuse('none', 'place: the reply cannot be read')
-    // the id is checked BEFORE cleanForm, which would turn an unknown one into the first template
-    const tpl = templatesFor(null).find((t) => t.id === p.tmpl)
-    if (!tpl) return refuse('none', !p.tmpl || p.tmpl === 'none' ? 'place: none' : `place: not a template "${p.tmpl}"`, p.tmpl)
-    const next = cleanForm({ ...lookOf(prev), frame: prev?.frame ?? '', confirmed: prev?.confirmed ?? [], tmpl: tpl.id, slots: p.slots, tail: { ...p.tail, extra: carried }, fields })
+    // the free lines a previous turn placed, or the customer added by hand, are carried by code: station 2 never places
+    // them again. one the customer removed is not in station 1's lines anymore and goes with it
+    const prevFree = prev && getTemplate(prev.tmpl) ? [...prev.tail.top, ...prev.tail.mid, ...prev.tail.extra] : []
+    const carried = prevFree.filter((x) => all.some((l) => sameTokens([x], [l])))
+    const seen = all.filter((l) => !carried.some((x) => sameTokens([x], [l])))
 
-    // the sign proves a template on the turn it is chosen. a stamp that stays in its template is not asked again: the
-    // customer may have picked it in the editor, or its sign sat only in a placeholder line ('שם, עו"ד')
-    if (prev?.tmpl !== tpl.id && !hasSign(tpl, all, next)) return refuse('none', `sign: none of the signs of "${tpl.id}"`, tpl.id)
-    // CHECK B: a word on the stamp the customer did not write refuses it; a customer's word with no place does not -
-    // the template is clear, so the stamp is made without it and the customer is told
-    const b = placed([...all, ...fields], next)
-    if (b.invented.length) return refuse('none', `place: invented ${b.invented.join(' ')}`, tpl.id)
-    if (ex.exact && !sameLines(all, next)) return refuse('none', 'place: exact lines asked, the template prints them otherwise', tpl.id)
-    form = next
-    label = tpl.label
-    left = b.unused
+    let next: Form | null = null
+    let levels: Level[] | null = null
+    if (seen.length) {
+      // STATION 2
+      const p = readPlaced(parseObj(await st.place(placeRequest(seen, prev))))
+      const tpl = p ? templatesFor(null).find((t) => t.id === p.tmpl) : undefined
+      if (!p) why = 'place: the reply cannot be read'
+      else if (p.tmpl === WRITTEN) levels = p.levels ?? null
+      // the id is checked BEFORE cleanForm, which would turn an unknown one into the first template
+      else if (!tpl) why = !p.tmpl || p.tmpl === 'none' ? 'place: none' : `place: not a template "${p.tmpl}"`
+      else {
+        const free = freeLines(tpl, p, carried, all)
+        const f = free && cleanForm({ ...base, tmpl: tpl.id, slots: signSlots(tpl, all, p.slots), tail: { ...p.tail, ...free } })
+        let b: ReturnType<typeof placed> | null = null
+        let twice: string[] = []
+        if (!f) why = `guard: a free line that is not a line of the customer's: ${p.tail.extra.filter((x) => !locate(x, all)).join(' | ')}`
+        // the sign proves a template on the turn it is chosen. a stamp that stays in its template is not asked again:
+        // the customer may have picked it in the editor, or its sign sat only in a placeholder line ('שם, עו"ד')
+        else if (prev?.tmpl !== tpl.id && !hasSign(tpl, all, f)) why = `sign: none of the signs of "${tpl.id}"`
+        // CHECK B: a word on the stamp the customer did not write
+        else if ((b = placed(words, f)).invented.length) why = `place: invented ${b.invented.join(' ')}`
+        // GUARD 2: no token of the customer's is printed more times than the customer wrote it
+        else if ((twice = overPrinted(words, f)).length) why = `guard: printed twice ${twice.join(' ')}`
+        else if (ex.exact && !sameLines(all, f)) why = 'place: exact lines asked, the template prints them otherwise'
+        else {
+          next = f
+          label = tpl.label
+        }
+      }
+    }
+    // a placement code cannot use is not a refusal: the stamp is made from the customer's own lines, as written
+    if (!next) {
+      next = asWritten(levels)
+      if (why) why += ' -> written'
+    }
+
+    form = printable(next)
+    left = placed(words, form).unused
+    // a new stamp whose every value was taken off as unprintable: there is nothing to show. (a stamp of placeholders
+    // only, "עורך דין" with no name, is a stamp: the customer is asked for the name)
+    if (!prev && JSON.stringify(form) !== JSON.stringify(next) && !sourceLines(form).length && !form.fields.length) {
+      return done('none', null, [SAY.none, left.length ? leftOut(left) : ''].filter(Boolean).join(' '), why || 'nothing printable', form.tmpl, left)
+    }
   }
-  if (!form) return refuse('unread', 'extract: no lines') // not reached: with no prev a text is always a change
+  if (!form) return refuse('unread', 'extract: no lines') // not reached: with no prev a text or a field is always a change
 
   // LOOK, then CONFIRM: only a number the last message asked about, and only on the customer's yes
   let next = withLook(prev, form, ex.look)
-  const add = ex.confirm && prev ? badIds(prev).filter((d) => numbersIn(asked).includes(d) && !next.confirmed.includes(d)) : []
+  const askedAbout = prev ? [...badIds(prev), ...oddIds(prev)] : []
+  const add = ex.confirm ? askedAbout.filter((d) => numbersIn(asked).includes(d) && !next.confirmed.includes(d)) : []
   if (add.length) next = { ...next, confirmed: [...next.confirmed, ...add].slice(-LIMITS.confirmed) }
 
   const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.frame !== prev.frame)
@@ -255,9 +400,13 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
     // nothing on the stamp changed: the model's answer, or - when it has none - the customer said nothing usable
     return ex.say ? done('chat', prev, ex.say) : refuse('unread', 'extract: nothing changed and nothing to say')
   }
-  const head = changed ? (prev ? SAY.change : made(label)) : looked ? SAY.look : ''
+  // CHECK OF THE MESSAGE: what the message holds that station 1 dropped is on no line check B read (check.ts dropped)
+  left = [...new Set([...left, ...dropped(last.text, next, said, [...prevText, ...prevFields])])]
+
+  const head = changed ? (prev ? SAY.change : label ? made(label) : SAY.written) : looked ? SAY.look : ''
   // the part of the request that cannot be done (an effect that does not exist, an icon not in the list), in the model's words
   const cannot = ex.say.replace(/\s+/g, ' ').trim().slice(0, 200)
   const say = [head, cannot, ...add.map(kept), left.length ? leftOut(left) : '', needed(next)].filter(Boolean).join(' ')
-  return done(changed ? 'ok' : 'look', next, say, left.length ? `left out: ${left.join(', ')}` : '', left.length ? next.tmpl : '', left)
+  const reason = [why, left.length ? `left out: ${left.join(', ')}` : ''].filter(Boolean).join('; ')
+  return done(changed ? 'ok' : 'look', next, say, reason, reason ? next.tmpl : '', left)
 }

@@ -53,7 +53,8 @@ describe('tokens', () => {
 describe('templates', () => {
   it('the first template is company', () => expect(TEMPLATES[0].id).toBe('company'))
   it('emptyForm starts from the first template', () => expect(emptyForm().tmpl).toBe('company'))
-  it('an unknown template falls back to the first one', () => expect(cleanForm({ tmpl: 'business' }).tmpl).toBe('company'))
+  // 'business' was the unknown id here until it became a template (2026-11-29, every word has a place)
+  it('an unknown template falls back to the first one', () => expect(cleanForm({ tmpl: 'no-such-template' }).tmpl).toBe('company'))
 })
 
 const DEALER = (number: string, kind = '') => form({ tmpl: 'dealer', slots: { name: 'מסגרות השרון', kind, number } })
@@ -163,6 +164,10 @@ describe('hasSign', () => {
     ['vaad with לועד הבית', 'vaad', ['לועד הבית', 'הגפן 12 רמת גן'], form({ tmpl: 'vaad' }), true],
     ['vaad with ועד בית', 'vaad', ['ועד בית מגדלי הים'], form({ tmpl: 'vaad' }), true],
     ['vaad with a building name only', 'vaad', ['מגדלי הים'], form({ tmpl: 'vaad' }), false],
+    ['company with ח. פ. typed with spaces', 'company', ['אורן ייזום', 'ח. פ. 516903119'], CO, true],
+    ['dealer with ע. מ. typed with spaces', 'dealer', ['מסגרות השרון', 'ע. מ. 032165490'], DEALER(''), true],
+    ['nonprofit with ע. ר. typed with spaces', 'nonprofit', ['יד ביד', 'ע. ר. 580123453'], NP, true],
+    ['nonprofit with לעמותה (a prefix on a sign that is also a prefix spelling)', 'nonprofit', ['חותמת לעמותה יד ביד'], NP, true],
     ['vaad: ועד alone is not a sign', 'vaad', ['ועד ההורים'], form({ tmpl: 'vaad' }), false],
     ['status שולם', 'status', ['שולם'], form({ tmpl: 'status' }), true],
     ['status PAID', 'status', ['PAID'], form({ tmpl: 'status' }), true],
@@ -175,7 +180,8 @@ describe('hasSign', () => {
 })
 
 describe('placed', () => {
-  const LONG = 'המרכז הישראלי לחדשנות טכנולוגית בחינוך ובמדע ובתרבות ובאמנות ובספורט'
+  // longer than LIMITS.text (200 since 2026-11-29; it was 60)
+  const LONG = 'המרכז הישראלי לחדשנות טכנולוגית בחינוך ובמדע ובתרבות ובאמנות ובספורט ובמוזיקה ובמחול ובתיאטרון ובקולנוע ובצילום ובעיצוב ובאדריכלות ובספרות ובשירה ובהיסטוריה ובגאוגרפיה ובפילוסופיה ובמתמטיקה ובפיזיקה ובכימיה'
   // the words cleanForm cuts at LIMITS.text: a word that does not end inside the limit is lost
   const LOST = (() => {
     const out: string[] = []
@@ -252,14 +258,16 @@ describe('placed', () => {
     ['notary option with the notary in the text', ['עו"ד ונוטריון אבי כהן', 'מ.ר. 23456'], { tmpl: 'lawyer', slots: { name: 'אבי כהן', title: 'עו"ד ונוטריון', license: '23456' } }, none],
     ['notary option, the text has נוטריון without ו', ['עורך דין, נוטריון', 'אבי כהן'], { tmpl: 'lawyer', slots: { name: 'אבי כהן', title: 'עו"ד ונוטריון' } }, none],
     ['notary option set when the text has no notary', ['עו"ד אבי כהן', 'מ.ר. 23456'], { tmpl: 'lawyer', slots: { name: 'אבי כהן', title: 'עו"ד ונוטריון', license: '23456' } }, { invented: ['ונוטריון'], unused: [] }],
-    [
-      'a vaad does not print the email',
-      ['ועד הבית', 'הגפן 12 רמת גן', 'vaad.hagefen@gmail.com'],
-      { tmpl: 'vaad', tail: { address: 'הגפן 12 רמת גן', email: 'vaad.hagefen@gmail.com' } },
-      { invented: [], unused: ['vaad.hagefen@gmail.com'] },
-    ],
+    // every template takes every tail part since 2026-11-29 (every word has a place): the vaad prints its email
+    ['a vaad prints the email', ['ועד הבית', 'הגפן 12 רמת גן', 'vaad.hagefen@gmail.com'], { tmpl: 'vaad', tail: { address: 'הגפן 12 רמת גן', email: 'vaad.hagefen@gmail.com' } }, none],
+    ['a fax placed with its label prints', ['מוסך הדרך ע.מ. 312445679', 'טל 04-6123456 פקס 04-6123457'], { tmpl: 'dealer', slots: { name: 'מוסך הדרך', kind: 'ע.מ.', number: '312445679' }, tail: { phones: [{ label: '', number: '04-6123456' }, { label: 'פקס', number: '04-6123457' }] } }, none],
+    ['free lines print, top, mid and extra', ['בס"ד', 'דני אזולאי', 'מפקח בנייה', 'אגף ההנדסה', 'טל 03-1234567', 'קבלה בימים א-ה'], { tmpl: 'employee', slots: { name: 'דני אזולאי', position: 'מפקח בנייה' }, tail: { top: ['בס"ד'], mid: ['אגף ההנדסה'], phones: ['03-1234567'], extra: ['קבלה בימים א-ה'] } }, none],
+    ['a free line the customer did not write is invented', ['דני אזולאי', 'מפקח בנייה'], { tmpl: 'employee', slots: { name: 'דני אזולאי', position: 'מפקח בנייה' }, tail: { extra: ['בס"ד'] } }, { invented: ['בס"ד'], unused: [] }],
+    ['a phone label the customer did not write is invented', ['דני אזולאי', 'מפקח בנייה', '050-1234567'], { tmpl: 'employee', slots: { name: 'דני אזולאי', position: 'מפקח בנייה' }, tail: { phones: [{ label: 'פקס', number: '050-1234567' }] } }, { invented: ['פקס'], unused: [] }],
+    ['vaad: the head prints the customer\'s phrase', ['נציגות הבית', 'הדקל 4 חדרה'], { tmpl: 'vaad', slots: { title: 'נציגות הבית' }, tail: { address: 'הדקל 4 חדרה' } }, none],
+    ['vaad: a phrase the customer did not write is invented', ['ועד הבית', 'הדקל 4 חדרה'], { tmpl: 'vaad', slots: { title: 'נציגות הבית' }, tail: { address: 'הדקל 4 חדרה' } }, { invented: ['נציגות'], unused: [] }],
     ['vaad בית is excused by the template sign, the template prints הבית', ['ועד בית מגדלי הים', 'שדרות ירושלים 5 בת ים'], { tmpl: 'vaad', slots: { building: 'מגדלי הים' }, tail: { address: 'שדרות ירושלים 5 בת ים' } }, none],
-    ['a value cut at 60 chars', [LONG], { tmpl: 'nonprofit', slots: { name: LONG } }, { invented: [], unused: LOST }],
+    ['a value cut at the text limit, at a word boundary', [LONG], { tmpl: 'nonprofit', slots: { name: LONG } }, { invented: [], unused: LOST }],
     ['invented address', ['דוד לוי, עו"ד'], { tmpl: 'lawyer', slots: { name: 'דוד לוי' }, tail: { address: 'הרצל 12' } }, { invented: ['הרצל', '12'], unused: [] }],
     ["a reworded word is invented and the customer's word unused", ['גלית מור', 'מעצבת פנים'], { tmpl: 'employee', slots: { name: 'גלית מור', position: 'מעצבת פנימית' } }, { invented: ['פנימית'], unused: ['פנים'] }],
     [
@@ -300,6 +308,7 @@ describe('placed', () => {
     ['hand-added extra lines are printed, never invented', ['דוד לוי, עו"ד', 'מגשר מוסמך'], { tmpl: 'lawyer', slots: { name: 'דוד לוי' }, tail: { extra: ['מגשר מוסמך'] } }, none],
     ['an empty name leaves a placeholder, the name is unused', ['עו"ד דוד לוי'], { tmpl: 'lawyer', slots: {} }, { invented: [], unused: ['דוד', 'לוי'] }],
   ]
+  it('the long value is over the text limit', () => expect(LONG.length).toBeGreaterThan(LIMITS.text))
   for (const [name, text, raw, want] of PLACED) it(name, () => expect(placed(text, form(raw))).toEqual(want))
 })
 

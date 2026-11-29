@@ -6,6 +6,7 @@
 // whatever the model or the browser sends is untrusted - it becomes a Form only through cleanForm
 import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink, type Kind } from './kinds'
 import { isIcon } from './icons'
+import { quotes } from './norm'
 import GENERAL from './templates.json'
 
 export type { Family, IconPos, Ink, Kind } from './kinds'
@@ -13,12 +14,15 @@ export type IconSize = 's' | 'm' | 'l'
 
 // ---- templates ----
 
-// the class of a line, which is all a shape needs to set it (sizes, which line rides which arc)
-export type Slot = 'head' | 'sub' | 'role' | 'org' | 'id' | 'contact' | 'extra' | 'status'
-// text: as typed. number: the digits joined (dashes kept when typed). check: a 9 digit number whose Israeli check digit
-// is checked. options: a closed choice, the first is the default ("" first = no choice made yet).
-// ask: when the slot is empty while its line prints, the customer is asked for it (asks); nothing prints in its place
-export type SlotDef = { key: string; label: string; type?: 'text' | 'number'; need?: boolean; check?: boolean; options?: string[]; ask?: boolean }
+// the class of a line, which is all a shape needs to set it (sizes, which line rides which arc).
+// 'top' = a small line above everything (בס"ד, ב"ה, "משרד אדריכלות" over a name): drawn small, on a row of its own, first
+export type Slot = 'head' | 'sub' | 'role' | 'org' | 'id' | 'contact' | 'extra' | 'status' | 'top'
+// text: as typed. number: the digits joined (dashes kept when typed). check: a number whose Israeli check digit is
+// checked (and whose digit count, 9, is). options: a closed choice, the first is the default ("" first = no choice made
+// yet). ask: when the slot is empty while its line prints, the customer is asked for it (asks); nothing prints in its
+// place. sign: the slot prints the template's sign phrase (its options are sign words) - code sets it to the phrase the
+// customer wrote (check.ts signSlots), so the template never prints a different word than the customer's
+export type SlotDef = { key: string; label: string; type?: 'text' | 'number'; need?: boolean; check?: boolean; options?: string[]; ask?: boolean; sign?: boolean }
 // parts are joined with a space. a part is left out when a slot in it is empty; the line is left out when all its
 // parts with slots are, or when its `req` slot is empty. an empty `need` slot shows its label as a placeholder
 export type LineDef = { parts: string[]; slot: Slot; req?: string }
@@ -61,7 +65,12 @@ function keysOf(text: string) {
 
 // ---- the form ----
 
-export type Tail = { address: string; phones: string[]; email: string; web: string; extra: string[] }
+// label '' = no label of its own: the phones row prints the shared "טל." for it
+export type Phone = { label: string; number: string }
+// top: lines above the template's lines. mid: lines between the template's lines and the address. extra: lines at the
+// end. all three are the customer's own lines that no slot holds; code (turn.ts), not the model, decides which of them
+// a line goes to, by where the customer wrote it
+export type Tail = { address: string; phones: Phone[]; email: string; web: string; top: string[]; mid: string[]; extra: string[] }
 export type Level = 1 | 2 | 3 // a written line: the main one, a second one, a detail
 export type WrittenLine = { text: string; level: Level }
 
@@ -85,8 +94,9 @@ export type Form = {
   path: string // always '': the outline of a hand-drawn icon, which this site has no editor for. kept so an old form still reads
 }
 
-// a line of the finished stamp
-export type Block = { slot: Slot; text: string; ph?: boolean } // ph = a placeholder the customer still has to replace
+// a line of the finished stamp. ph = a placeholder the customer still has to replace. parts: when set, text ===
+// parts.join(' | ') and a row may be broken ONLY between parts (the phones row: one part per phone with its label)
+export type Block = { slot: Slot; text: string; ph?: boolean; parts?: string[] }
 
 // what goes between the browser, the server and the model
 export type Msg = { role: 'user' | 'ai'; text: string; form?: string; svg?: string; secs?: number } // form = the form as JSON: after the turn (ai), as the customer saw it (user)
@@ -103,21 +113,60 @@ export type Shown = {
 }
 export type TurnResult = { err: true; msg: string } | { err: false; text: string; shown: Shown | null }
 
-export const LIMITS = { text: 60, phones: 2, fields: 3, extra: 3, written: 8, confirmed: 6 }
+// text is a safety bound, not a content limit. the others are how many of each the form holds: one over a limit is
+// not on the stamp, and check B (check.ts placed) names its words to the customer as left out
+export const LIMITS = { text: 200, phones: 6, fields: 3, top: 2, mid: 4, extra: 4, written: 10, confirmed: 6 }
 
+// a value as the form stores it: control characters and nikud go, quote marks read one way (norm.ts), spaces
+// collapsed, and a value over `max` cut at a word boundary - never inside a word
 export function str(v: unknown, max = LIMITS.text) {
   if (typeof v !== 'string' && typeof v !== 'number') return ''
-  return String(v)
-    .replace(/[\u0000-\u001f\u007f֑-ׇ]/g, ' ') // control characters and nikud
-    .replace(/[״“”]/g, '"')
-    .replace(/[׳‘’`]/g, "'")
+  const s = quotes(String(v).replace(/[\u0000-\u001f\u007f֑-ׇ]/g, ' ')) // control characters and nikud
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max)
+  if (s.length <= max) return s
+  const at = s.lastIndexOf(' ', max) // the last space at or before the limit: every word before it ends inside it
+  return at > 0 ? s.slice(0, at) : s.slice(0, max) // one word longer than the limit is the only cut inside a word
 }
 
 function strs(v: unknown, max: number) {
   return (Array.isArray(v) ? v : []).map((x) => str(x)).filter(Boolean).slice(0, max)
+}
+
+// ---- phones ----
+
+// the words a customer writes before a phone number. they mean "a phone": a phone labelled with one of the plain ones
+// prints with the row's shared "טל.", the others print with their number, as the customer typed them. check.ts excuses
+// all of PHONE_WORDS when they do not print (the stamp prints "טל." instead); a fax word is never excused - a fax that
+// prints as "טל." is a different word than the customer's
+const PHONE_PLAIN = ['טל', "טל'", 'טלפון', 'טלפונים', 'tel', 'telephone', 'phone']
+export const PHONE_WORDS = [...PHONE_PLAIN, 'נייד', 'סלולרי', 'סלולארי', 'נ', 'mobile', 'mob', 'cell']
+export const FAX_WORDS = ['פקס', "פקס'", 'פקסימיליה', 'fax']
+
+// a label word compared: quote marks one way, the punctuation around it and a final dot gone, Latin lower-cased
+export function labelKey(w: string) {
+  return quotes(w)
+    .trim()
+    .replace(/^[,;:!?()[\]{}<>|"]+|[,;:!?()[\]{}<>|"]+$/g, '')
+    .replace(/\.+$/, '')
+    .toLowerCase()
+}
+
+const PLAIN_KEYS = new Set(PHONE_PLAIN.map(labelKey))
+const LABEL_KEYS = new Set([...PHONE_WORDS, ...FAX_WORDS].map(labelKey))
+
+// the label a phone stores: the customer's word when it is one of the label words and not a plain one, else ''
+export function phoneLabel(raw: string) {
+  const w = raw.replace(/[\s:,;]+$/, '').trim()
+  const k = labelKey(w)
+  return k && LABEL_KEYS.has(k) && !PLAIN_KEYS.has(k) ? w : ''
+}
+
+// a phone from anywhere: an object { label, number }, or a plain string (an old form, an old reply) = no label
+function phoneOf(v: unknown): Phone | null {
+  const o = typeof v === 'string' || typeof v === 'number' ? { number: v } : obj(v)
+  const number = str(o.number)
+  return number ? { label: phoneLabel(str(o.label, 20)), number } : null
 }
 
 function pick<T extends string>(v: unknown, opts: readonly T[], def: T): T {
@@ -148,7 +197,16 @@ export function cleanForm(raw: unknown): Form {
   }
 
   const rt = obj(r.tail)
-  const tail: Tail = { address: str(rt.address), phones: strs(rt.phones, LIMITS.phones), email: str(rt.email), web: str(rt.web), extra: strs(rt.extra, LIMITS.extra) }
+  const phones = (Array.isArray(rt.phones) ? rt.phones : []).map(phoneOf).filter((p): p is Phone => !!p).slice(0, LIMITS.phones)
+  const tail: Tail = {
+    address: str(rt.address),
+    phones,
+    email: str(rt.email),
+    web: str(rt.web),
+    top: strs(rt.top, LIMITS.top),
+    mid: strs(rt.mid, LIMITS.mid),
+    extra: strs(rt.extra, LIMITS.extra),
+  }
   const written = (Array.isArray(r.written) ? r.written : [])
     .map((x) => {
       const o = typeof x === 'string' ? { text: x } : obj(x)
@@ -238,15 +296,28 @@ export function checkDigit(num: string) {
   return s % 10 === 0
 }
 
-const CHECKED_WRITTEN = /(?:ח\.פ\.|ע\.מ\.|ע\.פ\.|ע\.ר\.|ת\.ז\.)\s*(\d[\d-]{7,10}\d)/g
+// a number behind an official prefix in a written line, the prefix in any spelling the customer types it (ח.פ., ח"פ,
+// ח'פ, חפ, ח. פ., חברה פרטית, ע"מ, עוסק מורשה ...), its digits in groups or with dashes
+const CHECKED_WRITTEN =
+  /(?<![א-ת])(?:ח\s?["'.]?\s?פ|ע\s?["'.]?\s?[מפר]|ת\s?["'.]?\s?ז|חברה פרטית|עוסק מורשה|עוסק פטור|עמותה|תעודת זהות)\.?\s*:?\s*(\d[\d -]*\d|\d)/g
 
-// the numbers to ask the customer about: 9 digits, the check digit fails, not confirmed yet
-export function badIds(form: Form) {
+// the numbers of the stamp whose check digit is checked: the `check` slots, and the numbers behind a prefix in written lines
+function checkedIds(form: Form) {
   const nums: string[] = []
   const tpl = getTemplate(form.tmpl)
   for (const s of tpl?.slots ?? []) if (s.check && form.slots[s.key]) nums.push(digits(form.slots[s.key]))
   for (const l of form.written) for (const m of l.text.matchAll(CHECKED_WRITTEN)) nums.push(digits(m[1]))
-  return [...new Set(nums)].filter((d) => d.length === 9 && !checkDigit(d) && !form.confirmed.includes(d))
+  return [...new Set(nums)].filter((d) => d && !form.confirmed.includes(d))
+}
+
+// the numbers to ask the customer about: 9 digits, the check digit fails, not confirmed yet
+export function badIds(form: Form) {
+  return checkedIds(form).filter((d) => d.length === 9 && !checkDigit(d))
+}
+
+// the numbers to ask the customer about: a checked number whose digit count is not 9, not confirmed yet
+export function oddIds(form: Form) {
+  return checkedIds(form).filter((d) => d.length !== 9)
 }
 
 // ---- the lines ----
@@ -304,8 +375,20 @@ export function asks(form: Form): string[] {
 
 const LEVEL: Record<Level, Slot> = { 1: 'head', 2: 'role', 3: 'contact' }
 
-// the lines of the stamp, in order: the template's lines with the slots filled in, then the common tail -
-// the address, the phones, the email, the website, the extra lines - in the parts the template takes
+// the phones row's parts, one per phone: a phone with a label of its own prints it before its number, as the customer
+// typed it; a phone with none prints the shared "טל." when it opens the row or follows a labelled phone (so it never
+// reads as a second number of that label). two phones with no label: "טל. 050-1234567 | 03-5551234", as always
+export function phoneParts(phones: Phone[]): string[] {
+  return phones.map((p, i) => {
+    const n = phoneText(p.number)
+    if (p.label) return `${p.label} ${n}`
+    return i === 0 || phones[i - 1].label ? `טל. ${n}` : n
+  })
+}
+
+// the lines of the stamp, in order: the top lines, the template's lines with the slots filled in, the mid lines, then
+// the common tail - the address, the phones, the email, the website, the extra lines - in the parts the template takes.
+// a form with no top or mid lines and no phone labels prints exactly what it printed before they existed
 export function structure(form: Form): Block[] {
   if (form.tmpl === WRITTEN) {
     return form.written.map((l, i) => ({ slot: l.level === 1 && i > 0 ? 'sub' : LEVEL[l.level], text: l.text }))
@@ -314,17 +397,23 @@ export function structure(form: Form): Block[] {
   if (!tpl) return []
   const defs = new Map(tpl.slots.map((s) => [s.key, s]))
   const out: Block[] = []
+  const t = form.tail
+  const take = (p: TailPart) => tpl.tail.includes(p)
 
+  // the free lines ride on the 'extra' part: every template takes it
+  if (take('extra')) for (const x of t.top) out.push({ slot: 'top', text: x })
   for (const line of tpl.lines) {
     const b = fillLine(form, defs, line)
     if (b) out.push(b)
   }
+  if (take('extra')) for (const x of t.mid) out.push({ slot: 'extra', text: x })
 
-  const t = form.tail
-  const take = (p: TailPart) => tpl.tail.includes(p)
   if (take('address') && t.address) out.push({ slot: 'contact', text: t.address })
-  // two phones share a line behind a bar - the bar keeps them two runs, so the first stands on the right
-  if (take('phones') && t.phones.length) out.push({ slot: 'contact', text: 'טל. ' + t.phones.map(phoneText).join(' | ') })
+  // the phones share a line behind a bar - the bar keeps them separate runs, so the first stands on the right
+  if (take('phones') && t.phones.length) {
+    const parts = phoneParts(t.phones)
+    out.push({ slot: 'contact', text: parts.join(' | '), parts })
+  }
   if (take('email') && t.email) out.push({ slot: 'contact', text: t.email })
   if (take('web') && t.web) out.push({ slot: 'contact', text: t.web })
   if (take('extra')) for (const x of t.extra) out.push({ slot: 'extra', text: x })

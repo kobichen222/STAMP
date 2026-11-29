@@ -63,6 +63,23 @@ describe('a bot line', () => {
     expect(stampProofText(botDesign(f))).toEqual(printed(f));
   });
 
+  it.each(TEMPLATES.map((t) => t.id))('template %s with top and mid lines and labelled phones', (tmpl) => {
+    const phones = [{ label: 'נייד', number: '0501234567' }, { label: '', number: '035551234' }, { label: 'פקס', number: '035551235' }, { label: '', number: '036667788' }];
+    const f = cleanForm({ tmpl, slots: fullSlots, tail: { ...tail, phones, top: ['בס"ד'], mid: ['סניף צפון'] }, fields: ['תאריך'] });
+    expect(stampProofText(botDesign(f))).toEqual(printed(f));
+  });
+
+  it('labelled phones read as the bot prints them', () => {
+    const f = cleanForm({ tmpl: 'licensed', slots: { name: 'רונית כץ', profession: 'שמאית' }, tail: { phones: [{ label: '', number: '0521112233' }, { label: 'פקס', number: '035551235' }, { label: '', number: '036667788' }], top: ['בס"ד'] } });
+    expect(stampProofText(botDesign(f))).toEqual(['בס"ד', 'רונית כץ', 'שמאית', 'טל. 052-1112233 | פקס 03-5551235 | טל. 03-6667788']);
+  });
+
+  it('a stored form from before phones had labels and vaad had a title reads as it did', () => {
+    const old = { tmpl: 'vaad', slots: { building: 'בית הכרמל' }, tail: { address: 'הגפן 12 חיפה', phones: ['0501234567', '035551234'], extra: ['קומה 2'] } };
+    expect(stampProofText(botDesign(old))).toEqual(['ועד הבית', 'בית הכרמל', 'הגפן 12 חיפה', 'טל. 050-1234567 | 03-5551234', 'קומה 2']);
+    expect(stampProofText(botDesign(old))).toEqual(printed(cleanForm(old)));
+  });
+
   it('keeps digits exactly, so a wrong digit can be seen', () => {
     const f = cleanForm({ tmpl: 'company', slots: { name: 'אבא חותמות בע"מ', number: '515678901' } });
     expect(stampProofText(botDesign(f))).toEqual(['אבא חותמות בע"מ', 'ח.פ. 515678901']);

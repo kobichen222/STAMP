@@ -1,21 +1,21 @@
 // CHECKS between the model and the customer's stamp. the models COPY the customer's words; code compares letters.
 // these pure functions are the only code guard that what came back is the customer's own words, in the right template,
 // and they tell which of the customer's words did not get onto the stamp. no model, no I/O
-import { getTemplate, phoneText, prefixText, slotValue, structure, type Form, type Template } from './form'
+import { getTemplate, PHONE_WORDS, phoneText, prefixText, slotValue, structure, type Form, type Template } from './form'
+import { quotes } from './norm'
 
 const PREFIX_LETTERS = 'ובלמהכש'
 
 // ---- spelling that is not a difference ----
 
-// whitespace, nikud and other marks, invisible characters and the many quote and geresh characters. nothing else:
-// a letter added, a typo fixed or digit groups joined are differences
+// whitespace, nikud and other marks, invisible characters and the many quote and geresh characters (norm.ts). nothing
+// else: a letter added, a typo fixed or digit groups joined are differences
 function plain(s: string) {
-  return s
-    .replace(/\p{Cc}/gu, ' ') // control characters separate words, like form.ts does
-    .replace(/[\p{M}\p{Cf}]/gu, '') // nikud, other marks, direction marks and zero-width characters
-    .replace(/[״“”„]/g, '"')
-    .replace(/[׳‘’`´]/g, "'")
-    .replace(/''/g, '"')
+  return quotes(
+    s
+      .replace(/\p{Cc}/gu, ' ') // control characters separate words, like form.ts does
+      .replace(/[\p{M}\p{Cf}]/gu, ''), // nikud, other marks, direction marks and zero-width characters
+  )
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -109,14 +109,47 @@ function filled(tpl: Template, form: Form, key: string) {
   return !!def && tokens(slotValue(form, def)).length > 0
 }
 
-// one of the template's signs holds (true when the template has no signs)
+// tokens with every run that spells an official prefix another way in its standard tokens - the canonical tokens check
+// B compares on (prefixRuns / form.ts PREFIX): "ח. פ." and "חברה פרטית" read as ח.פ. does
+function canon(toks: string[]) {
+  const runs = new Map(prefixRuns(toks).map(([i, n, std]) => [i, [n, std] as const]))
+  const out: string[] = []
+  for (let i = 0; i < toks.length; i++) {
+    const r = runs.get(i)
+    if (!r) out.push(toks[i])
+    else {
+      out.push(...r[1].split(' '))
+      i += r[0] - 1
+    }
+  }
+  return out
+}
+
+// one of the template's signs holds (true when the template has no signs). a sign is found as typed, or on the canonical
+// tokens: a sign typed with spaces or dots ("ח. פ.", "ע. מ.", "ע. ר.") is the sign
 export function hasSign(tpl: Template, text: string[], form: Form): boolean {
   const words = tpl.signs?.words ?? []
   const slots = tpl.signs?.slots ?? []
   if (!words.length && !slots.length) return true
   const lines = text.map(tokens)
-  if (words.some((w) => lines.some((l) => hasPhrase(l, tokens(w))))) return true
+  const canons = lines.map(canon)
+  if (words.some((w) => lines.some((l) => hasPhrase(l, tokens(w))) || canons.some((l) => hasPhrase(l, canon(tokens(w)))))) return true
   return slots.some((k) => filled(tpl, form, k))
+}
+
+// A8: the sign slots of a template set to the sign phrase the customer wrote - the option the lines hold as a phrase
+// (a prefix letter allowed on its first word), the longest when several do. a slot whose phrases are in no line keeps
+// its value (cleanForm then gives the default: an old form prints what it printed)
+export function signSlots(tpl: Template, text: string[], slots: Record<string, string>): Record<string, string> {
+  const lines = text.map(tokens)
+  const out = { ...slots }
+  for (const s of tpl.slots) {
+    if (!s.sign || !s.options) continue
+    const hits = s.options.filter((o) => lines.some((l) => hasPhrase(l, tokens(o))))
+    const best = hits.sort((a, b) => tokens(b).length - tokens(a).length)[0]
+    if (best) out[s.key] = best
+  }
+  return out
 }
 
 // ---- CHECK B ----
@@ -127,16 +160,17 @@ function key(w: string) {
 }
 
 // the words that only label a part (a phone, an email, a website, an address, a number, a license, a name, a position).
-// the customer writes them and the stamp prints the part without them. never a word that can be content of its own:
-// פקס (a fax prints with its label), מס without its geresh (tax), דואר, אינטרנט, פלאפון (names of businesses)
+// the customer writes them and the stamp prints the part without them (a phone label that prints is on the stamp
+// anyway). never a word that can be content of its own: פקס (a fax prints with its label - form.ts FAX_WORDS), מס
+// without its geresh (tax), דואר, אינטרנט, פלאפון (names of businesses)
 const DROP = new Set(
   [
-    'טל', "טל'", 'טלפון', 'טלפונים', 'נייד', 'סלולרי', 'סלולארי', 'נ',
+    ...PHONE_WORDS,
     'מייל', 'אימייל', 'אמייל', 'אי-מייל', 'דוא"ל', 'אתר',
     'כתובת', 'רחוב', "רח'",
     'מספר', "מס'", 'רישיון', 'רשיון', 'מ.ר', 'מ.ר.מ',
     'שם', 'תפקיד', 'חותם',
-    'tel', 'telephone', 'phone', 'mobile', 'mob', 'cell', 'email', 'e-mail', 'mail', 'web', 'website', 'site',
+    'email', 'e-mail', 'mail', 'web', 'website', 'site',
     'address', 'no', 'number', 'lic', 'license', 'licence', 'name',
   ].map(key),
 )
@@ -202,7 +236,7 @@ function printedValues(form: Form, tpl: Template | null, lines: string[]) {
   const t = form.tail
   const take = (p: 'address' | 'phones' | 'email' | 'web') => !!tpl?.tail.includes(p)
   if (take('address')) out.push(t.address)
-  if (take('phones')) out.push(...t.phones.filter((p) => sameDigitsAndLetters(p, phoneText(p))))
+  if (take('phones')) out.push(...t.phones.map((p) => p.number).filter((n) => sameDigitsAndLetters(n, phoneText(n))))
   if (take('email')) out.push(t.email)
   if (take('web')) out.push(t.web)
   return out.filter(Boolean)
@@ -228,39 +262,26 @@ export function placed(text: string[], form: Form): { invented: string[]; unused
     invented.push(...notIn(v, src))
   }
   const t = form.tail
-  for (const v of [t.address, ...t.phones, t.email, t.web, ...form.fields, ...form.written.map((w) => w.text)]) invented.push(...notIn(v, src))
+  const free = [...t.top, ...t.mid, ...t.extra]
+  for (const v of [t.address, ...t.phones.flatMap((p) => [p.label, p.number]), t.email, t.web, ...free, ...form.fields, ...form.written.map((w) => w.text)]) {
+    invented.push(...notIn(v, src))
+  }
 
   // unused: decided on the words AS WRITTEN - the quote mark inside ד"ר or בע"מ is part of the word, so הדר is not
   // ה + ד"ר. what code formats is matched through the stored copy it was printed from (5141 743 58 -> 514174358)
-  const lines = sourceLines(form)
-  const onStamp = new Set([...lines, ...form.fields, ...printedValues(form, tpl, lines)].flatMap(wordsOf))
+  const used = stampWords(form)
   const ex = excusesOf(tpl)
-
-  // the word is printed, or is a printed word behind 1-2 prefix letters (לפיצוחים, לד"ר), or a printed word is it
-  // behind one prefix letter (ונוטריון for נוטריון), or it is the customer's spelling of a printed prefix (ח'פ for ח.פ.)
-  const printed = (w: string) => {
-    if (onStamp.has(w) || onStamp.has(prefixText(w))) return true
-    for (const p of onStamp) if (behindPrefix(w, p) || behindPrefix(p, w, 1)) return true
-    return false
-  }
-  // a word glued to a number (ח.פ.514174358) is printed when both of its pieces are
-  const used = (w: string) => {
-    if (printed(w)) return true
-    const ps = pieces(w)
-    return ps.length > 1 && ps.every(printed)
-  }
-
   const unused: string[] = []
   for (const line of text) {
     const ws = wordsOf(line).filter((w) => !excused(w, ex))
-    const ok = ws.map(used)
+    const ok = ws.map(used.used)
     // the customer's spelling of a printed prefix in more than one word (חברה פרטית for ח.פ.)
     for (let i = 0; i < ws.length; i++) {
       for (let n = Math.min(3, ws.length - i); n >= 2; n--) {
         const run = ws.slice(i, i + n)
         if (run.some((w) => /\d/.test(w))) continue
         const std = prefixText(run.join(' '))
-        if (std === run.join(' ') || !onStamp.has(std)) continue
+        if (std === run.join(' ') || !used.has(std)) continue
         for (let k = i; k < i + n; k++) ok[k] = true
         break
       }
@@ -268,6 +289,160 @@ export function placed(text: string[], form: Form): { invented: string[]; unused
     ws.forEach((w, i) => ok[i] || unused.push(w))
   }
   return { invented: uniq(invented), unused: uniq(unused) }
+}
+
+type Words = { has: (w: string) => boolean; used: (w: string) => boolean }
+
+// the words of some texts, and whether a customer's word is among them
+function wordSet(texts: string[]): Words {
+  const set = new Set(texts.flatMap(wordsOf))
+  // the word is there, or is a word there behind 1-2 prefix letters (לפיצוחים, לד"ר), or a word there is it behind one
+  // prefix letter (ונוטריון for נוטריון), or it is the customer's spelling of a printed prefix (ח'פ for ח.פ.)
+  const printed = (w: string) => {
+    if (set.has(w) || set.has(prefixText(w))) return true
+    for (const p of set) if (behindPrefix(w, p) || behindPrefix(p, w, 1)) return true
+    return false
+  }
+  // a word glued to a number (ח.פ.514174358) is there when both of its pieces are
+  const used = (w: string) => {
+    if (printed(w)) return true
+    const ps = pieces(w)
+    return ps.length > 1 && ps.every(printed)
+  }
+  return { has: (w) => set.has(w), used }
+}
+
+// the words the stamp prints: its lines, its fields, and the stored copies of the values code formats
+function stampWords(form: Form): Words {
+  const lines = sourceLines(form)
+  return wordSet([...lines, ...form.fields, ...printedValues(form, getTemplate(form.tmpl), lines)])
+}
+
+// ---- the two guards on what the stamp prints (A2): what keeps free lines honest ----
+
+// where a value sits in the customer's lines: [line, first token] of the first place where one line holds all its
+// tokens in a row, or null when no line does. a free line must be found: it is, token for token, a whole line of
+// station 1 or a contiguous part of one
+export function locate(value: string, lines: string[]): [number, number] | null {
+  const v = tokens(value)
+  if (!v.length) return null
+  for (let i = 0; i < lines.length; i++) {
+    const l = tokens(lines[i])
+    for (let k = 0; k + v.length <= l.length; k++) if (v.every((t, j) => l[k + j] === t)) return [i, k]
+  }
+  return null
+}
+
+// the values the stamp prints as stored, in the parts the template takes - never the template's own fixed text, and
+// never a closed choice (an option is the template's text: ע.מ., עו"ד ונוטריון, a sign phrase)
+function storedValues(form: Form): string[] {
+  if (!getTemplate(form.tmpl)) return form.written.map((w) => w.text).concat(form.fields)
+  const tpl = getTemplate(form.tmpl)!
+  const take = (p: string) => (tpl.tail as string[]).includes(p)
+  const t = form.tail
+  const out = tpl.slots.filter((s) => !s.options).map((s) => form.slots[s.key] ?? '')
+  if (take('address')) out.push(t.address)
+  if (take('phones')) for (const p of t.phones) out.push(p.label, p.number)
+  if (take('email')) out.push(t.email)
+  if (take('web')) out.push(t.web)
+  if (take('extra')) out.push(...t.top, ...t.mid, ...t.extra)
+  out.push(...form.fields)
+  return out.filter(Boolean)
+}
+
+// the customer's tokens the stamp prints more times than `text` holds them (a number placed in a slot AND in a free
+// line, a phone placed twice). a token of the text counts for a printed one when it is that token behind 1-2 prefix
+// letters (לפיצוחים holds פיצוחים)
+export function overPrinted(text: string[], form: Form): string[] {
+  const have = text.flatMap(tokens)
+  const count = new Map<string, number>()
+  for (const v of storedValues(form)) for (const t of tokens(v)) count.set(t, (count.get(t) ?? 0) + 1)
+  const out: string[] = []
+  for (const [t, n] of count) if (n > have.filter((u) => u === t || behindPrefix(u, t)).length) out.push(t)
+  return out
+}
+
+// ---- the customer's message against the stamp (A3) ----
+
+const NUMBER_DIGITS = 4 // a run of fewer digits is a list number, a house number, a size, a quantity: not looked at
+
+const isNumberWord = (w: string) => {
+  const t = chunkTokens(w)
+  return t.length > 0 && t.every(isDigits)
+}
+const isLink = (w: string) => /@/.test(w) || /^(https?:\/\/|www\.)/i.test(w) || /[a-z0-9]\.(co|com|org|net|il|info|biz)(\.[a-z]{2})?(\/|$)/i.test(w)
+const digitsOf = (s: string) => s.replace(/\D/g, '')
+
+// the content of the customer's MESSAGE that is on no line of the stamp. station 1 reads the message and check B reads
+// station 1's lines, so a word station 1 dropped is invisible to check B; this looks at the message itself. it looks
+// only at what is content by its shape, so the chat around a stamp can never flood it:
+//   - a number of NUMBER_DIGITS digits or more (its digit groups read as one: "052 765 43 21")
+//   - an email or a website
+//   - a word inside quotation marks ("פרחי הגליל")
+// one is not reported when it is on the stamp, when it was on the stamp before this message (a detail the customer
+// removed or changed), when it is in station 1's lines (check B named it already), or when it only labels a part
+export function dropped(message: string, form: Form, said: string[], before: string[]): string[] {
+  const words = plain(message).split(' ').filter(Boolean)
+  const out: string[] = []
+
+  // numbers: the digits of the stamp's lines, of the lines before, of station 1's lines
+  const pools = [...sourceLines(form), ...form.fields, ...before, ...said].map(digitsOf).filter(Boolean)
+  const inPool = (d: string) => pools.some((p) => p.includes(d))
+  let i = 0
+  while (i < words.length) {
+    if (!isNumberWord(words[i])) {
+      // a number glued to letters (ח.פ.514174358) is looked at alone
+      for (const p of pieces(written(words[i]))) if (isNumberWord(p) && digitsOf(p).length >= NUMBER_DIGITS && !inPool(digitsOf(p))) out.push(p)
+      i++
+      continue
+    }
+    // a run of number words, cut greedily into the longest pieces some line holds; the pieces no line holds are missing
+    let j = i
+    while (j < words.length && isNumberWord(words[j])) j++
+    let missing: string[] = []
+    const flush = () => {
+      if (digitsOf(missing.join('')).length >= NUMBER_DIGITS) out.push(missing.map(written).join(' '))
+      missing = []
+    }
+    let k = i
+    while (k < j) {
+      let end = -1
+      for (let e = j; e > k; e--) if (inPool(digitsOf(words.slice(k, e).join('')))) {
+        end = e
+        break
+      }
+      if (end < 0) {
+        missing.push(words[k])
+        k++
+      } else {
+        flush()
+        k = end
+      }
+    }
+    flush()
+    i = j
+  }
+
+  // links and quoted words: by the same word match check B uses
+  const ex = excusesOf(getTemplate(form.tmpl))
+  const known = [stampWords(form), wordSet(before), wordSet(said)]
+  const there = (w: string) => known.some((k) => k.used(w))
+  // a link by its Latin letters and digits, so a label glued to it (מייל:info@...) does not matter
+  const linkKey = (w: string) => tokens(w).filter((t) => !/\p{Script=Hebrew}/u.test(t)).join('')
+  const links = [...sourceLines(form), ...before, ...said].map((l) => tokens(l).join(''))
+  let quoted = false
+  for (const raw of words) {
+    const opens = /^[(\[]*"/.test(raw)
+    const closes = /"[)\].,;:!?]*$/.test(raw) && (!opens || raw.replace(/^[(\[]*"/, '').length > 0)
+    const w = written(raw)
+    if (isLink(w)) {
+      const k = linkKey(w)
+      if (k && !links.some((l) => l.includes(k))) out.push(w)
+    } else if ((quoted || opens) && chunkTokens(w).length && !isNumberWord(w) && !excused(w, ex) && !there(w)) out.push(w)
+    if (opens) quoted = true
+    if (closes) quoted = false
+  }
+  return uniq(out)
 }
 
 // the words of a text as written: the same normalization as the customer's-word check, edge punctuation trimmed

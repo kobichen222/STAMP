@@ -13,7 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { it } from 'vitest'
 import { SHAPES } from '@/stamp-bot/draw'
-import { badIds, cleanForm, structure, type Form, type Msg } from '@/stamp-bot/form'
+import { badIds, cleanForm, oddIds, structure, type Form, type Msg } from '@/stamp-bot/form'
 import { closePool } from '@/stamp-bot/proc'
 import { readForm, type Outcome } from '@/stamp-bot/turn'
 import { RUN_FILE, type CaseResult, type CaseTurn, type FlagCode, type Mismatch, type Report, type Run, type TurnTrace } from '@/stamp-bot/workshop/types'
@@ -66,7 +66,11 @@ function check(t: TurnTrace, form: Form | null, sent: Form | null, want: Want): 
   if (want.outcome && t.outcome !== want.outcome) miss(out, 'outcome', want.outcome, t.outcome)
   if (want.say && !want.say.test(t.say)) miss(out, 'say', String(want.say), t.say)
   list(out, 'text', t.text, want.text)
-  list(out, 'left', t.left, want.left)
+  // every word the customer wrote has a place (2026-11-29): a turn that leaves words out is a mismatch unless the case
+  // says which words it must leave out
+  // says which words it must leave out. a word in `mayLeave` may be left out or not
+  const may = want.mayLeave ?? []
+  list(out, 'left', t.left.filter((w) => !may.some((m) => eq(w, m))), want.left ?? [])
 
   // a turn that makes nothing must leave nothing new behind
   const keep = !!want.outcome && KEEP.includes(want.outcome)
@@ -90,6 +94,8 @@ function check(t: TurnTrace, form: Form | null, sent: Form | null, want: Want): 
   for (const [k, w] of Object.entries(want.slots ?? {})) if (!eq(form.slots[k] ?? '', w)) miss(out, `slot ${k}`, w, form.slots[k] ?? '')
   list(out, 'fields', form.fields, want.fields)
   list(out, 'confirmed', form.confirmed, want.confirmed)
+  list(out, 'top', form.tail.top, want.top)
+  if (want.levels && JSON.stringify(form.written.map((w) => w.level)) !== JSON.stringify(want.levels)) miss(out, 'levels', want.levels, form.written.map((w) => w.level))
 
   const blocks = structure(form)
   const texts = blocks.map((b) => b.text)
@@ -99,6 +105,7 @@ function check(t: TurnTrace, form: Form | null, sent: Form | null, want: Want): 
   if (want.ph !== undefined && blocks.some((b) => b.ph) !== want.ph) miss(out, 'ph', want.ph ? 'a placeholder' : 'no placeholder', texts)
   if (want.same && sent && JSON.stringify(form) !== JSON.stringify(sent)) miss(out, 'same', 'the form sent, unchanged', diff(sent, form))
   list(out, 'bad', badIds(form), want.bad)
+  list(out, 'odd', oddIds(form), want.odd)
   return out
 }
 
@@ -161,7 +168,7 @@ function dryReport(): Report {
     ok: true,
     orderable: true,
     why: '',
-    tries: [{ size: '47x18', w: 47, h: 18, maxRows: 5, rows: 2, capMm: 2.4, fits: true, why: '', bodies: ['פרינט 30'] }],
+    tries: [{ size: '47x18', w: 47, h: 18, maxRows: 5, easy: 5, rows: 2, capMm: 2.4, fits: true, why: '', bodies: ['פרינט 30'] }],
     lines: structure(DRY_FORM).map((b) => ({ text: b.text, slot: b.slot, ph: !!b.ph, capMm: 2.4, pt: 10, narrow: 1 })),
     minCapMm: 2.4,
     minPt: 10,

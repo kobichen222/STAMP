@@ -53,26 +53,35 @@ function botLines(json: unknown): string[] {
   const tpl = TEMPLATES.find((t) => t.id === form.tmpl);
   if (!tpl) return [];
   const slots = obj(form.slots);
+  // a closed choice the form does not hold reads as its first option, as cleanForm gives it (an old vaad form has no title)
   const value = (s: SlotDef) => {
     const v = text(slots[s.key]);
+    if (s.options) return s.options.includes(v) ? v : s.options[0];
     return s.type === 'number' ? numberText(v) : v;
   };
   const defs = new Map(tpl.slots.map((s) => [s.key, s]));
   const out: string[] = [];
+  const tail = obj(form.tail);
+  const take = (p: string) => (tpl.tail as string[]).includes(p);
 
+  // the free lines ride on the 'extra' part: the top ones above the template's lines, the mid ones under them
+  if (take('extra')) out.push(...texts(tail.top));
   for (const line of tpl.lines) {
     const filled = fillLine(line, defs, value);
     if (filled) out.push(filled);
   }
+  if (take('extra')) out.push(...texts(tail.mid));
 
-  const tail = obj(form.tail);
-  const take = (p: string) => (tpl.tail as string[]).includes(p);
   const address = text(tail.address);
-  const phones = texts(tail.phones);
+  // a phone is { label, number }, or a plain string in a form stored before phones had labels
+  const phones = (Array.isArray(tail.phones) ? tail.phones : [])
+    .map((p) => (typeof p === 'string' || typeof p === 'number' ? { label: '', number: text(p) } : { label: text(obj(p).label), number: text(obj(p).number) }))
+    .filter((p) => p.number);
   const email = text(tail.email);
   const web = text(tail.web);
   if (take('address') && address) out.push(address);
-  if (take('phones') && phones.length) out.push('טל. ' + phones.map(phoneText).join(' | '));
+  // the same parts as phoneParts in form.ts: a label of its own before its number, else the shared "טל."
+  if (take('phones') && phones.length) out.push(phones.map((p, i) => (p.label ? `${p.label} ${phoneText(p.number)}` : i === 0 || phones[i - 1].label ? `טל. ${phoneText(p.number)}` : phoneText(p.number))).join(' | '));
   if (take('email') && email) out.push(email);
   if (take('web') && web) out.push(web);
   if (take('extra')) out.push(...texts(tail.extra));

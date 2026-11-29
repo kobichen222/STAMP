@@ -70,9 +70,31 @@
     "signs": { "words": ["עמותה", "עמותת", "ע.ר.", "ע\"ר", "עמותה רשומה"] }
   },
   {
+    "id": "business",
+    "label": "עסק",
+    "hint": "a named business or place with NO official number and none of the words of a company, a dealer or a non-profit: a shop, a café, a salon, a studio, an office, a firm (also a law office, משרד עורכי דין, a name with ושות'), a clinic, a school, a kindergarten, a synagogue. description: a line that says what the business is or does, as written. A person who signs for it, with their position, goes under its name.",
+    "account": null,
+    "slots": [
+      { "key": "name", "label": "שם העסק", "need": true },
+      { "key": "english", "label": "שם באנגלית" },
+      { "key": "description", "label": "תיאור העסק" },
+      { "key": "signer", "label": "שם החותם" },
+      { "key": "position", "label": "תפקיד החותם" }
+    ],
+    "lines": [
+      { "parts": ["{name}"], "slot": "head" },
+      { "parts": ["{english}"], "slot": "sub" },
+      { "parts": ["{description}"], "slot": "role" },
+      { "parts": ["{signer}"], "slot": "role" },
+      { "parts": ["{position}"], "slot": "role" }
+    ],
+    "tail": ["address", "phones", "email", "web", "extra", "fields"],
+    "design": {}
+  },
+  {
     "id": "lawyer",
     "label": "עורך דין",
-    "hint": "the own stamp of ONE lawyer, by their personal name (עורך דין / עורכת דין / עו\"ד), also a notary who is a lawyer. A law office or firm (משרד עורכי דין, משרד עו\"ד, a name with ושות') is not this template and has none yet.",
+    "hint": "the own stamp of ONE lawyer, by their personal name (עורך דין / עורכת דין / עו\"ד), also a notary who is a lawyer. A law office or firm (משרד עורכי דין, משרד עו\"ד, a name with ושות') is not this template: it is \"business\".",
     "account": null,
     "slots": [
       { "key": "name", "label": "שם", "need": true },
@@ -148,14 +170,17 @@
   {
     "id": "vaad",
     "label": "ועד בית",
-    "hint": "a building committee (ועד בית / ועד הבית / נציגות הבית). Its address goes to the address of the tail.",
+    "hint": "a building committee (ועד בית / ועד הבית / נציגות הבית). Its address goes to the address of the tail. The head line prints the committee's own words as the customer wrote them (the software sets it).",
     "account": null,
-    "slots": [{ "key": "building", "label": "שם הבניין" }],
+    "slots": [
+      { "key": "title", "label": "כותרת", "options": ["ועד הבית", "ועד בית", "ועד הבניין", "ועד בניין", "נציגות הבית", "נציגות בית", "נציגות הבניין"], "sign": true },
+      { "key": "building", "label": "שם הבניין" }
+    ],
     "lines": [
-      { "parts": ["ועד הבית"], "slot": "head" },
+      { "parts": ["{title}"], "slot": "head" },
       { "parts": ["{building}"], "slot": "sub" }
     ],
-    "tail": ["address", "phones", "extra", "fields"],
+    "tail": ["address", "phones", "email", "web", "extra", "fields"],
     "design": {},
     "signs": { "words": ["ועד בית", "ועד הבית", "ועד הבניין", "ועד בניין", "נציגות הבית", "נציגות בית", "נציגות הבניין"], "own": true }
   },
