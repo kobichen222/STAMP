@@ -22,15 +22,16 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
         </div>
       </div>
       {/* From sm up the card is 381px wide like the review card (ReviewRotator's Card: a third of the 1240 container,
-          p-5, shadow-soft), and everything inside is 19% bigger than the phone sizes (381 / 320); the imprint's box is
-          scaled by --imprint-k. Line heights stay fixed in px, so the card is the same height for every model. */}
-      <h3 className="truncate text-[19px] font-bold leading-6 sm:text-[23px] sm:leading-[29px]">{m.short}</h3>
+          p-5, shadow-soft), and the imprint and the body photo are 19% bigger than the phone sizes (381 / 320); the
+          imprint's box is scaled by --imprint-k. The text is the same size at every width: 19% bigger (23px and 19px)
+          was tried and read as too big. Line heights are fixed in px, so the card is the same height for every model. */}
+      <h3 className="truncate text-[19px] font-bold leading-6">{m.short}</h3>
       <div className="flex items-baseline justify-between gap-[10px]">
-        <span className="text-base leading-6 text-muted sm:text-[19px] sm:leading-[29px]">
+        <span className="text-base leading-6 text-muted">
           {m.kind === 'round' ? `קוטר ${m.w} מ"מ` : <><span dir="ltr">{`${m.w}×${m.h}`}</span> מ&quot;מ</>}
           {lines ? ` · עד ${lines} שורות` : ''}
         </span>
-        <span className="text-[19px] font-bold leading-[25.5px] tabular-nums sm:text-[23px] sm:leading-[30px]">{formatPrice(m.price)}</span>
+        <span className="text-[19px] font-bold leading-[25.5px] tabular-nums">{formatPrice(m.price)}</span>
       </div>
     </Link>
   );
