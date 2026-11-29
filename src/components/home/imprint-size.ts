@@ -1,7 +1,8 @@
 import { sampleBox } from '@/stamp-bot/samples';
 
-// The zone the imprint may take beside the 96px body photo: 160 + 26 gap + 96 = 282, inside the 320px card's inner
-// width (286). ZONE_H is the whole height of the card's top row, so the tallest imprint fills it. Exported for the test.
+// The base (phone) zone the imprint may take beside the 96px body photo: 160 + 26 gap + 96 = 282. From sm up
+// ModelCard multiplies the box by 1.19 (190 + 31 + 114 = 335, inside the 381px card's inner width of 339).
+// ZONE_H is the whole height of the card's top row, so the tallest imprint fills it. Exported for the test.
 export const ZONE_W = 160;
 export const ZONE_H = 134;
 const POWER = 0.5;
