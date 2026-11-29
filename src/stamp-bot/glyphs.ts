@@ -51,7 +51,7 @@ function glyph(f: Face, ch: string) {
   return g
 }
 
-function clean(text: string) {
+export function clean(text: string) {
   return text
     .replace(/[֑-ׇ‎‏‪-‮]/g, '') // nikud and direction marks
     .replace(/\s+/g, ' ')
@@ -90,7 +90,10 @@ export function setLine(text: string, family: Family, weight: Weight, size: numb
   text = clean(text)
   for (const ch of visual(text)) {
     const g = glyph(f, ch) || glyph(face('sans', weight), ch)
-    if (!g) continue
+    if (!g) {
+      trace?.missing.push({ text, ch })
+      continue
+    }
     glyphs.push({ g, x: x + (g.adv * size * sx) / 2 })
     x += g.adv * size * sx + track
     top = Math.max(top, g.top)
@@ -100,7 +103,39 @@ export function setLine(text: string, family: Family, weight: Weight, size: numb
   const w = Math.max(0, x - track)
   for (const gl of glyphs) gl.x -= w / 2
   const cap = (HEB.test(text) ? f.cap : f.num) * size
+  if (trace) trace.texts.set(seqKey(trace, glyphs), text)
   return { w, size, sx, cap, up: Math.max(0, top * size - cap), down: bot * size, glyphs }
+}
+
+// ---- an OPT-IN trace for the stamp workshop (workshop/inspect.ts) ----
+// what every line that became a path was set at, and the characters no font had a glyph for (setLine skips them).
+// it is off unless traced() runs, and it only RECORDS: a drawing is byte for byte the same with it on or off
+export type TracedLine = { d: string; text: string; size: number; sx: number; cap: number; curved: boolean } // text = after clean()
+export type MissingGlyph = { text: string; ch: string }
+type Trace = { lines: TracedLine[]; missing: MissingGlyph[]; texts: Map<string, string>; ids: Map<Glyph, number> }
+let trace: Trace | null = null
+
+// a line by its glyphs in order: a line re-spaced on a ring (seal.ts spread) is a new object with the same glyphs
+function seqKey(t: Trace, glyphs: Line['glyphs']) {
+  return glyphs
+    .map(({ g }) => {
+      let id = t.ids.get(g)
+      if (id === undefined) t.ids.set(g, (id = t.ids.size))
+      return id
+    })
+    .join(',')
+}
+
+// runs fn with the trace on. nested calls each get their own record
+export function traced<T>(fn: () => T): { out: T; lines: TracedLine[]; missing: MissingGlyph[] } {
+  const prev = trace
+  const t: Trace = { lines: [], missing: [], texts: new Map(), ids: new Map() }
+  trace = t
+  try {
+    return { out: fn(), lines: t.lines, missing: t.missing }
+  } finally {
+    trace = prev
+  }
 }
 
 function num(v: number) {
@@ -110,9 +145,11 @@ function num(v: number) {
 // the whole line as ONE path. every glyph is rotated around its own center, so on a curve each letter stands upright on it
 export function linePath(line: Line, place: Place) {
   let d = ''
+  let curved = false
   for (const { g, x } of line.glyphs) {
     if (!g.cmds.length) continue
     const p = place(x)
+    if (p.a) curved = true
     const cos = Math.cos(p.a) * line.size
     const sin = Math.sin(p.a) * line.size
     const half = g.adv / 2
@@ -125,5 +162,6 @@ export function linePath(line: Line, place: Place) {
       else d += c.type + pt(c.x, c.y)
     }
   }
+  if (trace && d) trace.lines.push({ d, text: trace.texts.get(seqKey(trace, line.glyphs)) ?? '', size: line.size, sx: line.sx, cap: line.cap, curved })
   return d
 }

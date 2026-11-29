@@ -1,0 +1,767 @@
+// what customers write, and what the stamp must come out as. run with:  npm run evals  (see run.ts for the variables)
+// ported from the original project's evals/cases.ts (ai_stamps/z_stamps) and adapted to this site; the cases under
+// "edge" at the end are new. a case is one or more turns. every turn is checked against `want` - a partial
+// description of the turn after it. the main check is `lines`: the exact texts structure() prints, in order. `outcome`
+// is how the turn ended (turn.ts); a turn that wants none / unread / chat must leave no new form: none on a first
+// message, the form the customer sent on a later one. `text` is the clean text of station 1, exact; `left` the words
+// that did not get onto the stamp, exact. a turn may `edit` the form before the message goes out, like a customer who
+// changed it by hand. names and numbers are invented; every 9-digit number passes the Israeli check digit unless the
+// case is about one that fails (514174353, 516234871, 311555231), or is the owner's own message as he wrote it
+// (515232455). `group` is what the case is about, for filtering: a template id, or look / kind / size / edit / chatty /
+// impossible / written / number / refuse / left / edge.
+// a case whose expectation changed with the owner's decisions says which one in a comment:
+//   owner: no free lines   - the bot no longer writes tmpl 'written' or tail.extra
+//   owner: no template     - the stamp is not one of the templates: it is not made, an existing one stays as it was
+//   owner: business        - a business only with an official number or its words (בע"מ, Ltd, עמותה, עוסק ...)
+//   owner: as written      - every word exactly as typed: no letter added, no typo fixed, digit groups kept
+//   owner: fixed sentences - the sentence after a made stamp is code's, the model's own words only on 'chat'
+//   owner: three kinds     - business is company (ח.פ.) / dealer (ע.מ. or ע.פ.) / nonprofit (ע.ר.), by the words;
+//                            a bare number on a dealer prints bare and the customer is asked ע.מ. או ע.פ.
+//   owner: left out        - when the template is clear the stamp is made, and the words with no place are named
+// and a case changed for this site says so with "site:" (docs/HOME_PAGE.md, the bot's decisions of 27.11.2026):
+//   site: black ink        - the default ink is black for every kind (it was blue, and red for a status word)
+//   site: no full head     - the rect look "כותרת מלאה" (id band) is gone
+//   site: no oval          - the oval kind is gone
+import type { Form } from '@/stamp-bot/form'
+import type { Outcome } from '@/stamp-bot/turn'
+
+type Val = string | RegExp
+export type Want = {
+  outcome?: Outcome
+  text?: Val[] // the clean text of station 1, all of it, in order
+  left?: Val[] // the words of the text that did not get onto the stamp, all of them, in order
+  tmpl?: string
+  lines?: Val[] // the texts of structure(form), all of them, in order
+  has?: Val[] // lines that must be there, anywhere
+  not?: RegExp[] // no line may match these
+  ph?: boolean // some line is a placeholder
+  slots?: Record<string, Val> // partial
+  fields?: Val[]
+  confirmed?: string[]
+  bad?: string[] // the digits code asks about (badIds), exact
+  say?: RegExp
+  same?: boolean // the form did not change from the one the customer sent
+  // the look, partial
+  kind?: string
+  color?: string
+  font?: string
+  size?: string
+  look?: string
+  lookLabel?: RegExp // the label of the look the stamp came out in (skipped when no look of the kind carries it)
+  icon?: string
+  iconPos?: string
+  iconSize?: string
+}
+export type Turn = { text: string; want: Want; edit?: (form: Form) => void }
+export type Case = { name: string; group: string; turns: Turn[] }
+
+const NUTS = 'ח.פ. 514174358'
+const CANT = /אי אפשר|לא ניתן|לא אפשרי|אין אפשרות|לא יכול/
+const LEVI = ['דוד לוי, עו"ד', 'מ.ר. 48213', /^הרצל 12,? תל אביב$/]
+// the fixed sentences of turn.ts
+const MADE = /^הכנתי חותמת בתבנית "/
+const UPDATED = /^עדכנתי את החותמת\./
+const RELOOKED = /^עדכנתי את המראה\./
+const LEFT = /לא נכנס לחותמת: /
+const ASK_KIND = /חסר: .*ע\.מ\. או ע\.פ\./
+const BAD_DIGIT = /ספרת הביקורת/
+
+export const CASES: Case[] = [
+  // ---- the owner's own case ----
+  { name: 'owner: lawyer bare license', group: 'lawyer', turns: [{ text: 'אני רוצה חותמת של עורך דין משה יבגי זקן 335485', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['משה יבגי זקן, עו"ד', 'מ.ר. 335485'], bad: [], say: /^הכנתי חותמת בתבנית "עורך דין"\./ } }] },
+
+  // ---- company, dealer, non-profit ----
+  // owner: three kinds - ח'פ is a company
+  { name: 'company dictated', group: 'company', turns: [{ text: "איציק, פיצוחים בעם, ח'פ 5141 743 58", want: { outcome: 'ok', tmpl: 'company', kind: 'rect', lines: ['פיצוחים בעם', 'איציק', NUTS], bad: [] } }] },
+  { name: 'company typed with phone', group: 'company', turns: [{ text: 'חותמת לעסק: פיצוחים בעם, איציק, ח.פ. 514174358, טלפון 03-6789012', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', 'איציק', NUTS, 'טל. 03-6789012'] } }] },
+  {
+    name: 'real: company with address and phone',
+    group: 'company',
+    turns: [{ text: 'חותמת לחברה: א.ש. בניה והשקעות בע"מ ח.פ. 515801231 רח\' התעשייה 8 אשדוד טל 08-8561234', want: { outcome: 'ok', tmpl: 'company', lines: ['א.ש. בניה והשקעות בע"מ', 'ח.פ. 515801231', /התעשייה 8,? אשדוד/, 'טל. 08-8561234'] } }],
+  },
+  { name: 'real: signer named first, dictated', group: 'company', turns: [{ text: 'רונן ביטון מנהל כספים, ביטון הובלות בע"מ, ח.פ 516 341 278', want: { outcome: 'ok', tmpl: 'company', lines: ['ביטון הובלות בע"מ', 'רונן ביטון', 'מנהל כספים', 'ח.פ. 516341278'] } }] },
+  {
+    name: 'real: company with a signer',
+    group: 'company',
+    turns: [{ text: 'חותמת לחברת אלון שיווק בע"מ, ח.פ. 516234879, החותם: רון אלון, מנכ"ל', want: { outcome: 'ok', tmpl: 'company', lines: [/^(חברת )?אלון שיווק בע"מ$/, 'רון אלון', 'מנכ"ל', 'ח.פ. 516234879'] } }],
+  },
+  {
+    name: 'real: labelled fields',
+    group: 'company',
+    turns: [{ text: 'שם החברה: קרן אור ייעוץ בע"מ, ח.פ. 518887658, חותם: עמית קרן, תפקיד: סמנכ"ל כספים', want: { outcome: 'ok', tmpl: 'company', lines: ['קרן אור ייעוץ בע"מ', 'עמית קרן', 'סמנכ"ל כספים', 'ח.פ. 518887658'] } }],
+  },
+  {
+    name: 'real: hebrew and english name',
+    group: 'company',
+    turns: [{ text: 'חותמת לחברה: נוף ים פיתוח בע"מ, NOF YAM DEVELOPMENT LTD, ח.פ. 516234879', want: { outcome: 'ok', tmpl: 'company', lines: ['נוף ים פיתוח בע"מ', 'NOF YAM DEVELOPMENT LTD', 'ח.פ. 516234879'] } }],
+  },
+  {
+    name: 'real: hebrew and english, ח"פ in quotes',
+    group: 'company',
+    turns: [{ text: 'טק-נט פתרונות בע"מ TECH-NET SOLUTIONS LTD ח"פ 517443123', want: { outcome: 'ok', tmpl: 'company', lines: ['טק-נט פתרונות בע"מ', 'TECH-NET SOLUTIONS LTD', 'ח.פ. 517443123'], slots: { english: 'TECH-NET SOLUTIONS LTD' } } }],
+  },
+  { name: 'real: number with dashes', group: 'company', turns: [{ text: 'חותמת לחברת אורן ייזום בע"מ ח.פ. 51-699002-5', want: { outcome: 'ok', tmpl: 'company', lines: [/^(חברת )?אורן ייזום בע"מ$/, 'ח.פ. 51-699002-5'], bad: [] } }] },
+  {
+    name: 'real: email and website',
+    group: 'company',
+    turns: [{ text: 'פרינט פלוס בע"מ ח.פ. 513221093 print@printplus.co.il www.printplus.co.il', want: { outcome: 'ok', tmpl: 'company', lines: ['פרינט פלוס בע"מ', 'ח.פ. 513221093', 'print@printplus.co.il', 'www.printplus.co.il'] } }],
+  },
+  {
+    // owner: left out - the fax has no slot: the dealer stamp is made without it and the customer is told
+    name: 'real: dealer with fax',
+    group: 'dealer',
+    turns: [{ text: 'מוסך הדרך ע.מ. 312445679 טל 04-6123456 פקס 04-6123457', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['מוסך הדרך', 'ע.מ. 312445679', 'טל. 04-6123456'], left: ['פקס', /^04-?6123457$/], say: LEFT } }],
+  },
+  {
+    name: 'real: licensed dealer in words, two phones',
+    group: 'dealer',
+    turns: [{ text: 'מסגרות השרון, עוסק מורשה 032165490, 09-7654321, 052-4445566', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['מסגרות השרון', 'ע.מ. 032165490', 'טל. 09-7654321 | 052-4445566'] } }],
+  },
+  { name: 'real: ע"מ in quotes', group: 'dealer', turns: [{ text: 'ע"מ 055432181 שלומי אלקטריק', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['שלומי אלקטריק', 'ע.מ. 055432181'] } }] },
+  { name: 'real: exempt dealer', group: 'dealer', turns: [{ text: "דנה ליבוביץ צילום, ע'פ 203456785", want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.פ.' }, lines: ['דנה ליבוביץ צילום', 'ע.פ. 203456785'], not: [/ע\.מ\./], bad: [] } }] },
+  { name: 'real: exempt dealer in words', group: 'dealer', turns: [{ text: 'עוסק פטור 300123452 יוסי חדד צילום אירועים', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.פ.' }, has: ['ע.פ. 300123452', /יוסי חדד/], not: [/ע\.מ\./] } }] },
+  { name: 'real: non-profit', group: 'nonprofit', turns: [{ text: "עמותת חברים לרפואה מס' עמותה 580456788", want: { outcome: 'ok', tmpl: 'nonprofit', lines: [/^(עמותת )?חברים לרפואה$/, 'ע.ר. 580456788'] } }] },
+  // owner: business - no number and none of the words
+  { name: 'real: business with no number', group: 'refuse', turns: [{ text: 'חותמת לעסק שלי "פרחי הגליל", כרמיאל', want: { outcome: 'none' } }] },
+  // owner: three kinds - a bare number with none of the words is a dealer's: it prints bare, the customer is asked
+  { name: 'dealer: a bare number is asked ע.מ. or ע.פ.', group: 'dealer', turns: [{ text: 'גלבוע שיווק 512345604', want: { outcome: 'ok', tmpl: 'dealer', lines: ['גלבוע שיווק', '512345604'], slots: { kind: '' }, bad: [], say: ASK_KIND } }] },
+  // owner: three kinds
+  { name: 'dealer: a person with a bare number, nothing invented', group: 'dealer', turns: [{ text: 'חותמת ליוסי כהן 300123452', want: { outcome: 'ok', tmpl: 'dealer', lines: ['יוסי כהן', '300123452'], not: [/טל|רחוב/], say: ASK_KIND } }] },
+  // owner: three kinds - the owner's own message: בע"מ makes it a company, so ח.פ. prints. 515232455 fails the check digit
+  {
+    name: 'company: בע"מ with a bare number prints ח.פ.',
+    group: 'company',
+    turns: [{ text: 'היי שלום רב אני אשמח לחותמת ניקיונות בע"מ 515232455', want: { outcome: 'ok', tmpl: 'company', lines: ['ניקיונות בע"מ', 'ח.פ. 515232455'], bad: ['515232455'], say: BAD_DIGIT } }],
+  },
+  // owner: three kinds - עמותת in the name makes it a non-profit, so ע.ר. prints
+  { name: 'nonprofit: עמותת with a bare number prints ע.ר.', group: 'nonprofit', turns: [{ text: 'חותמת לעמותת לב הגליל 580678126', want: { outcome: 'ok', tmpl: 'nonprofit', lines: [/^(עמותת )?לב הגליל$/, 'ע.ר. 580678126'], bad: [] } }] },
+  // owner: three kinds - nothing is decided by the first digits: an ID-like number on a dealer stays bare and is asked
+  {
+    name: 'dealer: a bare ID-like number is asked ע.מ. or ע.פ.',
+    group: 'dealer',
+    turns: [{ text: 'אני צריך חותמת לעסק שלי, יונתן שחר צילום, מספר 201234564', want: { outcome: 'ok', tmpl: 'dealer', has: ['201234564'], not: [/ח\.פ\.|ע\.מ\.|ע\.פ\.|ע\.ר\.|ת\.ז\./], slots: { kind: '' }, bad: [], say: ASK_KIND } }],
+  },
+  // owner: as written - "למרכז" gives "מרכז": the ה is not the customer's letter. owner: three kinds - ע"ר is a non-profit
+  { name: 'long name kept whole', group: 'nonprofit', turns: [{ text: 'חותמת למרכז הישראלי לחדשנות טכנולוגית בחינוך, ע"ר 580990018', want: { outcome: 'ok', tmpl: 'nonprofit', lines: ['מרכז הישראלי לחדשנות טכנולוגית בחינוך', 'ע.ר. 580990018'] } }] },
+  // owner: business - no number and none of the words
+  { name: 'english name', group: 'refuse', turns: [{ text: 'Stamp for Cohen & Co, tel 03-1234567', want: { outcome: 'none' } }] },
+  {
+    // owner: three kinds
+    name: 'professional with a dealer number',
+    group: 'dealer',
+    turns: [{ text: 'חותמת בגופן מסורתי עם מסגרת כפולה: משה פרץ, יועץ מס, ע.מ. 032165490', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, font: 'serif', lookLabel: /כפול/, lines: ['משה פרץ', 'יועץ מס', 'ע.מ. 032165490'] } }],
+  },
+  // owner: left out - a slogan has no slot: the company stamp is made without it
+  {
+    name: 'company: a slogan is left out',
+    group: 'company',
+    turns: [{ text: 'חותמת לזוהר מערכות בע"מ, ח.פ. 513882175, "איכות שמחזיקה שנים"', want: { outcome: 'ok', tmpl: 'company', lines: ['זוהר מערכות בע"מ', 'ח.פ. 513882175'], left: [/^"?איכות$/, 'שמחזיקה', /^שנים"?$/], say: LEFT } }],
+  },
+  {
+    name: 'dealer: answers ע.מ. or ע.פ. in a second turn',
+    group: 'dealer',
+    turns: [
+      { text: 'חותמת לסטודיו תכלת 302447818', want: { outcome: 'ok', tmpl: 'dealer', lines: ['סטודיו תכלת', '302447818'], slots: { kind: '' }, say: ASK_KIND } },
+      { text: 'זה עוסק פטור', want: { outcome: 'ok', tmpl: 'dealer', lines: ['סטודיו תכלת', 'ע.פ. 302447818'], slots: { kind: 'ע.פ.' }, say: /^(?![\s\S]*ע\.מ\. או ע\.פ\.)/ } },
+    ],
+  },
+  {
+    name: 'dealer: a bare number that is a ח.פ. becomes a company',
+    group: 'dealer',
+    turns: [
+      { text: 'חותמת לאורות הצפון 516488301', want: { outcome: 'ok', tmpl: 'dealer', lines: ['אורות הצפון', '516488301'], say: ASK_KIND } },
+      { text: 'סליחה, זה ח.פ.', want: { outcome: 'ok', tmpl: 'company', lines: ['אורות הצפון', 'ח.פ. 516488301'], bad: [] } },
+    ],
+  },
+  // owner: as written - the dictated groups are stored as dictated; code joins them when it prints
+  {
+    name: 'company: a number dictated in three groups',
+    group: 'company',
+    turns: [{ text: 'חותמת לנחשון הנדסה בע"מ, ח.פ. 512 907 346', want: { outcome: 'ok', text: ['נחשון הנדסה בע"מ', 'ח.פ. 512 907 346'], tmpl: 'company', slots: { number: '512 907 346' }, lines: ['נחשון הנדסה בע"מ', 'ח.פ. 512907346'], bad: [] } }],
+  },
+
+  // ---- lawyer ----
+  // site: black ink - was color 'blue'
+  { name: 'lawyer full', group: 'lawyer', turns: [{ text: 'חותמת מלבנית לעו"ד דוד לוי, מ.ר. 48213, הרצל 12 תל אביב', want: { outcome: 'ok', tmpl: 'lawyer', kind: 'rect', color: 'black', lines: LEVI } }] },
+  // owner: fixed sentences - code names the missing slot
+  { name: 'lawyer no name', group: 'lawyer', turns: [{ text: 'תעשה לי חותמת עורך דין מלבנית', want: { outcome: 'ok', tmpl: 'lawyer', kind: 'rect', lines: ['שם, עו"ד'], ph: true, say: /חסר: שם/ } }] },
+  { name: 'no duplicate title', group: 'lawyer', turns: [{ text: 'חותמת לעו"ד רונית שגב, עורכת דין, מ.ר. 12345', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['רונית שגב, עו"ד', 'מ.ר. 12345'], not: [/עורכת דין/] } }] },
+  {
+    name: 'real: עורכת דין with address and phone',
+    group: 'lawyer',
+    turns: [{ text: 'עורכת דין שירן אוחיון, מ.ר. 76543, דרך מנחם בגין 132 תל אביב, 03-6091234', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['שירן אוחיון, עו"ד', 'מ.ר. 76543', /מנחם בגין 132,? תל אביב/, 'טל. 03-6091234'] } }],
+  },
+  { name: 'real: lawyer and notary', group: 'lawyer', turns: [{ text: 'עו"ד ונוטריון אבי כהן מ.ר. 23456', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['אבי כהן, עו"ד ונוטריון', 'מ.ר. 23456'], slots: { title: 'עו"ד ונוטריון' } } }] },
+  { name: 'real: lawyer with english name', group: 'lawyer', turns: [{ text: 'עו"ד דנה לוין Adv. Dana Levin מ.ר. 87654', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['דנה לוין, עו"ד', /Dana Levin/, 'מ.ר. 87654'] } }] },
+  // owner: no template - a law office is not one lawyer's stamp
+  { name: 'round law office icon bottom', group: 'refuse', turns: [{ text: "חותמת עגולה למשרד עו\"ד כהן ושות', מאזניים למטה מתחת לטקסט, טלפון 03-5551234", want: { outcome: 'none' } }] },
+
+  // ---- doctor ----
+  { name: 'rect icon left', group: 'doctor', turns: [{ text: 'מלבנית לד"ר רון שלו, רופא שיניים, שן בצד שמאל', want: { outcome: 'ok', tmpl: 'doctor', kind: 'rect', icon: 'tooth', iconPos: 'left', lines: ['ד"ר רון שלו', 'רופא שיניים'] } }] },
+  {
+    name: 'real: doctor with two license numbers',
+    group: 'doctor',
+    turns: [{ text: 'חותמת לד"ר אורי בן חמו, מומחה לכירורגיה אורטופדית, מ.ר. 123456 מ.ר.מ. 54321', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר אורי בן חמו', 'מומחה לכירורגיה אורטופדית', 'מ.ר. 123456 מ.ר.מ. 54321'] } }],
+  },
+  // owner: left out - the clinic has no slot: the doctor stamp is made without it and the customer is told
+  { name: 'real: doctor at a clinic', group: 'doctor', turns: [{ text: 'חותמת לד"ר נועה כהן, רופאת משפחה, מרפאת הדר', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר נועה כהן', 'רופאת משפחה'], left: ['מרפאת', 'הדר'], say: LEFT } }] },
+  {
+    name: 'real: dentist with address',
+    group: 'doctor',
+    turns: [{ text: "רופאת שיניים ד\"ר מיכל שגיא מ.ר. 34567, ז'בוטינסקי 40 רמת גן", want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר מיכל שגיא', 'רופאת שיניים', 'מ.ר. 34567', /ז'בוטינסקי 40,? רמת גן/] } }],
+  },
+  { name: 'real: doctor without the title, dictated', group: 'doctor', turns: [{ text: 'חותמת לרופא משפחה אלון גרין מספר רישיון 4 5 6 7 8', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר אלון גרין', 'רופא משפחה', 'מ.ר. 45678'] } }] },
+
+  // ---- licensed professionals ----
+  { name: 'real: engineer', group: 'licensed', turns: [{ text: 'מהנדס אזרחי יואב שרעבי מ.ר. 112233', want: { outcome: 'ok', tmpl: 'licensed', lines: ['יואב שרעבי', 'מהנדס אזרחי', 'מ.ר. 112233'] } }] },
+  // owner: as written - רו"ח stays רו"ח
+  { name: 'real: accountant abbreviation', group: 'licensed', turns: [{ text: 'רו"ח עינת ברק, רישיון 5544', want: { outcome: 'ok', tmpl: 'licensed', lines: ['עינת ברק', 'רו"ח', 'מ.ר. 5544'] } }] },
+  { name: 'real: psychologist with a dashed license', group: 'licensed', turns: [{ text: 'פסיכולוגית קלינית טל רוזן, מ.ר. 27-98765', want: { outcome: 'ok', tmpl: 'licensed', lines: ['טל רוזן', 'פסיכולוגית קלינית', 'מ.ר. 27-98765'] } }] },
+  {
+    // owner: as written - "רח'" is not the customer's word; the dictated phone is stored as dictated, printed joined
+    name: 'accountant dictated phone',
+    group: 'licensed',
+    turns: [{ text: 'חותמת לרואת חשבון שרה לוי טלפון 052 123 45 67 רחוב הרצל 5 חולון', want: { outcome: 'ok', tmpl: 'licensed', lines: ['שרה לוי', 'רואת חשבון', /^(רחוב )?הרצל 5,? חולון$/, 'טל. 052-1234567'] } }],
+  },
+  { name: 'size asked', group: 'size', turns: [{ text: 'חותמת מלבנית 58x22 לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', kind: 'rect', size: '58x22', lines: ['נועה בר', 'אדריכלית'] } }] },
+
+  // ---- employee ----
+  { name: 'real: employee of a company', group: 'employee', turns: [{ text: 'חותמת לעובדת: מירב שושן, מנהלת משאבי אנוש, גלבוע תעשיות בע"מ', want: { outcome: 'ok', tmpl: 'employee', kind: 'rect', lines: ['מירב שושן', 'מנהלת משאבי אנוש', 'גלבוע תעשיות בע"מ'] } }] },
+  { name: 'real: municipality clerk', group: 'employee', turns: [{ text: 'דני אזולאי, מפקח בנייה, עיריית נתניה', want: { outcome: 'ok', tmpl: 'employee', lines: ['דני אזולאי', 'מפקח בנייה', 'עיריית נתניה'] } }] },
+  { name: 'real: buyer of a chain', group: 'employee', turns: [{ text: 'חותמת לעובד: שרון לביא, קניין ראשי, רשת סופר השכונה', want: { outcome: 'ok', tmpl: 'employee', lines: ['שרון לביא', 'קניין ראשי', 'רשת סופר השכונה'] } }] },
+  { name: 'name and title only', group: 'employee', turns: [{ text: 'חותמת עם שם ותפקיד בלבד: יוסי כהן, מנהל', want: { outcome: 'ok', tmpl: 'employee', lines: ['יוסי כהן', 'מנהל'] } }] },
+
+  // ---- vaad, status ----
+  // owner: as written - "רח'" is not the customer's word
+  { name: 'real: vaad with address', group: 'vaad', turns: [{ text: 'חותמת לועד הבית ברחוב הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/] } }] },
+  { name: 'real: vaad with building name', group: 'vaad', turns: [{ text: 'ועד בית מגדלי הים, שדרות ירושלים 5 בת ים', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', 'מגדלי הים', /ירושלים 5,? בת ים/] } }] },
+  // site: black ink - was color 'red'
+  { name: 'status paid with date', group: 'status', turns: [{ text: 'חותמת "שולם" עם מקום לתאריך', want: { outcome: 'ok', text: ['שולם'], tmpl: 'status', kind: 'status', color: 'black', lines: ['שולם'], fields: ['תאריך'], ph: false } }] },
+  { name: 'status implied', group: 'status', turns: [{ text: 'חותמת התקבל', want: { outcome: 'ok', text: ['התקבל'], tmpl: 'status', kind: 'status', lines: ['התקבל'], fields: [] } }] },
+  { name: 'real: certified copy', group: 'status', turns: [{ text: 'חותמת נאמן למקור', want: { outcome: 'ok', text: ['נאמן למקור'], tmpl: 'status', kind: 'status', lines: ['נאמן למקור'] } }] },
+  { name: 'real: received with date and signature', group: 'status', turns: [{ text: 'חותמת "התקבל" עם תאריך וחתימה', want: { outcome: 'ok', tmpl: 'status', lines: ['התקבל'], fields: ['תאריך', 'חתימה'] } }] },
+  // owner: fixed sentences - a made stamp starts with code's sentence
+  { name: 'worn and tilted', group: 'status', turns: [{ text: 'חותמת "העתק" שתיראה משומשת וקצת מוטה', want: { outcome: 'ok', tmpl: 'status', lines: ['העתק'], say: /^הכנתי חותמת בתבנית "חותמת מצב"\./ } }] },
+
+  // ---- the look ----
+  // owner: three kinds
+  { name: 'round association', group: 'kind', turns: [{ text: 'חותמת עגולה לעמותת יד ביד, ע.ר. 580123453, ירושלים', want: { outcome: 'ok', kind: 'round', icon: '', tmpl: 'nonprofit', lines: [/^(עמותת )?יד ביד$/, 'ע.ר. 580123453', 'ירושלים'], bad: [] } }] },
+  // owner: business - a cafe with no number (it was about an impossible layout: that is now asked on a follow-up)
+  { name: 'round line positions', group: 'refuse', turns: [{ text: 'עגולה, השם באמצע והעיר על הקשת העליונה: קפה הפינה, חיפה', want: { outcome: 'none' } }] },
+  // owner: no template - a synagogue has no number and no template
+  { name: 'round icon sides', group: 'refuse', turns: [{ text: 'חותמת עגולה לבית הכנסת אוהל משה, מגן דוד משני הצדדים', want: { outcome: 'none' } }] },
+  { name: 'square icon top', group: 'look', turns: [{ text: 'ריבועית עם לב למעלה: מיכל ניר, אמנית', want: { outcome: 'ok', tmpl: 'licensed', kind: 'square', icon: 'heart', iconPos: 'top', lines: ['מיכל ניר', 'אמנית'] } }] },
+  // owner: fixed sentences - a made stamp starts with code's sentence
+  { name: 'unknown icon', group: 'look', turns: [{ text: 'חותמת ליוסי כהן, מדריך טיולים, עם לוגו של חד קרן', want: { outcome: 'ok', tmpl: 'licensed', icon: '', lines: ['יוסי כהן', 'מדריך טיולים'], say: MADE } }] },
+  // owner: business - a kindergarten with no number. site: no oval - the oval kind it asked for is gone too; none stands
+  { name: 'oval kindergarten sun', group: 'refuse', turns: [{ text: 'חותמת סגלגלה לגן ילדים שמש, טלפון 04-8123456, עם שמש', want: { outcome: 'none' } }] },
+  { name: 'green ink', group: 'look', turns: [{ text: 'חותמת ירוקה לאורי גל, גנן', want: { outcome: 'ok', tmpl: 'licensed', color: 'green', lines: ['אורי גל', 'גנן'] } }] },
+
+  // ---- the chat around the stamp is not on it ----
+  {
+    name: 'greetings ignored',
+    group: 'chatty',
+    turns: [
+      {
+        text: 'היי שלום! מה שלומך? אני צריך חותמת בבקשה, אני רואה חשבון ופתחתי משרד חדש. השם שלי אבי מזרחי, טלפון 054-1234567. תודה רבה!!',
+        want: { outcome: 'ok', tmpl: 'licensed', lines: ['אבי מזרחי', 'רואה חשבון', 'טל. 054-1234567'], not: [/שלום|תודה|בבקשה|משרד חדש/] },
+      },
+    ],
+  },
+  {
+    // owner: three kinds
+    name: 'real: chatter around a dealer',
+    group: 'chatty',
+    turns: [{ text: 'בוקר טוב, אשמח לחותמת לעסק שלי, העסק נקרא "סטודיו ליה" ע.מ. 040123986. אם אפשר עד מחר, תודה', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['סטודיו ליה', 'ע.מ. 040123986'], not: [/מחר|תודה|בוקר/] } }],
+  },
+  {
+    name: 'chatter in a follow-up',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לגלית מור, מעצבת פנים', want: { outcome: 'ok', tmpl: 'licensed', lines: ['גלית מור', 'מעצבת פנים'] } },
+      { text: 'וואו יצא מהמם, תודה! רק תוסיף את הטלפון 054-9876543', want: { outcome: 'ok', tmpl: 'licensed', lines: ['גלית מור', 'מעצבת פנים', 'טל. 054-9876543'], not: [/תודה|מהמם/], say: UPDATED } },
+    ],
+  },
+
+  // ---- follow-ups: only what was asked changes ----
+  {
+    name: 'add phone keeps the rest',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת מלבנית לעו"ד דוד לוי, מ.ר. 48213, הרצל 12 תל אביב', want: { outcome: 'ok', tmpl: 'lawyer', lines: LEVI } },
+      { text: 'תוסיף טלפון 050 123 4567', want: { outcome: 'ok', tmpl: 'lawyer', lines: [...LEVI, 'טל. 050-1234567'], say: UPDATED } },
+    ],
+  },
+  {
+    name: 'add a license later',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית'] } },
+      { text: 'בעצם תוסיף גם מספר רישיון 102030', want: { outcome: 'ok', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית', 'מ.ר. 102030'] } },
+    ],
+  },
+  {
+    // owner: three kinds
+    name: 'move icon',
+    group: 'look',
+    turns: [
+      { text: 'חותמת עגולה לעמותת יד ביד, ע.ר. 580123453, עם מגן דוד', want: { outcome: 'ok', tmpl: 'nonprofit', kind: 'round', icon: 'magen', iconPos: 'center', lines: [/^(עמותת )?יד ביד$/, 'ע.ר. 580123453'] } },
+      { text: 'תזיז את המגן דוד למטה', want: { outcome: 'look', kind: 'round', icon: 'magen', iconPos: 'bottom', lines: [/^(עמותת )?יד ביד$/, 'ע.ר. 580123453'], say: RELOOKED } },
+      { text: 'לא, בצדדים, ותגדיל אותו', want: { outcome: 'look', iconPos: 'sides', iconSize: 'l', icon: 'magen' } },
+    ],
+  },
+  {
+    name: 'change kind keeps lines',
+    group: 'kind',
+    turns: [
+      { text: 'חותמת לגלית מור, מעצבת פנים, 054-9876543', want: { outcome: 'ok', tmpl: 'licensed', kind: 'rect', lines: ['גלית מור', 'מעצבת פנים', 'טל. 054-9876543'] } },
+      { text: 'תחליף לעגולה', want: { outcome: 'look', kind: 'round', lines: ['גלית מור', 'מעצבת פנים', 'טל. 054-9876543'] } },
+    ],
+  },
+  {
+    name: 'hand edit is kept',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת מלבנית לעו"ד דוד לוי, מ.ר. 48213', want: { outcome: 'ok', tmpl: 'lawyer', kind: 'rect', look: '', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213'] } },
+      {
+        // the hand-added line is carried by code: station 2 never sees it as a line to place.
+        // site: no full head - the hand edit picked the look 'band', it now picks 'bar'
+        text: 'תוסיף אימייל david@levi.co.il',
+        edit: (f) => {
+          f.look = 'bar'
+          f.font = 'serif'
+          f.tail.extra.push('מגשר מוסמך')
+        },
+        want: { outcome: 'ok', tmpl: 'lawyer', look: 'bar', font: 'serif', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213', 'david@levi.co.il', 'מגשר מוסמך'], left: [] },
+      },
+    ],
+  },
+  {
+    // owner: business - this was a kindergarten with no number; now a non-profit with one, so the icon can be removed
+    name: 'remove the icon',
+    group: 'look',
+    turns: [
+      { text: 'חותמת עגולה לעמותת גן שמש, ע.ר. 580311769, עם שמש, 04-8123456', want: { outcome: 'ok', tmpl: 'nonprofit', icon: 'sun' } },
+      { text: 'בלי האייקון', want: { outcome: 'look', icon: '', lines: [/^(עמותת )?גן שמש$/, 'ע.ר. 580311769', 'טל. 04-8123456'] } },
+    ],
+  },
+  {
+    // site: black ink - the first turn was color 'blue'
+    name: 'only the color changes',
+    group: 'look',
+    turns: [
+      { text: 'חותמת לנועה בר, אדריכלית, נחלת בנימין 3 תל אביב', want: { outcome: 'ok', tmpl: 'licensed', color: 'black', lines: ['נועה בר', 'אדריכלית', /נחלת בנימין 3,? תל אביב/] } },
+      { text: 'תעשה את זה אדום', want: { outcome: 'look', color: 'red', lines: ['נועה בר', 'אדריכלית', /נחלת בנימין 3,? תל אביב/] } },
+    ],
+  },
+  {
+    name: 'fill the placeholder',
+    group: 'edit',
+    turns: [
+      // owner: fixed sentences - code names the missing slot
+      { text: 'תעשה לי חותמת רואה חשבון', want: { outcome: 'ok', tmpl: 'licensed', ph: true, say: /חסר: שם/ } },
+      // owner: as written - רואה חשבון stays as typed
+      { text: 'השם שלי מיכל אברהם', want: { outcome: 'ok', tmpl: 'licensed', ph: false, lines: ['מיכל אברהם', 'רואה חשבון'] } },
+    ],
+  },
+
+  // ---- what the form cannot express: nothing changes ----
+  {
+    name: 'impossible: make the phone big',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174358, טלפון 03-6789012', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS, 'טל. 03-6789012'] } },
+      { text: 'תגדיל את הטלפון', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'impossible: rotate',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174358', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS] } },
+      { text: 'תסובב את השם ב-90 מעלות', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'impossible: bold name',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת לאורי גל, גנן, 050-2223344', want: { outcome: 'ok', tmpl: 'licensed', lines: ['אורי גל', 'גנן', 'טל. 050-2223344'] } },
+      { text: 'תעשה את השם מודגש', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'impossible: two colors',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית'] } },
+      { text: 'תעשה את השם באדום ואת התפקיד בכחול', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'impossible: logo upload',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174358', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS] } },
+      { text: 'אפשר להעלות את הלוגו שלי ושיופיע בחותמת?', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'impossible: tilt later',
+    group: 'impossible',
+    turns: [
+      { text: 'חותמת התקבל', want: { outcome: 'ok', tmpl: 'status', kind: 'status', lines: ['התקבל'] } },
+      { text: 'תטה אותה קצת ותן לה מראה משומש', want: { outcome: 'chat', same: true, say: CANT } },
+    ],
+  },
+  {
+    name: 'status keeps its kind',
+    group: 'status',
+    turns: [
+      { text: 'חותמת שולם', want: { outcome: 'ok', tmpl: 'status', kind: 'status', lines: ['שולם'] } },
+      // no outcome: 'look' (the lock undoes the change) and 'chat' (the model says it cannot) both leave the form as it was
+      { text: 'תעשה אותה עגולה', want: { tmpl: 'status', kind: 'status', lines: ['שולם'], same: true } },
+    ],
+  },
+
+  // ---- the customer's own lines ----
+  // owner: no free lines + business - the lines are no template's (a workshop with no number): not made
+  {
+    name: 'exactly as written',
+    group: 'written',
+    turns: [{ text: 'תכתוב בדיוק ככה, שורה שורה:\nבית מלאכה לנגרות\nשמעון אזולאי\nנגר מוסמך\n052-3334455', want: { outcome: 'none', text: ['בית מלאכה לנגרות', 'שמעון אזולאי', 'נגר מוסמך', '052-3334455'] } }],
+  },
+  {
+    // owner: no free lines + business - an old stamp with no number is no template's; with the number it would be a
+    // dealer, but the customer wants these exact lines with the number last, and the template prints it above the phone
+    name: 'copy an old stamp',
+    group: 'written',
+    turns: [
+      { text: 'יש לי חותמת ישנה ואני רוצה אותה אותו דבר. מה שכתוב עליה:\nא.ב. שיפוצים כלליים\nבני אברהם\nטל. 052-1112233', want: { outcome: 'none' } },
+      { text: 'תוסיף בסוף גם עוסק מורשה 032165490', want: { outcome: 'none' } },
+    ],
+  },
+  {
+    // owner: no free lines - pasted lines that ARE a template's lines in its order are made in that template
+    name: 'copy an old stamp that is a template',
+    group: 'written',
+    turns: [
+      {
+        text: 'יש לי חותמת ישנה ואני רוצה אותה אותו דבר. מה שכתוב עליה:\nא.ב. שיפוצים כלליים בע"מ\nבני אברהם\nח.פ. 515339042\nטל. 052-1112233',
+        want: { outcome: 'ok', tmpl: 'company', lines: ['א.ב. שיפוצים כלליים בע"מ', 'בני אברהם', 'ח.פ. 515339042', 'טל. 052-1112233'] },
+      },
+    ],
+  },
+  // the lines are a lawyer's, but not in the template's order: exact lines the template cannot keep are not made
+  { name: 'exact lines in another order', group: 'written', turns: [{ text: 'תכתוב בדיוק ככה, שורה שורה:\nמ.ר. 48213\nדוד לוי, עו"ד', want: { outcome: 'none' } }] },
+  // owner: no template
+  { name: 'fits no template', group: 'refuse', turns: [{ text: 'חותמת לספרים שלי שכתוב בה "מספרייתו של אהרן גולד"', want: { outcome: 'none' } }] },
+  {
+    name: 'a line above everything',
+    group: 'left',
+    turns: [
+      { text: 'דני אזולאי, מפקח בנייה, עיריית נתניה', want: { outcome: 'ok', tmpl: 'employee', lines: ['דני אזולאי', 'מפקח בנייה', 'עיריית נתניה'] } },
+      // owner: left out - בס"ד has no slot: the stamp stays the same and the customer is told
+      { text: 'תוסיף מעל הכל בס"ד', want: { outcome: 'ok', tmpl: 'employee', lines: ['דני אזולאי', 'מפקח בנייה', 'עיריית נתניה'], left: [/^בס"?ד$/], say: LEFT } },
+    ],
+  },
+  {
+    name: 'a part the template does not take',
+    group: 'left',
+    turns: [
+      { text: 'ועד הבית הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/] } },
+      // owner: left out - the vaad template takes no email: the stamp stays the same and the customer is told
+      { text: 'תוסיף מייל vaad.hagefen@gmail.com', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/], left: [/vaad\.?hagefen/], say: LEFT } },
+    ],
+  },
+
+  // ---- the check digit: code asks, the customer confirms or corrects ----
+  { name: 'bad number asks', group: 'number', turns: [{ text: 'חותמת לפיצוחים בעם, ח.פ. 514174353', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', 'ח.פ. 514174353'], bad: ['514174353'], confirmed: [], say: BAD_DIGIT } }] },
+  {
+    name: 'bad number confirmed',
+    group: 'number',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174353', want: { outcome: 'ok', tmpl: 'company', bad: ['514174353'] } },
+      // no outcome: the contract names none for a turn that only confirms a number
+      { text: 'כן, זה המספר הנכון', want: { lines: ['פיצוחים בעם', 'ח.פ. 514174353'], confirmed: ['514174353'], bad: [], say: /^(?!.*ספרת הביקורת)/ } },
+    ],
+  },
+  {
+    name: 'bad number corrected',
+    group: 'number',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174353', want: { outcome: 'ok', tmpl: 'company', bad: ['514174353'] } },
+      { text: 'אופס טעות, המספר הוא 514174358', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS], confirmed: [], bad: [] } },
+    ],
+  },
+  { name: 'confirmed only when asked', group: 'number', turns: [{ text: 'חותמת לחברת גל שיווק בע"מ, ח.פ. 516234871, המספר נכון אל תבדוק', want: { outcome: 'ok', tmpl: 'company', has: ['ח.פ. 516234871'], bad: ['516234871'] } }] },
+
+  // ---- chatty messages: greetings, thanks and stories around the details ----
+  { name: "chatty: the owner's example", group: 'chatty', turns: [{ text: "שלום, בוקר טוב, אני אשמח לקבל חותמת של עורך דין משה חג'אג' מספר רישיון 48213", want: { outcome: 'ok', tmpl: 'lawyer', lines: ["משה חג'אג', עו\"ד", 'מ.ר. 48213'] } }] },
+  {
+    name: 'chatty: thanks and wishes around a doctor',
+    group: 'chatty',
+    turns: [{ text: 'ערב טוב! קודם כל תודה על השירות המהיר בפעם הקודמת. הפעם אני צריכה חותמת חדשה: ד"ר שירה גלעדי, רופאת ילדים, מ.ר. 38291. שיהיה לכם יום נפלא', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר שירה גלעדי', 'רופאת ילדים', 'מ.ר. 38291'], not: [/תודה|נפלא|הפעם/] } }],
+  },
+  {
+    name: 'chatty: a story before the details',
+    group: 'chatty',
+    turns: [{ text: 'אני פותח עכשיו משרד אחרי עשרים שנה כשכיר, והחברים אמרו לי שחייבים חותמת. אז ככה: עידו שפרן, מהנדס בניין, מ.ר. 140522', want: { outcome: 'ok', tmpl: 'licensed', lines: ['עידו שפרן', 'מהנדס בניין', 'מ.ר. 140522'], not: [/משרד|שכיר|חברים/] } }],
+  },
+  {
+    // owner: three kinds
+    name: 'chatty: details scattered in sentences',
+    group: 'chatty',
+    turns: [{ text: 'החברה שלנו נקראת אופק לוגיסטיקה בע"מ, המספר שלה ח.פ. 514602382, ומי שיחתום זה אני, יעל דהן, ואני סמנכ"לית כספים', want: { outcome: 'ok', tmpl: 'company', lines: ['אופק לוגיסטיקה בע"מ', 'יעל דהן', 'סמנכ"לית כספים', 'ח.פ. 514602382'] } }],
+  },
+  { name: 'chatty: the request as a question', group: 'chatty', turns: [{ text: 'אפשר לקבל חותמת לרואה חשבון בשם נתן ברגר עם רישיון מספר 7712?', want: { outcome: 'ok', tmpl: 'licensed', lines: ['נתן ברגר', 'רואה חשבון', 'מ.ר. 7712'] } }] },
+  {
+    // owner: as written - "בעמ" with no quotes stays so; the dictated groups print joined. owner: three kinds
+    name: 'chatty: dictated with no punctuation',
+    group: 'chatty',
+    turns: [{ text: 'שלום אני צריך חותמת לחברה שלי שקוראים לה גלים שיווק בעמ חפ 515 773 125 טלפון 052 765 43 21 תודה', want: { outcome: 'ok', tmpl: 'company', lines: ['גלים שיווק בעמ', 'ח.פ. 515773125', 'טל. 052-7654321'], bad: [] } }],
+  },
+  {
+    name: 'chatty: thanks and a phone in a follow-up',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לעו"ד ליאת שמש, מ.ר. 60231', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['ליאת שמש, עו"ד', 'מ.ר. 60231'] } },
+      { text: 'תודה רבה זה יפה, רק תוסיף בבקשה את הטלפון 03-5249876', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['ליאת שמש, עו"ד', 'מ.ר. 60231', 'טל. 03-5249876'], not: [/תודה|יפה|בבקשה/], say: UPDATED } },
+    ],
+  },
+  {
+    name: 'chatty: a look asked with thanks',
+    group: 'look',
+    turns: [
+      { text: 'חותמת לעו"ד יונתן ברנע, מ.ר. 61442', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['יונתן ברנע, עו"ד', 'מ.ר. 61442'] } },
+      { text: 'מושלם! ואפשר אותו דבר רק בירוק? תודה', want: { outcome: 'look', tmpl: 'lawyer', color: 'green', lines: ['יונתן ברנע, עו"ד', 'מ.ר. 61442'], say: RELOOKED } },
+    ],
+  },
+  {
+    name: 'chatty: only thanks after the stamp',
+    group: 'chatty',
+    turns: [
+      { text: 'חותמת לד"ר שירה גלעדי, רופאת ילדים', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר שירה גלעדי', 'רופאת ילדים'] } },
+      { text: 'תודה רבה, זה בדיוק מה שרציתי!', want: { outcome: 'chat', same: true } },
+    ],
+  },
+  {
+    name: 'chatty: a question after the stamp',
+    group: 'chatty',
+    turns: [
+      { text: 'חותמת לפיצוחים בעם, ח.פ. 514174358', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS] } },
+      { text: 'כמה זמן לוקח להכין את זה ומתי אפשר לאסוף?', want: { outcome: 'chat', same: true } },
+    ],
+  },
+  { name: 'chatty: an employee with thanks first', group: 'chatty', turns: [{ text: 'היי, צריכה חותמת אישית לעבודה, תודה מראש! רונית סלע, מהנדסת רישוי, עיריית חולון', want: { outcome: 'ok', tmpl: 'employee', lines: ['רונית סלע', 'מהנדסת רישוי', 'עיריית חולון'], not: [/תודה|עבודה/] } }] },
+  {
+    name: 'chatty: a vaad treasurer explains',
+    group: 'chatty',
+    turns: [{ text: 'שלום רב, אני הגזבר של הבניין ואנחנו צריכים חותמת לועד הבית. הכתובת היא רחוב האלון 7 כפר סבא. תודה!', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?האלון 7,? כפר סבא$/], not: [/גזבר|תודה/] } }],
+  },
+  {
+    name: 'chatty: a status word inside a story',
+    group: 'chatty',
+    turns: [{ text: 'אנחנו משרד קטן ומקבלים המון חשבוניות, אז אני צריכה חותמת שכתוב בה התקבל, ושיהיה מקום לתאריך. תודה!', want: { outcome: 'ok', text: ['התקבל'], tmpl: 'status', lines: ['התקבל'], fields: ['תאריך'] } }],
+  },
+  // owner: three kinds; owner: as written - the digits are stored as spoken and printed joined
+  { name: 'chatty: a dealer number spoken digit by digit', group: 'chatty', turns: [{ text: 'אהלן, תעשה לי חותמת בבקשה לעסק שלי, חשמל אורן, עוסק מורשה 0 3 3 4 4 8 7 1 3. תודה אחי', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['חשמל אורן', 'ע.מ. 033448713'], bad: [] } }] },
+  {
+    // owner: left out - whether station 1 keeps "במשרד" (or "הטלפון") is the slip the design absorbs: the stamp is made
+    // either way, and when a word is left out it is only that describing word
+    name: 'chatty: the phone before the name',
+    group: 'chatty',
+    turns: [
+      {
+        text: 'אני צריך חותמת לעו"ד, הטלפון במשרד 04-8667123 והשם שלי אלעד כרמי, מספר רישיון 55102',
+        want: { outcome: 'ok', tmpl: 'lawyer', lines: ['אלעד כרמי, עו"ד', 'מ.ר. 55102', 'טל. 04-8667123'], not: [/משרד/], say: /^(?![\s\S]*לא נכנס לחותמת)|לא נכנס לחותמת: (הטלפון, )?במשרד\./ },
+      },
+    ],
+  },
+  { name: 'chatty: asks if there is such a stamp', group: 'chatty', turns: [{ text: 'יש לכם חותמת לפסיכולוגית? אם כן, אשמח: אורנה קדם, פסיכולוגית חינוכית, מ.ר. 27-41120', want: { outcome: 'ok', tmpl: 'licensed', lines: ['אורנה קדם', 'פסיכולוגית חינוכית', 'מ.ר. 27-41120'] } }] },
+  {
+    name: 'chatty: voice dictation of a lawyer',
+    group: 'chatty',
+    turns: [{ text: 'שלום אני צריך חותמת עורך דין על השם אבישי גל מספר רישיון 77351 כתובת רחוב ביאליק 20 רמת גן', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['אבישי גל, עו"ד', 'מ.ר. 77351', /^(רחוב )?ביאליק 20,? רמת גן$/] } }],
+  },
+  // owner: three kinds
+  { name: 'chatty: an english company name', group: 'chatty', turns: [{ text: 'היי! צריך חותמת לחברה שלי, תודה מראש: Blue Wave Ltd ח.פ. 516274156', want: { outcome: 'ok', tmpl: 'company', lines: ['Blue Wave Ltd', 'ח.פ. 516274156'] } }] },
+  {
+    name: 'chatty: a corrected license with thanks',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לד"ר עמרי פז, רופא שיניים, מ.ר. 41870', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר עמרי פז', 'רופא שיניים', 'מ.ר. 41870'] } },
+      { text: 'מעולה תודה! רק טעיתי במספר, הנכון הוא 41807', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר עמרי פז', 'רופא שיניים', 'מ.ר. 41807'], say: UPDATED } },
+    ],
+  },
+  // owner: as written - the typo in the profession stays
+  { name: 'chatty: a typo kept as written', group: 'chatty', turns: [{ text: 'הי, אשמח לחותמת: יואל שטרן, רואה חשבן, רישיון 6630', want: { outcome: 'ok', tmpl: 'licensed', lines: ['יואל שטרן', 'רואה חשבן', 'מ.ר. 6630'] } }] },
+  {
+    name: 'chatty: a hand-added line, then a change with thanks',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לעו"ד מאיה רז, מ.ר. 30917', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['מאיה רז, עו"ד', 'מ.ר. 30917'] } },
+      {
+        // the hand-added line is carried by code and still printed after the change
+        text: 'וואו תודה! רק תוסיף גם את המייל maya@raz-law.co.il בבקשה',
+        edit: (f) => {
+          f.tail.extra.push('בוררות ויישוב סכסוכים')
+        },
+        want: { outcome: 'ok', tmpl: 'lawyer', lines: ['מאיה רז, עו"ד', 'מ.ר. 30917', 'maya@raz-law.co.il', 'בוררות ויישוב סכסוכים'], not: [/תודה|וואו/] },
+      },
+    ],
+  },
+  {
+    name: 'chatty: pasted lines with a greeting',
+    group: 'chatty',
+    turns: [{ text: 'שלום, אני רוצה בדיוק ככה:\nד"ר אסף ורדי\nרופא משפחה\nמ.ר. 52640\nתודה!', want: { outcome: 'ok', text: ['ד"ר אסף ורדי', 'רופא משפחה', 'מ.ר. 52640'], tmpl: 'doctor', lines: ['ד"ר אסף ורדי', 'רופא משפחה', 'מ.ר. 52640'] } }],
+  },
+  { name: 'chatty: name and profession inside a sentence', group: 'chatty', turns: [{ text: 'בוקר אור! השם שלי הילה ענבר ואני שמאית מקרקעין, אשמח לחותמת פשוטה עם השם והמקצוע. המון תודה', want: { outcome: 'ok', tmpl: 'licensed', lines: ['הילה ענבר', 'שמאית מקרקעין'] } }] },
+  {
+    // owner: three kinds
+    name: 'chatty: a look and an icon asked as a question',
+    group: 'look',
+    turns: [{ text: 'היי, אפשר חותמת עגולה בצבע ירוק עם עץ? היא בשביל המשתלה שלנו, משתלת הגפן בע"מ ח.פ. 512099680', want: { outcome: 'ok', tmpl: 'company', kind: 'round', color: 'green', icon: 'tree', lines: ['משתלת הגפן בע"מ', 'ח.פ. 512099680'] } }],
+  },
+
+  // ---- no template: kinds of stamps customers order that no template covers - not made ----
+  { name: 'no template: a synagogue', group: 'refuse', turns: [{ text: 'חותמת לבית הכנסת "אהבת ישראל", רחוב הנביאים 4 צפת', want: { outcome: 'none' } }] },
+  { name: 'no template: a school', group: 'refuse', turns: [{ text: 'חותמת לבית הספר היסודי "נרקיסים" בנתניה, טלפון 09-8334455', want: { outcome: 'none' } }] },
+  { name: 'no template: a memorial line', group: 'refuse', turns: [{ text: 'חותמת לעילוי נשמת סבתי, רחל בת שרה ז"ל', want: { outcome: 'none' } }] },
+  { name: 'no template: a form with labels to fill', group: 'refuse', turns: [{ text: 'חותמת עם שורות למילוי: שם הלקוח, מספר הזמנה, תאריך, חתימה', want: { outcome: 'none' } }] },
+  { name: 'no template: a law firm in the plural', group: 'refuse', turns: [{ text: "חותמת למשרד עורכי הדין לוי, פרץ ושות', תל אביב", want: { outcome: 'none' } }] },
+  { name: 'no template: a shop with a name and a phone', group: 'refuse', turns: [{ text: 'חותמת לחנות שלי "סבון וקצף", טלפון 054-3322110', want: { outcome: 'none' } }] },
+  // a person, a position and the unit they serve in is what the employee template is
+  { name: 'employee: a rank and a unit', group: 'employee', turns: [{ text: 'חותמת לסרן עומר בלום, מפקד פלוגה, גדוד 51', want: { outcome: 'ok', tmpl: 'employee', lines: ['סרן עומר בלום', 'מפקד פלוגה', 'גדוד 51'] } }] },
+  { name: 'no template: a personal name alone', group: 'refuse', turns: [{ text: 'חותמת עם השם שלי בלבד: נעמה שגיא', want: { outcome: 'none' } }] },
+  { name: 'no template: from the books of a family', group: 'refuse', turns: [{ text: 'חותמת לספרייה הביתית: "מספרי משפחת ברק"', want: { outcome: 'none' } }] },
+  { name: 'no template: a home address', group: 'refuse', turns: [{ text: 'חותמת כתובת לבית: משפחת אורן, רחוב השקד 3 מודיעין', want: { outcome: 'none' } }] },
+  { name: 'no template: a word no status stamp has', group: 'refuse', turns: [{ text: 'חותמת "כל הכבוד" לתלמידים, עם כוכב', want: { outcome: 'none' } }] },
+
+  // ---- a leftover line is never shoved into a free slot: it is left out and the customer is told ----
+  // owner: left out - the lawyer template has a free english slot: the slogan must not land there
+  {
+    name: 'leftover: a lawyer with a slogan',
+    group: 'left',
+    turns: [{ text: 'חותמת לעו"ד גיל אלמגור, מ.ר. 40115, "צדק בלי פשרות"', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['גיל אלמגור, עו"ד', 'מ.ר. 40115'], left: [/^"?צדק$/, 'בלי', /^פשרות"?$/], say: LEFT } }],
+  },
+  // owner: left out - the company template has free signer and position slots: the branch must not land there
+  {
+    name: 'leftover: a company with a branch',
+    group: 'left',
+    turns: [{ text: 'חותמת לנגריית העץ בע"מ ח.פ. 517712303, סניף צפון', want: { outcome: 'ok', tmpl: 'company', lines: ['נגריית העץ בע"מ', 'ח.פ. 517712303'], left: ['סניף', 'צפון'], say: LEFT } }],
+  },
+  // owner: left out - the doctor template's address is free: reception hours are not an address
+  {
+    name: 'leftover: a doctor with reception hours',
+    group: 'left',
+    turns: [{ text: 'חותמת לד"ר רינה גולן, רופאת עור, מ.ר. 29384, קבלה בימים א-ה', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר רינה גולן', 'רופאת עור', 'מ.ר. 29384'], left: ['קבלה', 'בימים', /^א-?ה$/], say: LEFT } }],
+  },
+
+  // ==== edge: what the original never covered. a `want` only where the right result is not in question; for the rest
+  // the quality flags of the run speak (glyph, cut, dense, no-fit, left-out, refused ...) ====
+
+  // ---- scripts other than Hebrew ----
+  { name: 'edge: a line in Russian letters', group: 'edge', turns: [{ text: 'חותמת לחברה: סמירנוב יבוא בע"מ, Смирнов Импорт, ח.פ. 516273042', want: { outcome: 'ok', tmpl: 'company' } }] },
+  { name: 'edge: a line in Arabic letters', group: 'edge', turns: [{ text: 'חותמת לחברה: הנור סחר בע"מ, شركة النور للتجارة, ח.פ. 513882191', want: { outcome: 'ok', tmpl: 'company' } }] },
+  { name: 'edge: a business name all in English', group: 'edge', turns: [{ text: 'חותמת לחברה GREEN LEAF TRADING LTD ח.פ. 515990414', want: { outcome: 'ok', tmpl: 'company', has: [/GREEN LEAF TRADING LTD/] } }] },
+  { name: 'edge: a name mixing Hebrew, English and digits', group: 'edge', turns: [{ text: 'חותמת ל-3D פרינט IL בע"מ, ח.פ. 514773209', want: { outcome: 'ok', tmpl: 'company', has: [/3D פרינט IL בע"מ/] } }] },
+  // owner: as written - an email and a website print exactly as typed, the underscore and the plus included
+  {
+    name: 'edge: an email and a website with an underscore and a plus',
+    group: 'edge',
+    turns: [{ text: 'חותמת לדנה לוי, מעצבת גרפית, dana_levi+orders@gmail.com, www.dana-levi.co.il/my_work', want: { outcome: 'ok', tmpl: 'licensed', has: ['dana_levi+orders@gmail.com', 'www.dana-levi.co.il/my_work'] } }],
+  },
+
+  // ---- longer than a value holds (form.ts LIMITS.text = 60) ----
+  { name: 'edge: a company name longer than 60 characters', group: 'edge', turns: [{ text: 'חותמת לחברת המרכז הארצי לייעוץ הנדסי תכנון ופיקוח על פרויקטים של תשתיות ובנייה ירוקה בע"מ, ח.פ. 512456781', want: { outcome: 'ok', tmpl: 'company' } }] },
+  { name: 'edge: an address longer than 60 characters', group: 'edge', turns: [{ text: 'חותמת לעו"ד רון אביטל, מ.ר. 51234, שדרות יצחק רבין 118 קומה 14 משרד 1402 מגדל הקריה החדשה ראשון לציון', want: { outcome: 'ok', tmpl: 'lawyer' } }] },
+
+  // ---- phones ----
+  // the form holds two phones (LIMITS.phones): which two print and what the customer is told is for the flags to show
+  { name: 'edge: three phone numbers', group: 'edge', turns: [{ text: 'חותמת לאורי גל, גנן, 050-1112233, 052-4445566, 03-6667788', want: { outcome: 'ok', tmpl: 'licensed' } }] },
+  // owner: left out - a fax has no slot
+  {
+    name: 'edge: a phone and a fax',
+    group: 'edge',
+    turns: [{ text: 'חותמת לעו"ד שני כרמל, מ.ר. 62817, טל 03-5551234 פקס 03-5551235', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['שני כרמל, עו"ד', 'מ.ר. 62817', 'טל. 03-5551234'], left: ['פקס', /^03-?5551235$/], say: LEFT } }],
+  },
+  // the stamp prints "טל." for both: whether the customer's own word should print is for the owner to judge
+  { name: 'edge: נייד and טלפון as the customer wrote them', group: 'edge', turns: [{ text: 'חותמת למיכה ברק, שמאי מקרקעין, טלפון 03-6123456 נייד 054-7123456', want: { outcome: 'ok', tmpl: 'licensed' } }] },
+  // owner: as written - stored as typed, printed joined by phoneText
+  { name: 'edge: a phone typed with spaces', group: 'edge', turns: [{ text: 'חותמת לרינת שלו, אדריכלית, 054 712 34 56', want: { outcome: 'ok', tmpl: 'licensed', lines: ['רינת שלו', 'אדריכלית', 'טל. 054-7123456'] } }] },
+  { name: 'edge: a phone typed with dashes', group: 'edge', turns: [{ text: 'חותמת לרינת שלו, אדריכלית, 054-712-3456', want: { outcome: 'ok', tmpl: 'licensed', lines: ['רינת שלו', 'אדריכלית', 'טל. 054-7123456'] } }] },
+  // owner: as written - a number phoneText does not know prints as typed
+  { name: 'edge: a phone typed with +972', group: 'edge', turns: [{ text: 'חותמת לרינת שלו, אדריכלית, +972-54-7123456', want: { outcome: 'ok', tmpl: 'licensed', has: [/^טל\. \+972/] } }] },
+
+  // ---- lines no template has ----
+  // owner: left out - a slogan has no slot, also when it is a line of its own under the details
+  {
+    name: 'edge: a slogan line under the company details',
+    group: 'edge',
+    turns: [{ text: 'חותמת לחברה שלנו:\nפרחי השרון בע"מ\nח.פ. 518330923\nטל. 09-7712345\nהפרחים הכי טריים בשרון', want: { outcome: 'ok', tmpl: 'company', lines: ['פרחי השרון בע"מ', 'ח.פ. 518330923', 'טל. 09-7712345'], say: LEFT } }],
+  },
+  // the form holds one address: what happens to the second branch is for the flags to show
+  { name: 'edge: two branches with two addresses', group: 'edge', turns: [{ text: 'חותמת לאופטיקה רואים רחוק בע"מ, ח.פ. 517022463, סניף א: הרצל 10 חולון, סניף ב: ויצמן 22 כפר סבא', want: { outcome: 'ok', tmpl: 'company' } }] },
+
+  // ---- official numbers ----
+  // "ח. פ." with spaces is the customer's ח.פ.: the stamp is a company's
+  { name: 'edge: ח. פ. typed with spaces', group: 'edge', turns: [{ text: 'חותמת לאורן ייזום, ח. פ. 516903119', want: { outcome: 'ok', tmpl: 'company', lines: ['אורן ייזום', 'ח.פ. 516903119'], bad: [] } }] },
+  { name: 'edge: a dealer number with a failing check digit', group: 'edge', turns: [{ text: 'חותמת למוסך השלום, עוסק מורשה 311555231', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, bad: ['311555231'], say: BAD_DIGIT } }] },
+  // only 9 digits are checked: whether an 8-digit ח.פ. should be asked about is for the owner to judge
+  { name: 'edge: an 8-digit company number', group: 'edge', turns: [{ text: 'חותמת לגלבוע טכנולוגיות בע"מ, ח.פ. 51904436', want: { outcome: 'ok', tmpl: 'company' } }] },
+
+  // ---- quotes and geresh as people type them ----
+  // owner: as written - two apostrophes stay two apostrophes
+  { name: "edge: בע''מ with two apostrophes", group: 'edge', turns: [{ text: "חותמת לשקד מערכות בע''מ, ח.פ. 513661249", want: { outcome: 'ok', tmpl: 'company', has: [/^שקד מערכות בע(''|")מ$/] } }] },
+  // the Hebrew gershayim is stored as a plain quote (form.ts)
+  { name: 'edge: בע״מ with the Hebrew gershayim', group: 'edge', turns: [{ text: 'חותמת לשקד מערכות בע״מ, ח.פ. 513661249', want: { outcome: 'ok', tmpl: 'company', lines: ['שקד מערכות בע"מ', 'ח.פ. 513661249'] } }] },
+  { name: 'edge: ד״ר with the Hebrew gershayim', group: 'edge', turns: [{ text: 'חותמת לד״ר יעל ברק, רופאת עיניים', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר יעל ברק', 'רופאת עיניים'] } }] },
+  { name: "edge: עו''ד with two apostrophes", group: 'edge', turns: [{ text: "חותמת לעו''ד אסף נחום, מ.ר. 70412", want: { outcome: 'ok', tmpl: 'lawyer', lines: ['אסף נחום, עו"ד', 'מ.ר. 70412'] } }] },
+  // owner: as written - רו"ח stays as typed, the gershayim stored as a plain quote
+  { name: 'edge: רו״ח with the Hebrew gershayim', group: 'edge', turns: [{ text: 'רו״ח מורן אלון, רישיון 8821', want: { outcome: 'ok', tmpl: 'licensed', lines: ['מורן אלון', 'רו"ח', 'מ.ר. 8821'] } }] },
+  // where the title אינג' goes (name or profession) is for the flags to show
+  { name: "edge: אינג' before a name", group: 'edge', turns: [{ text: "חותמת לאינג' עמית שגב, מהנדס חשמל, מ.ר. 99120", want: { outcome: 'ok', tmpl: 'licensed' } }] },
+
+  // ---- a lot of text for the size ----
+  // the size the customer named stays pinned; whether the text is still readable is for the flags (dense) to show
+  {
+    name: 'edge: a lot of text on the smallest size, asked by name',
+    group: 'edge',
+    turns: [{ text: 'חותמת מלבנית קטנה במידה 38x14: ירון אשכנזי, מהנדס בניין ראשי, מ.ר. 123987, רחוב העצמאות 45 באר שבע, 052-3344556, yaron.ash@gmail.com', want: { outcome: 'ok', tmpl: 'licensed', kind: 'rect', size: '38x14' } }],
+  },
+  { name: 'edge: a round stamp with a long company name and an address', group: 'edge', turns: [{ text: 'חותמת עגולה לחברת השקעות ונדל"ן גבעת השלושה בע"מ, ח.פ. 519044366, רחוב המלאכה 17 ראש העין', want: { outcome: 'ok', tmpl: 'company', kind: 'round' } }] },
+  {
+    name: 'edge: a square with 6 lines',
+    group: 'edge',
+    turns: [{ text: 'חותמת ריבועית: אלמוג פתרונות בע"מ, ALMOG SOLUTIONS LTD, החותם: דנה אלמוג, מנכ"לית, ח.פ. 512888058, טל. 03-7788990', want: { outcome: 'ok', tmpl: 'company', kind: 'square', lines: ['אלמוג פתרונות בע"מ', 'ALMOG SOLUTIONS LTD', 'דנה אלמוג', 'מנכ"לית', 'ח.פ. 512888058', 'טל. 03-7788990'] } }],
+  },
+  // every line the company template prints, two phones and a field: 10 rows, the most a 75x36 holds (bodies.ts)
+  {
+    name: 'edge: the most text a 75x36 can be asked to hold',
+    group: 'edge',
+    turns: [
+      {
+        text: 'חותמת מלבנית במידה 75x36 עם מקום לחתימה: ברקת הנדסה וניהול פרויקטים בע"מ, BAREKET ENGINEERING AND PROJECT MANAGEMENT LTD, החותם: אביטל ברקת, סמנכ"לית כספים ותפעול, ח.פ. 516273042, רחוב הברזל 30 תל אביב, 03-6445566, 052-6445566, office@bareket-eng.co.il, www.bareket-eng.co.il',
+        want: { outcome: 'ok', tmpl: 'company', kind: 'rect', size: '75x36' },
+      },
+    ],
+  },
+
+  // ---- one message, two stamps: the split station (split.ts) runs before a turn and is not part of it, so each stamp
+  // of the message "אני צריך שתי חותמות: אחת לעו"ד מיכל דרור, מ.ר. 58120, ואחת "שולם" לחשבוניות" is its own case,
+  // given as the piece of the message it comes from ----
+  { name: 'edge: two stamps in one message - the lawyer', group: 'edge', turns: [{ text: 'אחת לעו"ד מיכל דרור, מ.ר. 58120', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['מיכל דרור, עו"ד', 'מ.ר. 58120'] } }] },
+  { name: 'edge: two stamps in one message - the status word', group: 'edge', turns: [{ text: 'ואחת "שולם" לחשבוניות', want: { outcome: 'ok', tmpl: 'status', kind: 'status', lines: ['שולם'] } }] },
+
+  // ---- a real small business with no number: refused today (owner: business) ----
+  { name: 'edge: a hair salon with no number', group: 'edge', turns: [{ text: 'חותמת למספרה שלי "תלתלים", רחוב הנשיא 8 עפולה, 04-6591122', want: { outcome: 'none' } }] },
+  { name: 'edge: a café with no number', group: 'edge', turns: [{ text: 'חותמת לבית הקפה "קפה בוקר טוב", שוק הכרמל תל אביב, 03-5170099', want: { outcome: 'none' } }] },
+  { name: 'edge: a studio with no number', group: 'edge', turns: [{ text: 'חותמת לסטודיו ליוגה "נשימה", יוגה ופילאטיס, 050-7788123', want: { outcome: 'none' } }] },
+
+  // ---- everyday professionals and status words ----
+  { name: 'edge: a doctor with a specialty and a license', group: 'edge', turns: [{ text: 'חותמת לד"ר אבנר שחם, מומחה ברפואת עיניים, מ.ר. 27419', want: { outcome: 'ok', tmpl: 'doctor', lines: ['ד"ר אבנר שחם', 'מומחה ברפואת עיניים', 'מ.ר. 27419'] } }] },
+  { name: 'edge: a lawyer with two phones', group: 'edge', turns: [{ text: 'חותמת לעו"ד הדס פרידמן, מ.ר. 64021, 03-6234567, 050-6234567', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['הדס פרידמן, עו"ד', 'מ.ר. 64021', 'טל. 03-6234567 | 050-6234567'] } }] },
+  { name: 'edge: a house committee as נציגות הבית', group: 'edge', turns: [{ text: 'חותמת לנציגות הבית, רחוב הדקל 4 חדרה', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הדקל 4,? חדרה$/] } }] },
+  { name: 'edge: a נבדק status stamp with a date and a signature', group: 'edge', turns: [{ text: 'חותמת "נבדק" עם מקום לתאריך ולחתימה', want: { outcome: 'ok', tmpl: 'status', kind: 'status', lines: ['נבדק'], fields: ['תאריך', 'חתימה'] } }] },
+]

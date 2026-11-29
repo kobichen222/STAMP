@@ -105,7 +105,7 @@ export type TurnResult = { err: true; msg: string } | { err: false; text: string
 
 export const LIMITS = { text: 60, phones: 2, fields: 3, extra: 3, written: 8, confirmed: 6 }
 
-function str(v: unknown, max = LIMITS.text) {
+export function str(v: unknown, max = LIMITS.text) {
   if (typeof v !== 'string' && typeof v !== 'number') return ''
   return String(v)
     .replace(/[\u0000-\u001f\u007f֑-ׇ]/g, ' ') // control characters and nikud
