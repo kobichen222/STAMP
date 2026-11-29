@@ -162,6 +162,29 @@ export function phoneLabel(raw: string) {
   return k && LABEL_KEYS.has(k) && !PLAIN_KEYS.has(k) ? w : ''
 }
 
+// ---- the address ----
+
+// the label words a Hebrew address opens with: a street, an avenue, a road, an alley, a square, a neighbourhood, a path,
+// a kibbutz, a moshav, with their short forms. a closed list: a word not in it is never read as one
+export const ADDRESS_WORDS = ['רחוב', "רח'", 'רח', 'שדרות', "שד'", 'שד', 'דרך', 'סמטת', 'סמטה', 'כיכר', 'ככר', 'שכונת', 'משעול', 'קיבוץ', 'מושב']
+const ADDRESS_KEYS = new Set(ADDRESS_WORDS.map(labelKey))
+// the letters that tie a detail to the sentence around it ("לועד הבית ברחוב הגפן"). not ה: it is the article, and a
+// street may be named with it (הדרך)
+const TIE = 'בלמושכ'
+
+// B: an address whose first word is 1-2 tying letters stuck to a label word of ADDRESS_WORDS (ברחוב, וברח', ב-שדרות)
+// loses the letters: the stamp prints "רחוב הגפן 12" however the model cut the word. any other first word is untouched
+// - בן יהודה 5, בית הכרם 3, באר שבע print as typed
+export function untied(address: string) {
+  const [word, ...rest] = address.split(' ')
+  for (let n = 1; n <= 2 && n < word.length; n++) {
+    if (![...word.slice(0, n)].every((c) => TIE.includes(c))) break
+    const base = word.slice(n).replace(/^[-־]/, '')
+    if (ADDRESS_KEYS.has(labelKey(base))) return [base, ...rest].join(' ')
+  }
+  return address
+}
+
 // a phone from anywhere: an object { label, number }, or a plain string (an old form, an old reply) = no label
 function phoneOf(v: unknown): Phone | null {
   const o = typeof v === 'string' || typeof v === 'number' ? { number: v } : obj(v)

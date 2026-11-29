@@ -250,10 +250,11 @@ export const CASES: Case[] = [
   { name: 'name and title only', group: 'employee', turns: [{ text: 'חותמת עם שם ותפקיד בלבד: יוסי כהן, מנהל', want: { outcome: 'ok', tmpl: 'employee', lines: ['יוסי כהן', 'מנהל'] } }] },
 
   // ---- vaad, status ----
-  // owner: as written - "רח'" is not the customer's word
-  { name: 'real: vaad with address', group: 'vaad', turns: [{ text: 'חותמת לועד הבית ברחוב הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/] } }] },
+  // owner: as written - "רח'" is not the customer's word. code (turn.ts asTyped) prints the customer's own characters and
+  // takes the tying ב off רחוב, so the line is exact
+  { name: 'real: vaad with address', group: 'vaad', turns: [{ text: 'חותמת לועד הבית ברחוב הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', 'רחוב הגפן 12 רמת גן'] } }] },
   // site: every word has a place - the head prints the customer's own phrase (it printed ועד הבית for every one)
-  { name: 'real: vaad with building name', group: 'vaad', turns: [{ text: 'ועד בית מגדלי הים, שדרות ירושלים 5 בת ים', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד בית', 'מגדלי הים', /ירושלים 5,? בת ים/] } }] },
+  { name: 'real: vaad with building name', group: 'vaad', turns: [{ text: 'ועד בית מגדלי הים, שדרות ירושלים 5 בת ים', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד בית', 'מגדלי הים', 'שדרות ירושלים 5 בת ים'] } }] },
   // site: black ink - was color 'red'
   { name: 'status paid with date', group: 'status', turns: [{ text: 'חותמת "שולם" עם מקום לתאריך', want: { outcome: 'ok', text: ['שולם'], tmpl: 'status', kind: 'status', color: 'black', lines: ['שולם'], fields: ['תאריך'], ph: false } }] },
   { name: 'status implied', group: 'status', turns: [{ text: 'חותמת התקבל', want: { outcome: 'ok', text: ['התקבל'], tmpl: 'status', kind: 'status', lines: ['התקבל'], fields: [] } }] },
@@ -503,9 +504,9 @@ export const CASES: Case[] = [
     name: 'a vaad takes an email',
     group: 'vaad',
     turns: [
-      { text: 'ועד הבית הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/] } },
+      { text: 'ועד הבית הגפן 12 רמת גן', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', 'הגפן 12 רמת גן'] } },
       // site: every word has a place - every template takes every tail part (the vaad's email was left out)
-      { text: 'תוסיף מייל vaad.hagefen@gmail.com', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', /^(רחוב )?הגפן 12,? רמת גן$/, 'vaad.hagefen@gmail.com'], say: UPDATED } },
+      { text: 'תוסיף מייל vaad.hagefen@gmail.com', want: { outcome: 'ok', tmpl: 'vaad', lines: ['ועד הבית', 'הגפן 12 רמת גן', 'vaad.hagefen@gmail.com'], say: UPDATED } },
     ],
   },
 

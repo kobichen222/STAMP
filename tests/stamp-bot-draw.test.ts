@@ -215,7 +215,7 @@ describe('no line under the production profile minimum font', () => {
         for (const r of rows) expect(r.size / 10 / PT_TO_MM, `${form.kind} ${sizeName(s)}: ${r.text}`).toBeGreaterThanOrEqual(minPt(form.kind, s) - 0.01);
       }
     }
-  });
+  }, 60_000); // draws every form in every size: a few seconds alone, over the default 5s when the whole suite runs
 
   it('a long latin name on a 58 mm stamp goes on two rows instead of under the 7pt minimum', () => {
     const { d, rows } = printed(cleanForm({ tmpl: 'written', written: [{ text: 'ISRAEL ISRAELI ARCHITECTS AND INTERIOR DESIGN STUDIO', level: 1 }], size: '58x22' }));

@@ -6,7 +6,7 @@
 // the stamp (check.ts). every word the customer wrote has a place: a placement code cannot use is not refused - the
 // stamp is made from the customer's own lines ("written"), and the miss is logged. the customer is told exactly which
 // words were left out (a limit, a character no font draws, a word station 1 dropped)
-import { dropped, fromCustomer, hasSign, locate, overPrinted, placed, sameLines, signSlots, sourceLines, tokens } from './check'
+import { dropped, fromCustomer, hasSign, locate, overPrinted, placed, sameLines, signSlots, sourceLines, tokens, typed } from './check'
 import {
   asks,
   badIds,
@@ -16,6 +16,7 @@ import {
   lockedLook,
   oddIds,
   templatesFor,
+  untied,
   WRITTEN,
   type Form,
   type IconPos,
@@ -250,6 +251,31 @@ function freeLines(tpl: Template, p: Placed, carried: string[], all: string[]): 
   return out
 }
 
+// the free text of a form in the customer's own characters, so the same message prints the same way whatever the
+// model re-joined or cut: A - every text slot, the address, the email, the website, every free line and every written
+// line is taken back from the customer's text (check.ts typed); B - the address never keeps a tying letter on its label
+// word (form.ts untied). not the number slots, the phones, the closed choices or the fields: code formats or chooses
+// those itself. a value taken back with a character the fonts cannot draw keeps the model's spelling, so taking it back
+// never takes it off the stamp. B is for the address only: the address words are also plain words (דרך, כיכר), and only
+// the address slot says a line is an address - a free line "בדרך הנכונה" is a slogan. the result is cleaned as always
+function asTyped(form: Form, sources: string[]): Form {
+  const back = (v: string) => {
+    if (!v) return v
+    const r = typed(v, sources)
+    const bad = new Set(unprintable(v))
+    return unprintable(r).some((c) => !bad.has(c)) ? v : r
+  }
+  const slots = { ...form.slots }
+  for (const s of getTemplate(form.tmpl)?.slots ?? []) if (!s.options && s.type !== 'number') slots[s.key] = back(slots[s.key] ?? '')
+  const t = form.tail
+  return cleanForm({
+    ...form,
+    slots,
+    tail: { ...t, address: untied(back(t.address)), email: back(t.email), web: back(t.web), top: t.top.map(back), mid: t.mid.map(back), extra: t.extra.map(back) },
+    written: form.written.map((w) => ({ ...w, text: back(w.text) })),
+  })
+}
+
 // A12: a value with a character no bundled font can draw is never placed on the stamp (it would print as a hole): it
 // is taken off, and check B names its words as left out. so a missing glyph can never print as a blank, whatever the script
 function printable(form: Form): Form {
@@ -379,6 +405,10 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
       if (why) why += ' -> written'
     }
 
+    // every route ends here (a template placement, "written", the fallback to written): the customer's own characters.
+    // the sources by how new they are: the new message, the lines on the stamp now (maybe edited by hand), then the
+    // earlier messages from the latest back
+    next = asTyped(next, [last.text, ...prevText, ...history.filter((m) => m.role === 'user').map((m) => m.text).reverse()])
     form = printable(next)
     left = placed(words, form).unused
     // a new stamp whose every value was taken off as unprintable: there is nothing to show. (a stamp of placeholders

@@ -367,3 +367,103 @@ describe('the message against the stamp', () => {
     expect(t.left).toEqual(['050-1112233'])
   })
 })
+
+// A: every free-text value prints in the customer's own characters, whatever the model re-joined. B: an address never
+// keeps the letter that tied it to the sentence. both are code, so the same message always prints the same way
+describe('the customer\'s own characters', () => {
+  const FIRM = "חותמת למשרד עורכי הדין לוי, פרץ ושות', תל אביב"
+
+  it('a value re-joined without its comma gets the customer\'s comma back', async () => {
+    const t = await turn(FIRM, { text: ["משרד עורכי הדין לוי פרץ ושות'", 'תל אביב'] }, { tmpl: 'business', slots: { name: "משרד עורכי הדין לוי פרץ ושות'" }, tail: { address: 'תל אביב' } })
+    expect(t.form!.slots.name).toBe("משרד עורכי הדין לוי, פרץ ושות'")
+    expect(lines(t)).toEqual(["משרד עורכי הדין לוי, פרץ ושות'", 'תל אביב']) // the comma after ושות' is an edge mark: out
+    expect(t.left).toEqual([])
+  })
+
+  it('on the written route and its fallback too', async () => {
+    const w = await turn(FIRM, { text: ["משרד עורכי הדין לוי פרץ ושות'", 'תל אביב'] }, { tmpl: 'written', levels: [1, 3] })
+    expect(lines(w)).toEqual(["משרד עורכי הדין לוי, פרץ ושות'", 'תל אביב'])
+    const f = await turn(FIRM, { text: ["משרד עורכי הדין לוי פרץ ושות'", 'תל אביב'] }, { tmpl: 'none' })
+    expect(lines(f)).toEqual(["משרד עורכי הדין לוי, פרץ ושות'", 'תל אביב'])
+  })
+
+  it('a dash, a dot and inner quote marks come back', async () => {
+    const dash = await turn('טל-אור הנדסה בע"מ, ח"פ 514332108', { text: ['טל אור הנדסה בע"מ', 'ח"פ 514332108'] }, { tmpl: 'company', slots: { name: 'טל אור הנדסה בע"מ', number: '514332108' } })
+    expect(dash.form!.slots.name).toBe('טל-אור הנדסה בע"מ')
+    const dot = await turn('חותמת לעסק י. ש. גרפיקה, עיצוב גרפי', { text: ['י ש גרפיקה', 'עיצוב גרפי'] }, { tmpl: 'business', slots: { name: 'י ש גרפיקה', description: 'עיצוב גרפי' } })
+    expect(dot.form!.slots.name).toBe('י. ש. גרפיקה')
+    // the quote opened inside the name takes its closing mark from just outside it
+    const quoted = await turn('חותמת לבית הספר "אורות" רמת גן', { text: ['בית הספר אורות', 'רמת גן'] }, { tmpl: 'business', slots: { name: 'בית הספר אורות' }, tail: { address: 'רמת גן' } })
+    expect(lines(quoted)).toEqual(['בית הספר "אורות"', 'רמת גן'])
+  })
+
+  it('marks at the edges stay out, and the model\'s own edge marks stay', async () => {
+    const t = await turn('חותמת: "פרחי הגליל", כרמיאל', { text: ['פרחי הגליל', 'כרמיאל'] }, { tmpl: 'business', slots: { name: 'פרחי הגליל' }, tail: { address: 'כרמיאל' } })
+    expect(lines(t)).toEqual(['פרחי הגליל', 'כרמיאל'])
+    const own = await turn('זהבי הובלות בע"מ, ח.פ. 514722362, "מובילים באמינות"', { text: ['זהבי הובלות בע"מ', 'ח.פ. 514722362', '"מובילים באמינות"'] }, { tmpl: 'company', slots: { name: 'זהבי הובלות בע"מ', number: '514722362' }, tail: { extra: ['"מובילים באמינות"'] } })
+    expect(own.form!.tail.mid).toEqual(['"מובילים באמינות"'])
+  })
+
+  it('a value that is not contiguous in any source is left as written', async () => {
+    const t = await turn('חותמת: אורי (גנן) גל', { text: ['אורי גל'] }, { tmpl: 'written', levels: [1] })
+    expect(lines(t)).toEqual(['אורי גל'])
+  })
+
+  it('a first word cut off its tying letter keeps the cut', async () => {
+    const t = await turn('חותמת למרכז הקהילתי נווה-גן, ע.ר. 580412337', { text: ['מרכז הקהילתי נווה גן', 'ע.ר. 580412337'] }, { tmpl: 'nonprofit', slots: { name: 'מרכז הקהילתי נווה גן', number: '580412337' } })
+    expect(t.form!.slots.name).toBe('מרכז הקהילתי נווה-גן')
+  })
+
+  it('two details joined across a line break the customer typed do not pull the break, or the comma before it, in', async () => {
+    for (const msg of ["משרד עורכי הדין לוי\nפרץ ושות'\nתל אביב", "משרד עורכי הדין לוי,\nפרץ ושות'\nתל אביב"]) {
+      const t = await turn(msg, { text: ["משרד עורכי הדין לוי פרץ ושות'", 'תל אביב'] }, { tmpl: 'business', slots: { name: "משרד עורכי הדין לוי פרץ ושות'" }, tail: { address: 'תל אביב' } })
+      expect(t.form!.slots.name).toBe("משרד עורכי הדין לוי פרץ ושות'")
+    }
+  })
+
+  it('number slots and phones are not touched', async () => {
+    const t = await turn('אורן ייזום בע"מ, ח.פ. 516 - 903 - 119, טל 03 - 9012345', { text: ['אורן ייזום בע"מ', 'ח.פ. 516 903 119', 'טל 03 9012345'] }, { tmpl: 'company', slots: { name: 'אורן ייזום בע"מ', number: '516 903 119' }, tail: { phones: [ph('03 9012345')] } })
+    expect(t.form!.slots.number).toBe('516 903 119')
+    expect(t.form!.tail.phones).toEqual([ph('03 9012345')])
+    expect(lines(t)).toEqual(['אורן ייזום בע"מ', 'ח.פ. 516903119', 'טל. 03-9012345'])
+  })
+
+  it('the lines on the stamp come before an older message: a name the customer edited by hand stays as edited', async () => {
+    const prev = cleanForm({ tmpl: 'business', slots: { name: "משרד עורכי הדין לוי פרץ ושות'" }, tail: { address: 'תל אביב' } })
+    const history: Msg[] = [{ role: 'user', text: FIRM }, { role: 'ai', text: 'הכנתי חותמת בתבנית "עסק".' }]
+    const t = await turn('תוסיף טלפון 03-5551234', { text: ["משרד עורכי הדין לוי פרץ ושות'", 'תל אביב', 'טלפון 03-5551234'] }, { tmpl: 'business', slots: { name: "משרד עורכי הדין לוי פרץ ושות'" }, tail: { address: 'תל אביב', phones: [ph('03-5551234')] } }, prev, history)
+    expect(t.form!.slots.name).toBe("משרד עורכי הדין לוי פרץ ושות'")
+  })
+
+  it('an address opening with a tying letter on a label word loses the letter, however the model cut it', async () => {
+    const msg = 'חותמת לועד הבית ברחוב הגפן 12 רמת גן'
+    for (const address of ['ברחוב הגפן 12 רמת גן', 'רחוב הגפן 12 רמת גן']) {
+      const t = await turn(msg, { text: ['ועד הבית ברחוב הגפן 12 רמת גן'] }, { tmpl: 'vaad', tail: { address } })
+      expect(lines(t)).toEqual(['ועד הבית', 'רחוב הגפן 12 רמת גן'])
+      expect(t.left).toEqual([])
+    }
+    const short = await turn("ועד הבית וברח' הגפן 12", { text: ["ועד הבית וברח' הגפן 12"] }, { tmpl: 'vaad', tail: { address: "וברח' הגפן 12" } })
+    expect(short.form!.tail.address).toBe("רח' הגפן 12")
+  })
+
+  it('a first word that is not a label word keeps its letter: בן יהודה, באר שבע, בית הכרם', async () => {
+    for (const address of ['בן יהודה 5 תל אביב', 'באר שבע', 'בית הכרם 3 ירושלים']) {
+      const t = await turn(`ועד הבית, ${address}`, { text: ['ועד הבית', address] }, { tmpl: 'vaad', tail: { address } })
+      expect(t.form!.tail.address).toBe(address)
+    }
+  })
+
+  it('only the address: a free line opening with בדרך is a slogan and keeps its letter', async () => {
+    const t = await turn('פרחי העמק, בדרך הנכונה', { text: ['פרחי העמק', 'בדרך הנכונה'] }, { tmpl: 'business', slots: { name: 'פרחי העמק' }, tail: { extra: ['בדרך הנכונה'] } })
+    expect(lines(t)).toEqual(['פרחי העמק', 'בדרך הנכונה'])
+  })
+
+  it('an old form passing through a look-only turn is not rewritten', async () => {
+    const old = cleanForm({ tmpl: 'business', slots: { name: "משרד עורכי הדין לוי פרץ ושות'" }, tail: { address: 'ברחוב הגפן 12 רמת גן' } })
+    const history: Msg[] = [{ role: 'user', text: "חותמת למשרד עורכי הדין לוי, פרץ ושות', ברחוב הגפן 12 רמת גן" }]
+    const t = await turn('תעשה את זה אדום', { look: { color: 'red' } }, undefined, old, history)
+    expect(t.outcome).toBe('look')
+    expect(t.form!.slots).toEqual(old.slots)
+    expect(t.form!.tail).toEqual(old.tail)
+  })
+})

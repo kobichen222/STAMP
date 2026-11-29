@@ -333,6 +333,110 @@ export function locate(value: string, lines: string[]): [number, number] | null 
   return null
 }
 
+// ---- the customer's own characters (A): what keeps the punctuation inside a value as the customer typed it ----
+
+// the letters and digits of a text, as tokens() reads them, each with where it comes from: `at` = its character's index
+// in the text, `end` = the index after that character. gap = what stands before it: 2 = a new word (whitespace or a
+// control character before it, or the start), 1 = a mark inside the word (טל-אור, לוי,פרץ), 0 = nothing (nikud and
+// invisible marks do not count)
+type Letter = { c: string; at: number; end: number; gap: 0 | 1 | 2; digit: boolean }
+function letters(s: string): Letter[] {
+  const out: Letter[] = []
+  let word = true
+  let last = -1 // the index after the last letter, and after the nikud and invisible marks right behind it
+  for (let i = 0; i < s.length; ) {
+    const ch = String.fromCodePoint(s.codePointAt(i)!)
+    const end = i + ch.length
+    if (/[\s\p{Cc}]/u.test(ch)) word = true
+    else {
+      const bare = ch.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}0-9]/gu, '')
+      for (const c of bare) {
+        out.push({ c, at: i, end, gap: word ? 2 : i === last || i === out.at(-1)?.at ? 0 : 1, digit: isDigits(c) })
+        word = false
+        last = end
+      }
+      if (!bare && last === i && /[\p{M}\p{Cf}]/u.test(ch)) last = end
+    }
+    i = end
+  }
+  return out
+}
+
+// a token starts at letter j: a new word, or a letter/digit change (ח.פ.514 -> חפ + 514)
+const starts = (x: Letter[], j: number) => j === 0 || x[j].gap === 2 || x[j].digit !== x[j - 1].digit
+// what separates letter j from the one before it in the customer's text: 2 = a word break, 1 = a mark or a letter/digit
+// change inside a word, 0 = nothing
+const sep = (x: Letter[], j: number) => (x[j].gap === 2 ? 2 : x[j].gap === 1 || x[j].digit !== x[j - 1].digit ? 1 : 0)
+// the tokens as letters() reads them, to compare with tokens()
+const tokensOf = (x: Letter[]) => x.map((l, j) => (j && starts(x, j) ? ' ' : '') + l.c).join('')
+
+// what may sit between the first and the last token of a value taken back from the customer's text: letters, digits,
+// marks, punctuation (comma, dash, dot, apostrophe, quote marks, brackets), currency and math signs, spaces and tabs.
+// never a line break (two details the customer typed on two lines are two, whatever the model joined), never an emoji
+// or another symbol, never an invisible direction mark
+const TYPED_INSIDE = /^[\p{L}\p{N}\p{M}\p{P}\p{Sc}\p{Sm}\p{Sk}\p{Zs}\t]*$/u
+
+// A: a value as the customer typed it. when the value's letters and digits are, in a row, those of one of `sources` -
+// from the start of a word of the customer's to the end of one - the value is the source's own characters from the
+// first of them to the last: the comma, dash, dot, apostrophe, quote marks and spacing inside it come back, whatever
+// the model re-joined or split. the rules:
+//   - the value may break a word only where the customer's word has a mark (טל אור for טל-אור), never inside a plain
+//     run of letters; and every word break of the customer's is a break of the value
+//   - the sources are tried in the order given, and in a source the first place that holds the value is taken
+//   - the first word may be the customer's word behind 1-2 tying letters (לד"ר for ד"ר): the cut the value made stays
+//   - the marks at the very edges stay the value's own (its quote marks around a slogan, the geresh of ושות'): the
+//     source's comma after the last word never comes in
+//   - a pair of marks is never left half open: a quote mark or a bracket opened inside the value takes the customer's
+//     closing mark just outside it (and the other way round) when the value has no edge mark of its own on that side;
+//     when that does not close it, the place is not taken
+//   - a place whose characters cross a line break, or hold a character TYPED_INSIDE does not allow, is not taken
+// a value no source holds in a row stays as written (the checks already passed on it)
+export function typed(value: string, sources: string[]): string {
+  const v = letters(value)
+  // a safety net, here and for each source: a text the two readings split differently is not used
+  if (!v.length || tokensOf(v) !== tokens(value).join(' ')) return value
+  const n = v.length
+  const lead = value.slice(0, v[0].at)
+  const trail = value.slice(v[n - 1].end)
+  let first = 1 // the letters of the value's first token: a cut needs 2+ letters behind it, as behindPrefix does
+  while (first < n && !starts(v, first)) first++
+  for (const s of sources) {
+    const x = letters(s)
+    if (tokensOf(x) !== tokens(s).join(' ')) continue
+    for (let p = 0; p < x.length; p++) {
+      if (x[p].gap !== 2) continue
+      for (let cut = 0; cut <= 2 && p + cut + n <= x.length; cut++) {
+        const q = p + cut
+        if (cut && (!PREFIX_LETTERS.includes(x[q - 1].c) || sep(x, q) === 2 || x[q].digit || first < 2)) break
+        const same = v.every((l, j) => l.c === x[q + j].c && (j === 0 || (starts(v, j) ? sep(x, q + j) >= 1 : sep(x, q + j) <= 1)))
+        if (!same || (q + n < x.length && sep(x, q + n) === 0)) continue // not these letters, or the value ends inside a word
+        const a = x[q].at
+        const z = x[q + n - 1].end
+        // the span as is, then with one of the customer's marks just outside it on a side the value has no edge mark on
+        const mark = (i: number) => /\p{P}/u.test(s[i] ?? '')
+        const spans: [number, number][] = [[a, z]]
+        if (!trail && mark(z)) spans.push([a, z + 1])
+        if (!lead && mark(a - 1)) spans.push([a - 1, z])
+        if (!trail && !lead && mark(z) && mark(a - 1)) spans.push([a - 1, z + 1])
+        for (const [b, e] of spans) {
+          const inside = s.slice(b, e)
+          const out = lead + inside + trail
+          if (TYPED_INSIDE.test(inside) && paired(out)) return out
+        }
+      }
+    }
+  }
+  return value
+}
+
+// every quote mark and bracket of a text has its pair. a quote mark between two letters is the gershayim of an
+// abbreviation (בע"מ, עו"ד) and has none
+function paired(s: string) {
+  const q = quotes(s).replace(/(?<=\p{L})"(?=\p{L})/gu, '')
+  const n = (c: string) => q.split(c).length - 1
+  return n('"') % 2 === 0 && n('(') === n(')') && n('[') === n(']')
+}
+
 // the values the stamp prints as stored, in the parts the template takes - never the template's own fixed text, and
 // never a closed choice (an option is the template's text: ע.מ., עו"ד ונוטריון, a sign phrase)
 function storedValues(form: Form): string[] {
