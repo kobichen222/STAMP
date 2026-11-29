@@ -6,7 +6,7 @@
 // the stamp (check.ts). every word the customer wrote has a place: a placement code cannot use is not refused - the
 // stamp is made from the customer's own lines ("written"), and the miss is logged. the customer is told exactly which
 // words were left out (a limit, a character no font draws, a word station 1 dropped)
-import { dropped, fromCustomer, hasSign, locate, overPrinted, placed, sameLines, signSlots, sourceLines, tokens, typed } from './check'
+import { composed, dropped, forWhom, fromCustomer, hasSign, locate, overPrinted, placed, sameLines, signSlots, sourceLines, tokens, typed } from './check'
 import {
   asks,
   badIds,
@@ -28,6 +28,7 @@ import {
   type Template,
 } from './form'
 import { unprintable } from './glyphs'
+import { quotes } from './norm'
 import { isIcon } from './icons'
 import { INKS, KINDS, KIND_NAMES, sizeName } from './kinds'
 import { extractRequest, HISTORY, LOOK_KEYS, placeRequest, type Extracted, type Placed, type Said } from './prompt'
@@ -258,12 +259,19 @@ function freeLines(tpl: Template, p: Placed, carried: string[], all: string[]): 
 // those itself. a value taken back with a character the fonts cannot draw keeps the model's spelling, so taking it back
 // never takes it off the stamp. B is for the address only: the address words are also plain words (דרך, כיכר), and only
 // the address slot says a line is an address - a free line "בדרך הנכונה" is a slogan. the result is cleaned as always
+// quotation marks that wrap a WHOLE value mark it, they are not part of it: the customer wrote "תלתלים" to say which
+// words are the name. one pair around everything goes; marks inside a value (בית הספר "אורות", בע"מ) stay
+function bare(v: string) {
+  const m = /^"([^"]+)"$/.exec(quotes(v).trim())
+  return m ? m[1].trim() : v
+}
+
 function asTyped(form: Form, sources: string[]): Form {
   const back = (v: string) => {
     if (!v) return v
-    const r = typed(v, sources)
+    const t = typed(v, sources)
     const bad = new Set(unprintable(v))
-    return unprintable(r).some((c) => !bad.has(c)) ? v : r
+    return bare(unprintable(t).some((c) => !bad.has(c)) ? v : t)
   }
   const slots = { ...form.slots }
   for (const s of getTemplate(form.tmpl)?.slots ?? []) if (!s.options && s.type !== 'number') slots[s.key] = back(slots[s.key] ?? '')
@@ -320,8 +328,11 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
 
   const prevText = sourceLines(prev)
   const prevFields = prev?.fields ?? []
+  const theirs = [last.text, ...history.filter((m) => m.role === 'user').map((m) => m.text).reverse()] // the customer's messages, the new one first
+  // the words that only say whose or what the stamp is for are taken off station 1's lines by code (check.ts forWhom).
   // a text with no word in it is no text: as if the content did not change
-  const text = ex.text && tokens(ex.text.join(' ')).length ? ex.text : null
+  const content = ex.text && forWhom(ex.text, theirs, prevText)
+  const text = content && tokens(content.join(' ')).length ? content : null
   const fields = ex.fields ?? prevFields
   const said = text ?? []
 
@@ -339,8 +350,11 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
 
   // CHECK A: every word station 1 wrote is the customer's - in their messages or already on the stamp
   const sources = [...history.filter((m) => m.role === 'user').map((m) => m.text), last.text, ...prevText, ...prevFields]
-  const a = fromCustomer([...(text ?? []), ...(ex.fields ?? [])], sources)
+  const a = fromCustomer([...(ex.text ?? []), ...(ex.fields ?? [])], sources) // station 1's own lines, before code cut them
   if (!a.ok) return refuse('unread', `extract: not the customer's words: ${a.words.join(' ')}`)
+  // THE GUARD ON COPYING: a line station 1 composed of the message's words instead of copying them in a row is kept as
+  // it is - no real stamp is refused - and logged (check.ts composed)
+  const glued = composed(text ?? [], last.text, sources)
 
   // a first message with nothing to write on the stamp and no field to fill in: a question or a greeting gets its
   // answer. anything else (a look alone, or a message station 1 found nothing in) gets the unread sentence - there is no
@@ -437,6 +451,6 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
   // the part of the request that cannot be done (an effect that does not exist, an icon not in the list), in the model's words
   const cannot = ex.say.replace(/\s+/g, ' ').trim().slice(0, 200)
   const say = [head, cannot, ...add.map(kept), left.length ? leftOut(left) : '', needed(next)].filter(Boolean).join(' ')
-  const reason = [why, left.length ? `left out: ${left.join(', ')}` : ''].filter(Boolean).join('; ')
+  const reason = [why, glued.length ? `extract: not copied in a row: ${glued.join(' | ')}` : '', left.length ? `left out: ${left.join(', ')}` : ''].filter(Boolean).join('; ')
   return done(changed ? 'ok' : 'look', next, say, reason, reason ? next.tmpl : '', left)
 }

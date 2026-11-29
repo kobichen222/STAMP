@@ -1,7 +1,7 @@
 // CHECKS between the model and the customer's stamp. the models COPY the customer's words; code compares letters.
 // these pure functions are the only code guard that what came back is the customer's own words, in the right template,
 // and they tell which of the customer's words did not get onto the stamp. no model, no I/O
-import { getTemplate, PHONE_WORDS, phoneText, prefixText, slotValue, structure, type Form, type Template } from './form'
+import { COMPANY_WORD, getTemplate, LEGAL_FORMS, PHONE_WORDS, phoneText, POSSESSIVE_WORDS, prefixText, slotValue, structure, type Form, type Template } from './form'
 import { quotes } from './norm'
 
 const PREFIX_LETTERS = 'ובלמהכש'
@@ -392,41 +392,211 @@ const TYPED_INSIDE = /^[\p{L}\p{N}\p{M}\p{P}\p{Sc}\p{Sm}\p{Sk}\p{Zs}\t]*$/u
 //   - a place whose characters cross a line break, or hold a character TYPED_INSIDE does not allow, is not taken
 // a value no source holds in a row stays as written (the checks already passed on it)
 export function typed(value: string, sources: string[]): string {
-  const v = letters(value)
-  // a safety net, here and for each source: a text the two readings split differently is not used
-  if (!v.length || tokensOf(v) !== tokens(value).join(' ')) return value
+  const val = valueLetters(value)
+  if (!val) return value
+  const { v } = val
   const n = v.length
   const lead = value.slice(0, v[0].at)
   const trail = value.slice(v[n - 1].end)
-  let first = 1 // the letters of the value's first token: a cut needs 2+ letters behind it, as behindPrefix does
-  while (first < n && !starts(v, first)) first++
   for (const s of sources) {
-    const x = letters(s)
-    if (tokensOf(x) !== tokens(s).join(' ')) continue
-    for (let p = 0; p < x.length; p++) {
-      if (x[p].gap !== 2) continue
-      for (let cut = 0; cut <= 2 && p + cut + n <= x.length; cut++) {
-        const q = p + cut
-        if (cut && (!PREFIX_LETTERS.includes(x[q - 1].c) || sep(x, q) === 2 || x[q].digit || first < 2)) break
-        const same = v.every((l, j) => l.c === x[q + j].c && (j === 0 || (starts(v, j) ? sep(x, q + j) >= 1 : sep(x, q + j) <= 1)))
-        if (!same || (q + n < x.length && sep(x, q + n) === 0)) continue // not these letters, or the value ends inside a word
-        const a = x[q].at
-        const z = x[q + n - 1].end
-        // the span as is, then with one of the customer's marks just outside it on a side the value has no edge mark on
-        const mark = (i: number) => /\p{P}/u.test(s[i] ?? '')
-        const spans: [number, number][] = [[a, z]]
-        if (!trail && mark(z)) spans.push([a, z + 1])
-        if (!lead && mark(a - 1)) spans.push([a - 1, z])
-        if (!trail && !lead && mark(z) && mark(a - 1)) spans.push([a - 1, z + 1])
-        for (const [b, e] of spans) {
-          const inside = s.slice(b, e)
-          const out = lead + inside + trail
-          if (TYPED_INSIDE.test(inside) && paired(out)) return out
-        }
+    const x = sourceLetters(s)
+    if (!x) continue
+    for (const { q } of places(val, x)) {
+      const a = x[q].at
+      const z = x[q + n - 1].end
+      // the span as is, then with one of the customer's marks just outside it on a side the value has no edge mark on
+      const mark = (i: number) => /\p{P}/u.test(s[i] ?? '')
+      const spans: [number, number][] = [[a, z]]
+      if (!trail && mark(z)) spans.push([a, z + 1])
+      if (!lead && mark(a - 1)) spans.push([a - 1, z])
+      if (!trail && !lead && mark(z) && mark(a - 1)) spans.push([a - 1, z + 1])
+      for (const [b, e] of spans) {
+        const inside = s.slice(b, e)
+        const out = lead + inside + trail
+        if (TYPED_INSIDE.test(inside) && paired(out)) return out
       }
     }
   }
   return value
+}
+
+// a value's letters, and how many letters its first token has (a cut needs 2+ letters behind it, as behindPrefix does).
+// null = a safety net, here and for each source (sourceLetters): a text the two readings split differently is not used
+type ValueLetters = { v: Letter[]; first: number }
+function valueLetters(value: string): ValueLetters | null {
+  const v = letters(value)
+  if (!v.length || tokensOf(v) !== tokens(value).join(' ')) return null
+  let first = 1
+  while (first < v.length && !starts(v, first)) first++
+  return { v, first }
+}
+
+function sourceLetters(s: string): Letter[] | null {
+  const x = letters(s)
+  return tokensOf(x) === tokens(s).join(' ') ? x : null
+}
+
+// every place where a value's letters are, in a row, those of a source - from the start of a word of the customer's to
+// the end of one, by typed()'s rules: q = the source letter the value starts at, cut = the tying letters (0-2) its first
+// word lost there
+function* places({ v, first }: ValueLetters, x: Letter[]): Generator<{ q: number; cut: number }> {
+  const n = v.length
+  for (let p = 0; p < x.length; p++) {
+    if (x[p].gap !== 2) continue
+    for (let cut = 0; cut <= 2 && p + cut + n <= x.length; cut++) {
+      const q = p + cut
+      if (cut && (!PREFIX_LETTERS.includes(x[q - 1].c) || sep(x, q) === 2 || x[q].digit || first < 2)) break
+      const same = v.every((l, j) => l.c === x[q + j].c && (j === 0 || (starts(v, j) ? sep(x, q + j) >= 1 : sep(x, q + j) <= 1)))
+      if (!same || (q + n < x.length && sep(x, q + n) === 0)) continue // not these letters, or the value ends inside a word
+      yield { q, cut }
+    }
+  }
+}
+
+// ---- who the stamp is for (C): what code, not the model, decides is chat in station 1's lines ----
+
+const POSSESSIVE = new Set(POSSESSIVE_WORDS.map(key))
+const LEGAL = new Set(LEGAL_FORMS.flatMap(tokens))
+// what separates two details in a customer's text: a comma, a semicolon, a colon, a bar, a slash, a line break, a dash
+// standing alone
+const SEPARATOR = /[,;:|/\n]|\s[-–—]\s/
+
+// a customer's message with every possessive pronoun outside quotation marks taken out (its punctuation stays), and
+// where the word right before each one now sits in it. a possessive inside quotation marks is part of a name ("הפינה
+// שלי"), and a word inside them is never what a possessive owns
+type Owned = { text: string; owned: [number, number][] }
+function withoutPossessives(message: string): Owned {
+  const s = quotes(message)
+  let text = ''
+  const owned: [number, number][] = []
+  let last: [number, number] | null = null // the last word outside quotation marks, when nothing came after it yet
+  let quoted = false
+  for (const [raw] of s.matchAll(/\s+|\S+/g)) {
+    if (/^\s/.test(raw)) {
+      text += raw
+      continue
+    }
+    const opens = /^[(\[]*"/.test(raw)
+    const closes = /"[)\].,;:!?]*$/.test(raw) && (!opens || raw.replace(/^[(\[]*"/, '').length > 0)
+    const inside = quoted || opens
+    if (!inside && POSSESSIVE.has(key(raw))) {
+      if (last) owned.push(last)
+      const w = written(raw)
+      const at = raw.indexOf(w)
+      text = text.replace(/\s+$/, '') + raw.slice(0, at) + raw.slice(at + w.length)
+      last = null
+    } else {
+      const start = text.length
+      text += raw
+      last = inside ? null : [start, text.length]
+    }
+    if (opens) quoted = true
+    if (closes) quoted = false
+  }
+  return { text, owned }
+}
+
+// a line split at its spaces: each word with the indexes of its characters
+function wordsAt(line: string): { w: string; a: number; z: number }[] {
+  return [...line.matchAll(/\S+/g)].map((m) => ({ w: m[0], a: m.index!, z: m.index! + m[0].length }))
+}
+
+// the line without the words whose every letter `gone` holds (j = the line's letter index)
+function without(line: string, v: Letter[], gone: (j: number) => boolean): string {
+  return wordsAt(line)
+    .filter((w) => {
+      const js = v.flatMap((l, j) => (l.at >= w.a && l.at < w.z ? [j] : []))
+      return !js.length || !js.every(gone)
+    })
+    .map((w) => w.w)
+    .join(' ')
+}
+
+// C: station 1's lines without the words that only say whose or what the stamp is for. the model reads these one way in
+// one run and another way in the next; code reads them the same way every time, by two rules:
+//   1 whose it is: a word of a line that, in the customer's message, stands right before a possessive pronoun
+//     (form.ts POSSESSIVE_WORDS) the line does not carry is not printed - "למספרה שלי "X"" is a stamp for X. when the
+//     line's first word lost its tying letter there ("ל") and nothing separates it from the possessive, the whole run
+//     up to the possessive goes with it: that run is what the stamp is "for" ("לבית הקפה שלי")
+//   2 a company: a line that opens with the company word (form.ts COMPANY_WORD) that the customer wrote fused with the
+//     tying letter ל, and whose own words carry a legal form (form.ts LEGAL_FORMS), loses that word: the name already
+//     says it is a company. a name the customer typed opening with the word, with no ל, keeps it
+// a line is never touched when it is, as it stands, anywhere else: on the stamp before (`stamp`), or in a message with
+// none of its words owned by a possessive (the same word may be chat once and part of the name once). a line left
+// with no word is gone
+export function forWhom(lines: string[], messages: string[], stamp: string[]): string[] {
+  const said = messages.map(withoutPossessives)
+  return lines.map((l) => company(owner(l, said, stamp), said, stamp)).filter((l) => tokens(l).length)
+}
+
+// the places of a line in the sources: in each message (its possessives out), with the words they own
+function placesIn(val: ValueLetters, said: Owned[]) {
+  const n = val.v.length
+  return said.flatMap((s) => {
+    const x = sourceLetters(s.text)
+    if (!x) return []
+    return [...places(val, x)].map(({ q, cut }) => {
+      const pos = (j: number) => x[q + j].at
+      const owned = s.owned.filter(([a, z]) => Array.from({ length: n }, (_, j) => pos(j)).some((p) => p >= a && p < z))
+      return { q, cut, x, s, pos, owned }
+    })
+  })
+}
+
+function onStamp(val: ValueLetters, stamp: string[]) {
+  return stamp.some((s) => {
+    const x = sourceLetters(s)
+    return !!x && !places(val, x).next().done
+  })
+}
+
+function owner(line: string, said: Owned[], stamp: string[]): string {
+  const val = valueLetters(line)
+  if (!val || onStamp(val, stamp)) return line
+  // a line that carries the possessive itself copied the word with it: both are the customer's content
+  if (wordsAt(line).some((w) => POSSESSIVE.has(key(w.w)))) return line
+  const hits = placesIn(val, said)
+  if (!hits.length || hits.some((h) => !h.owned.length)) return line
+  const h = hits[0]
+  const start = h.x[h.q].at
+  const gone = (j: number) =>
+    h.owned.some(([a, z]) => {
+      const p = h.pos(j)
+      if (p >= a && p < z) return true
+      // the run from the line's start, when its first word lost the tying letter and nothing separates it from the word
+      return h.cut > 0 && p >= start && p < a && !SEPARATOR.test(h.s.text.slice(start, a))
+    })
+  return without(line, val.v, gone)
+}
+
+function company(line: string, said: Owned[], stamp: string[]): string {
+  const ws = wordsAt(line)
+  if (ws.length < 2 || key(ws[0].w) !== key(COMPANY_WORD) || !tokens(line).some((t) => LEGAL.has(t))) return line
+  const val = valueLetters(line)
+  if (!val || onStamp(val, stamp)) return line
+  const hits = placesIn(val, said)
+  // typed as the start of the name somewhere: the customer's own name
+  if (!hits.length || hits.some((h) => h.cut === 0)) return line
+  if (!hits.some((h) => h.x[h.q - 1].c === 'ל')) return line
+  return ws
+    .slice(1)
+    .map((w) => w.w)
+    .join(' ')
+}
+
+// the guard on copying (C): the lines of station 1 that are made only of words of the new message, but are not, in a
+// row, in the message or in any other source - the model composed the line instead of copying it. a line that takes a
+// word from the stamp before and one from the message is an edit, and is not one. the turn keeps the line (no real stamp
+// is refused) and logs it, so every composed line is seen
+export function composed(lines: string[], message: string, sources: string[]): string[] {
+  const msg = tokens(message)
+  const xs = sources.map(sourceLetters).filter((x): x is Letter[] => !!x)
+  return lines.filter((l) => {
+    const val = valueLetters(l)
+    // in a row by its letters (a first word cut off its tying letter), or by its tokens (ל-3D gives 3D)
+    if (!val || xs.some((x) => !places(val, x).next().done) || locate(l, sources)) return false
+    return tokens(l).every((t) => msg.some((u) => u === t || behindPrefix(u, t)))
+  })
 }
 
 // every quote mark and bracket of a text has its pair. a quote mark between two letters is the gershayim of an

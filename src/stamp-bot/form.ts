@@ -185,6 +185,16 @@ export function untied(address: string) {
   return address
 }
 
+// ---- who the stamp is for ----
+
+// the possessive pronouns of של (mine, ours, yours, hers, theirs): the word right before one says whose a thing is, not
+// what is printed (check.ts forWhom). a closed list. not שלו: it is a surname as well
+export const POSSESSIVE_WORDS = ['שלי', 'שלנו', 'שלך', 'שלכם', 'שלכן', 'שלה', 'שלהם', 'שלהן']
+// the word for a company before its name, and the legal forms that say in the name itself that it is one: "לחברת X
+// בע"מ" is a stamp FOR the company X בע"מ (check.ts forWhom)
+export const COMPANY_WORD = 'חברת'
+export const LEGAL_FORMS = ['בע"מ', 'Ltd', 'Limited']
+
 // a phone from anywhere: an object { label, number }, or a plain string (an old form, an old reply) = no label
 function phoneOf(v: unknown): Phone | null {
   const o = typeof v === 'string' || typeof v === 'number' ? { number: v } : obj(v)

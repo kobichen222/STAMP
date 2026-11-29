@@ -97,8 +97,14 @@ export const CASES: Case[] = [
   {
     name: 'real: company with a signer',
     group: 'company',
-    turns: [{ text: 'חותמת לחברת אלון שיווק בע"מ, ח.פ. 516234879, החותם: רון אלון, מנכ"ל', want: { outcome: 'ok', tmpl: 'company', lines: [/^(חברת )?אלון שיווק בע"מ$/, 'רון אלון', 'מנכ"ל', 'ח.פ. 516234879'] } }],
+    // site: the owner's convention of 2026-11-29 - "לחברת" says who the stamp is for; the name is what follows it
+    turns: [{ text: 'חותמת לחברת אלון שיווק בע"מ, ח.פ. 516234879, החותם: רון אלון, מנכ"ל', want: { outcome: 'ok', tmpl: 'company', lines: ['אלון שיווק בע"מ', 'רון אלון', 'מנכ"ל', 'ח.פ. 516234879'] } }],
   },
+  // site: the owner's convention of 2026-11-29 - the same kind with other words: a company the stamp is for, a Hebrew
+  // and an English legal form; and a name the customer typed opening with "חברת", on its own line, keeps it
+  { name: 'company: "לחברת" before a name with בע"מ', group: 'company', turns: [{ text: 'צריך חותמת לחברת נווה ים תעשיות בע"מ ח.פ. 514772037', want: { outcome: 'ok', tmpl: 'company', lines: ['נווה ים תעשיות בע"מ', 'ח.פ. 514772037'] } }] },
+  { name: 'company: "לחברת" before a name with Ltd', group: 'company', turns: [{ text: 'חותמת לחברת Green Line Ltd, ח.פ. 516338100', want: { outcome: 'ok', tmpl: 'company', lines: ['Green Line Ltd', 'ח.פ. 516338100'] } }] },
+  { name: 'company: a name typed opening with "חברת" keeps it', group: 'company', turns: [{ text: 'חברת הגליל לבנייה בע"מ\nח.פ. 512907346', want: { outcome: 'ok', tmpl: 'company', lines: ['חברת הגליל לבנייה בע"מ', 'ח.פ. 512907346'] } }] },
   {
     name: 'real: labelled fields',
     group: 'company',
@@ -114,7 +120,8 @@ export const CASES: Case[] = [
     group: 'company',
     turns: [{ text: 'טק-נט פתרונות בע"מ TECH-NET SOLUTIONS LTD ח"פ 517443123', want: { outcome: 'ok', tmpl: 'company', lines: ['טק-נט פתרונות בע"מ', 'TECH-NET SOLUTIONS LTD', 'ח.פ. 517443123'], slots: { english: 'TECH-NET SOLUTIONS LTD' } } }],
   },
-  { name: 'real: number with dashes', group: 'company', turns: [{ text: 'חותמת לחברת אורן ייזום בע"מ ח.פ. 51-699002-5', want: { outcome: 'ok', tmpl: 'company', lines: [/^(חברת )?אורן ייזום בע"מ$/, 'ח.פ. 51-699002-5'], bad: [] } }] },
+  // site: the owner's convention of 2026-11-29 - without "חברת"
+  { name: 'real: number with dashes', group: 'company', turns: [{ text: 'חותמת לחברת אורן ייזום בע"מ ח.פ. 51-699002-5', want: { outcome: 'ok', tmpl: 'company', lines: ['אורן ייזום בע"מ', 'ח.פ. 51-699002-5'], bad: [] } }] },
   {
     name: 'real: email and website',
     group: 'company',
@@ -134,7 +141,10 @@ export const CASES: Case[] = [
   { name: 'real: ע"מ in quotes', group: 'dealer', turns: [{ text: 'ע"מ 055432181 שלומי אלקטריק', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, lines: ['שלומי אלקטריק', 'ע.מ. 055432181'] } }] },
   { name: 'real: exempt dealer', group: 'dealer', turns: [{ text: "דנה ליבוביץ צילום, ע'פ 203456785", want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.פ.' }, lines: ['דנה ליבוביץ צילום', 'ע.פ. 203456785'], not: [/ע\.מ\./], bad: [] } }] },
   { name: 'real: exempt dealer in words', group: 'dealer', turns: [{ text: 'עוסק פטור 300123452 יוסי חדד צילום אירועים', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.פ.' }, has: ['ע.פ. 300123452', /יוסי חדד/], not: [/ע\.מ\./] } }] },
-  { name: 'real: non-profit', group: 'nonprofit', turns: [{ text: "עמותת חברים לרפואה מס' עמותה 580456788", want: { outcome: 'ok', tmpl: 'nonprofit', lines: [/^(עמותת )?חברים לרפואה$/, 'ע.ר. 580456788'] } }] },
+  // site: the owner's convention of 2026-11-29 - the kind typed as the start of the name stays
+  { name: 'real: non-profit', group: 'nonprofit', turns: [{ text: "עמותת חברים לרפואה מס' עמותה 580456788", want: { outcome: 'ok', tmpl: 'nonprofit', lines: ['עמותת חברים לרפואה', 'ע.ר. 580456788'] } }] },
+  // site: the owner's convention of 2026-11-29 - "לעמותת" before a name that does not say it is one: the kind stays
+  { name: 'nonprofit: "לעמותת" before a name keeps it', group: 'nonprofit', turns: [{ text: 'חותמת לעמותת קשת הלב, ע.ר. 580412757', want: { outcome: 'ok', tmpl: 'nonprofit', lines: ['עמותת קשת הלב', 'ע.ר. 580412757'] } }] },
   // site: every word has a place - a business with no number is "business" (it was refused)
   { name: 'real: business with no number', group: 'business', turns: [{ text: 'חותמת לעסק שלי "פרחי הגליל", כרמיאל', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?פרחי הגליל"?$/, 'כרמיאל'], say: /^הכנתי חותמת בתבנית "עסק"\./ } }] },
   // owner: three kinds - a bare number with none of the words is a dealer's: it prints bare, the customer is asked
@@ -669,7 +679,13 @@ export const CASES: Case[] = [
     turns: [{ text: 'חותמת לבית הכנסת "אהבת ישראל", רחוב הנביאים 4 צפת', want: { outcome: 'ok', tmpl: 'business', lines: [/^בית הכנסת "?אהבת ישראל"?$/, /^(רחוב )?הנביאים 4,? צפת$/] } }],
   },
   { name: 'no template: a school', group: 'business', turns: [{ text: 'חותמת לבית הספר היסודי "נרקיסים" בנתניה, טלפון 09-8334455', want: { outcome: 'ok', tmpl: 'business', has: [/נרקיסים/, /נתניה/, 'טל. 09-8334455'] } }] },
-  { name: 'no template: a memorial line', group: 'written', turns: [{ text: 'חותמת לעילוי נשמת סבתי, רחל בת שרה ז"ל', want: { outcome: 'ok', tmpl: 'written', lines: ['לעילוי נשמת סבתי', 'רחל בת שרה ז"ל'] } }] },
+  // site: the owner's convention of 2026-11-29 - "סבתי" says who the person is to the customer: not on the stamp. the
+  // same kind with other relation words, and a person whose first name is also such a word, who keeps it
+  { name: 'no template: a memorial line', group: 'written', turns: [{ text: 'חותמת לעילוי נשמת סבתי, רחל בת שרה ז"ל', want: { outcome: 'ok', tmpl: 'written', lines: ['לעילוי נשמת', 'רחל בת שרה ז"ל'] } }] },
+  { name: 'written: a memorial line for the customer\'s father', group: 'written', turns: [{ text: 'חותמת לעילוי נשמת אבי, יוסף בן מרים ז"ל', want: { outcome: 'ok', tmpl: 'written', lines: ['לעילוי נשמת', 'יוסף בן מרים ז"ל'] } }] },
+  { name: 'written: a memorial line for the customer\'s mother', group: 'written', turns: [{ text: 'חותמת לעילוי נשמת אמי, שושנה בת אסתר ז"ל', want: { outcome: 'ok', tmpl: 'written', lines: ['לעילוי נשמת', 'שושנה בת אסתר ז"ל'] } }] },
+  { name: 'licensed: a person named אבי keeps the name', group: 'licensed', turns: [{ text: 'חותמת לאבי לוינסון, יועץ מס, 052-4471190', want: { outcome: 'ok', tmpl: 'licensed', lines: ['אבי לוינסון', 'יועץ מס', 'טל. 052-4471190'] } }] },
+  { name: 'licensed: a person named בני keeps the name', group: 'licensed', turns: [{ text: 'חותמת לבני שמעוני, שמאי מקרקעין', want: { outcome: 'ok', tmpl: 'licensed', lines: ['בני שמעוני', 'שמאי מקרקעין'] } }] },
   // four hand-fill lines are under LIMITS.fields: every one prints
   {
     name: 'no template: a form with labels to fill',
@@ -734,7 +750,8 @@ export const CASES: Case[] = [
   {
     name: 'edge: a company name longer than 60 characters',
     group: 'edge',
-    turns: [{ text: 'חותמת לחברת המרכז הארצי לייעוץ הנדסי תכנון ופיקוח על פרויקטים של תשתיות ובנייה ירוקה בע"מ, ח.פ. 512456781', want: { outcome: 'ok', tmpl: 'company', lines: [/^(חברת )?המרכז הארצי לייעוץ הנדסי תכנון ופיקוח על פרויקטים של תשתיות ובנייה ירוקה בע"מ$/, 'ח.פ. 512456781'] } }],
+    // site: the owner's convention of 2026-11-29 - without "חברת"
+    turns: [{ text: 'חותמת לחברת המרכז הארצי לייעוץ הנדסי תכנון ופיקוח על פרויקטים של תשתיות ובנייה ירוקה בע"מ, ח.פ. 512456781', want: { outcome: 'ok', tmpl: 'company', lines: [/^המרכז הארצי לייעוץ הנדסי תכנון ופיקוח על פרויקטים של תשתיות ובנייה ירוקה בע"מ$/, 'ח.פ. 512456781'] } }],
   },
   {
     name: 'edge: an address longer than 60 characters',
@@ -845,12 +862,20 @@ export const CASES: Case[] = [
   {
     name: 'edge: a hair salon with no number',
     group: 'business',
+    // site: the owner's convention of 2026-11-29 - "מספרה שלי" says whose it is: only the quoted name prints
     turns: [{ text: 'חותמת למספרה שלי "תלתלים", רחוב הנשיא 8 עפולה, 04-6591122', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?תלתלים"?$/, /^(רחוב )?הנשיא 8,? עפולה$/, 'טל. 04-6591122'] } }],
   },
+  // site: the owner's convention of 2026-11-29 - the same kind with other words: a kind word with a possessive before a
+  // quoted name goes; a kind word with no possessive before a quoted name stays with it
+  { name: 'edge: a shop of ours with a quoted name', group: 'business', turns: [{ text: 'חותמת למאפייה שלנו "לחם הבוקר", 08-6123456', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?לחם הבוקר"?$/, 'טל. 08-6123456'] } }] },
+  { name: 'edge: my gallery with a quoted name', group: 'business', turns: [{ text: 'חותמת לגלריה שלי "צבעי המדבר", מצפה רמון', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?צבעי המדבר"?$/, 'מצפה רמון'] } }] },
+  { name: 'edge: a kindergarten with a quoted name keeps its kind', group: 'business', turns: [{ text: 'חותמת לגן הילדים "פרפרים", רחוב האלה 3 כפר סבא', want: { outcome: 'ok', tmpl: 'business', lines: [/^גן הילדים "?פרפרים"?$/, /^(רחוב )?האלה 3,? כפר סבא$/] } }] },
   {
     name: 'edge: a café with no number',
     group: 'business',
-    turns: [{ text: 'חותמת לבית הקפה "קפה בוקר טוב", שוק הכרמל תל אביב, 03-5170099', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?קפה בוקר טוב"?$/, /^שוק הכרמל,? תל אביב$/, 'טל. 03-5170099'] } }],
+    // the kind of the place stands in front of its quoted name with no possessive: it is copied with the name, as the
+    // kindergarten above and the synagogue are
+    turns: [{ text: 'חותמת לבית הקפה "קפה בוקר טוב", שוק הכרמל תל אביב, 03-5170099', want: { outcome: 'ok', tmpl: 'business', lines: ['בית הקפה "קפה בוקר טוב"', /^שוק הכרמל,? תל אביב$/, 'טל. 03-5170099'] } }],
   },
   {
     name: 'edge: a studio with no number',

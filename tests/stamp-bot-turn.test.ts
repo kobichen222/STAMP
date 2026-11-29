@@ -397,11 +397,11 @@ describe('the customer\'s own characters', () => {
     expect(lines(quoted)).toEqual(['בית הספר "אורות"', 'רמת גן'])
   })
 
-  it('marks at the edges stay out, and the model\'s own edge marks stay', async () => {
+  it('marks at the edges stay out, and a pair of quotation marks the model kept around a whole value goes', async () => {
     const t = await turn('חותמת: "פרחי הגליל", כרמיאל', { text: ['פרחי הגליל', 'כרמיאל'] }, { tmpl: 'business', slots: { name: 'פרחי הגליל' }, tail: { address: 'כרמיאל' } })
     expect(lines(t)).toEqual(['פרחי הגליל', 'כרמיאל'])
     const own = await turn('זהבי הובלות בע"מ, ח.פ. 514722362, "מובילים באמינות"', { text: ['זהבי הובלות בע"מ', 'ח.פ. 514722362', '"מובילים באמינות"'] }, { tmpl: 'company', slots: { name: 'זהבי הובלות בע"מ', number: '514722362' }, tail: { extra: ['"מובילים באמינות"'] } })
-    expect(own.form!.tail.mid).toEqual(['"מובילים באמינות"'])
+    expect(own.form!.tail.mid).toEqual(['מובילים באמינות']) // the pair wraps the whole line: it marks the slogan, it is not printed
   })
 
   it('a value that is not contiguous in any source is left as written', async () => {
@@ -465,5 +465,116 @@ describe('the customer\'s own characters', () => {
     expect(t.outcome).toBe('look')
     expect(t.form!.slots).toEqual(old.slots)
     expect(t.form!.tail).toEqual(old.tail)
+  })
+})
+
+// C: the words that only say whose or what the stamp is for are taken off station 1's lines by code, so the same
+// message prints the same way in every run (the owner's conventions of 2026-11-29, check.ts forWhom). every rule both
+// ways: the word goes where it is chat, the same word stays where it is part of the name
+describe('who the stamp is for', () => {
+  it('a word right before שלי / שלנו that station 1 glued to the name goes', async () => {
+    const salon = await turn('חותמת למספרה שלי "תלתלים", רחוב הנשיא 8 עפולה, 04-6591122', { text: ['מספרה תלתלים', 'רחוב הנשיא 8 עפולה', '04-6591122'] }, { tmpl: 'business', slots: { name: 'תלתלים' }, tail: { address: 'רחוב הנשיא 8 עפולה', phones: [ph('04-6591122')] } })
+    expect(salon.text).toEqual(['תלתלים', 'רחוב הנשיא 8 עפולה', '04-6591122'])
+    expect(salon.requests[0]).not.toContain('מספרה') // station 2 never sees the word
+    expect(lines(salon)).toEqual(['תלתלים', 'רחוב הנשיא 8 עפולה', 'טל. 04-6591122'])
+    expect(salon.left).toEqual([])
+    const shop = await turn('צריך חותמת לחנות שלנו: ממתקי הדר, 052-6611223', { text: ['חנות ממתקי הדר', '052-6611223'] }, { tmpl: 'business', slots: { name: 'ממתקי הדר' }, tail: { phones: [ph('052-6611223')] } })
+    expect(shop.text).toEqual(['ממתקי הדר', '052-6611223'])
+    const name = await turn('השם שלי אבי מזרחי, רואה חשבון', { text: ['השם אבי מזרחי', 'רואה חשבון'] }, { tmpl: 'licensed', slots: { name: 'אבי מזרחי', profession: 'רואה חשבון' } })
+    expect(name.text).toEqual(['אבי מזרחי', 'רואה חשבון']) // אבי is the name here, and stays
+  })
+
+  it('a line of only the owned word goes', async () => {
+    const t = await turn('חותמת לחנות שלי "סבון וקצף", טלפון 054-3322110', { text: ['חנות', 'סבון וקצף', 'טלפון 054-3322110'] }, { tmpl: 'business', slots: { name: 'סבון וקצף' }, tail: { phones: [ph('054-3322110')] } })
+    expect(t.text).toEqual(['סבון וקצף', 'טלפון 054-3322110'])
+    expect(lines(t)).toEqual(['סבון וקצף', 'טל. 054-3322110'])
+  })
+
+  it('the whole run the stamp is for goes when its first word lost the tying letter', async () => {
+    const t = await turn('חותמת לבית הקפה שלי "בוקר טוב", 03-5170099', { text: ['בית הקפה בוקר טוב', '03-5170099'] }, { tmpl: 'business', slots: { name: 'בוקר טוב' }, tail: { phones: [ph('03-5170099')] } })
+    expect(t.text).toEqual(['בוקר טוב', '03-5170099'])
+  })
+
+  it('only the owned word, when the line copies its first word as typed', async () => {
+    const glued = await turn('חותמת: לעילוי נשמת סבתא שלי רחל בת שרה ז"ל', { text: ['לעילוי נשמת סבתא רחל בת שרה ז"ל'] }, { tmpl: 'written', levels: [1] })
+    expect(glued.text).toEqual(['לעילוי נשמת רחל בת שרה ז"ל'])
+    const split = await turn('חותמת: לעילוי נשמת סבתא שלי, רחל בת שרה ז"ל', { text: ['לעילוי נשמת סבתא', 'רחל בת שרה ז"ל'] }, { tmpl: 'written', levels: [1, 2] })
+    expect(lines(split)).toEqual(['לעילוי נשמת', 'רחל בת שרה ז"ל'])
+  })
+
+  it('stays: the same word inside the quoted name', async () => {
+    const t = await turn('חותמת למספרה שלי "מספרה תלתלים", עפולה', { text: ['מספרה תלתלים', 'עפולה'] }, { tmpl: 'business', slots: { name: 'מספרה תלתלים' }, tail: { address: 'עפולה' } })
+    expect(t.text).toEqual(['מספרה תלתלים', 'עפולה'])
+  })
+
+  it('stays: a possessive inside quotation marks, or copied with its word, is the name\'s', async () => {
+    for (const text of [['חנות הפינה שלי', 'חיפה'], ['הפינה', 'חיפה']]) {
+      const t = await turn('חותמת לחנות "הפינה שלי", חיפה', { text }, { tmpl: 'written', levels: [1, 3] })
+      expect(t.text).toEqual(text)
+    }
+    const own = await turn('חותמת לדלת: הבית שלנו, משפחת כהן', { text: ['הבית שלנו', 'משפחת כהן'] }, { tmpl: 'written', levels: [1, 2] })
+    expect(own.text).toEqual(['הבית שלנו', 'משפחת כהן'])
+  })
+
+  it('stays: שלו is a surname too, never read as a possessive', async () => {
+    const t = await turn('חותמת לרינת שלו אדריכלית', { text: ['רינת אדריכלית'] }, { tmpl: 'licensed', slots: { name: 'רינת', profession: 'אדריכלית' } })
+    expect(t.text).toEqual(['רינת אדריכלית'])
+  })
+
+  it('stays: a line that is on the stamp before', async () => {
+    const prev = cleanForm({ tmpl: 'business', slots: { name: 'מספרה תלתלים' } })
+    const t = await turn('תוסיף טלפון 04-6591122 למספרה שלי', { text: ['מספרה תלתלים', 'טלפון 04-6591122'] }, { tmpl: 'business', slots: { name: 'מספרה תלתלים' }, tail: { phones: [ph('04-6591122')] } }, prev)
+    expect(t.text).toEqual(['מספרה תלתלים', 'טלפון 04-6591122'])
+  })
+
+  it('a company the stamp is for ("לחברת") loses the company word when its own name carries the legal form', async () => {
+    const a = await turn('חותמת לחברת אלון שיווק בע"מ, ח.פ. 516234879', { text: ['חברת אלון שיווק בע"מ', 'ח.פ. 516234879'] }, { tmpl: 'company', slots: { name: 'אלון שיווק בע"מ', number: '516234879' } })
+    expect(a.text).toEqual(['אלון שיווק בע"מ', 'ח.פ. 516234879'])
+    expect(lines(a)).toEqual(['אלון שיווק בע"מ', 'ח.פ. 516234879'])
+    expect(a.left).toEqual([])
+    const b = await turn('צריך חותמת לחברת Blue Wave Ltd ח.פ. 516274156', { text: ['חברת Blue Wave Ltd', 'ח.פ. 516274156'] }, { tmpl: 'company', slots: { name: 'Blue Wave Ltd', number: '516274156' } })
+    expect(b.text).toEqual(['Blue Wave Ltd', 'ח.פ. 516274156'])
+  })
+
+  it('stays: the company word typed as the start of the name, a name with no legal form, another kind word', async () => {
+    for (const [msg, text] of [
+      ['חברת הנמל הצפוני בע"מ\nח.פ. 514772037', ['חברת הנמל הצפוני בע"מ', 'ח.פ. 514772037']],
+      ['חותמת: חברת הנמל הצפוני בע"מ, ח.פ. 514772037', ['חברת הנמל הצפוני בע"מ', 'ח.פ. 514772037']],
+      ['חותמת לחברת השקעות גבעה, ח.פ. 514772037', ['חברת השקעות גבעה', 'ח.פ. 514772037']],
+      ['חותמת לעמותת קשת הלב, ע.ר. 580412757', ['עמותת קשת הלב', 'ע.ר. 580412757']],
+    ] as const) {
+      const t = await turn(msg, { text: [...text] }, { tmpl: 'written', levels: [1, 3] })
+      expect(t.text).toEqual(text)
+    }
+  })
+
+  it('the guard on copying: a line glued from words apart in the message is kept as it is, and logged', async () => {
+    const t = await turn('חותמת לאורי גל בבקשה, גנן', { text: ['אורי גל גנן'] }, { tmpl: 'licensed', slots: { name: 'אורי גל', profession: 'גנן' } })
+    expect(t.outcome).toBe('ok')
+    expect(t.text).toEqual(['אורי גל גנן'])
+    expect(t.why).toMatch(/extract: not copied in a row: אורי גל גנן/)
+    // a line copied in a row, or an edit made of a word on the stamp and a word of the message, is not
+    const copied = await turn('חותמת לאורי גל, גנן', { text: ['אורי גל', 'גנן'] }, { tmpl: 'licensed', slots: { name: 'אורי גל', profession: 'גנן' } })
+    expect(copied.why).toBe('')
+    const prev = cleanForm({ tmpl: 'licensed', slots: { name: 'דוד לוי', profession: 'גנן' } })
+    const edit = await turn('תחליף את דוד לדני', { text: ['דני לוי', 'גנן'] }, { tmpl: 'licensed', slots: { name: 'דני לוי', profession: 'גנן' } }, prev)
+    expect(edit.why).not.toMatch(/not copied/)
+  })
+})
+
+describe('quotation marks around a whole value', () => {
+  it('a pair that wraps the whole value goes, whichever way the model wrote it', async () => {
+    const msg = 'חותמת למאפייה שלנו "לחם הבוקר", 08-6123456'
+    for (const name of ['"לחם הבוקר"', 'לחם הבוקר']) {
+      const t = await turn(msg, { text: [name, '08-6123456'] }, { tmpl: 'business', slots: { name }, tail: { phones: [ph('08-6123456')] } })
+      expect(lines(t)).toEqual(['לחם הבוקר', 'טל. 08-6123456'])
+    }
+  })
+
+  it('marks inside a value stay', async () => {
+    const t = await turn('חותמת לבית הספר "אורות", חיפה', { text: ['בית הספר "אורות"', 'חיפה'] }, { tmpl: 'business', slots: { name: 'בית הספר "אורות"' }, tail: { address: 'חיפה' } })
+    expect(lines(t)).toEqual(['בית הספר "אורות"', 'חיפה'])
+    const two = await turn('חותמת: "אור" ו"צל"', { text: ['"אור" ו"צל"'] }, { tmpl: 'business', slots: { name: '"אור" ו"צל"' } })
+    expect(lines(two)).toEqual(['"אור" ו"צל"'])
   })
 })
