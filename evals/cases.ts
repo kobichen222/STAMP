@@ -669,13 +669,14 @@ export const CASES: Case[] = [
   },
   { name: 'no template: a school', group: 'business', turns: [{ text: 'חותמת לבית הספר היסודי "נרקיסים" בנתניה, טלפון 09-8334455', want: { outcome: 'ok', tmpl: 'business', has: [/נרקיסים/, /נתניה/, 'טל. 09-8334455'] } }] },
   { name: 'no template: a memorial line', group: 'written', turns: [{ text: 'חותמת לעילוי נשמת סבתי, רחל בת שרה ז"ל', want: { outcome: 'ok', tmpl: 'written', lines: ['לעילוי נשמת סבתי', 'רחל בת שרה ז"ל'] } }] },
-  // the form holds three fields (LIMITS.fields): the fourth is named as left out
+  // four hand-fill lines are under LIMITS.fields: every one prints
   {
     name: 'no template: a form with labels to fill',
     group: 'written',
-    turns: [{ text: 'חותמת עם שורות למילוי: שם הלקוח, מספר הזמנה, תאריך, חתימה', want: { outcome: 'ok', tmpl: 'written', lines: [], fields: ['שם הלקוח', 'מספר הזמנה', 'תאריך'], left: ['חתימה'], say: LEFT } }],
+    turns: [{ text: 'חותמת עם שורות למילוי: שם הלקוח, מספר הזמנה, תאריך, חתימה', want: { outcome: 'ok', tmpl: 'written', lines: [], fields: ['שם הלקוח', 'מספר הזמנה', 'תאריך', 'חתימה'] } }],
   },
-  { name: 'no template: a law firm in the plural', group: 'business', turns: [{ text: "חותמת למשרד עורכי הדין לוי, פרץ ושות', תל אביב", want: { outcome: 'ok', tmpl: 'business', has: [/לוי/, /פרץ ושות'/, /תל אביב/] } }] },
+  // the comma is part of the firm's name, not a separator: the name stays one line, with its comma
+  { name: 'no template: a law firm in the plural', group: 'business', turns: [{ text: "חותמת למשרד עורכי הדין לוי, פרץ ושות', תל אביב", want: { outcome: 'ok', tmpl: 'business', lines: ["משרד עורכי הדין לוי, פרץ ושות'", 'תל אביב'] } }] },
   { name: 'no template: a shop with a name and a phone', group: 'business', turns: [{ text: 'חותמת לחנות שלי "סבון וקצף", טלפון 054-3322110', want: { outcome: 'ok', tmpl: 'business', lines: [/^"?סבון וקצף"?$/, 'טל. 054-3322110'] } }] },
   // a person, a position and the unit they serve in is what the employee template is
   { name: 'employee: a rank and a unit', group: 'employee', turns: [{ text: 'חותמת לסרן עומר בלום, מפקד פלוגה, גדוד 51', want: { outcome: 'ok', tmpl: 'employee', lines: ['סרן עומר בלום', 'מפקד פלוגה', 'גדוד 51'] } }] },

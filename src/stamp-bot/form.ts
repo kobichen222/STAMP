@@ -115,7 +115,7 @@ export type TurnResult = { err: true; msg: string } | { err: false; text: string
 
 // text is a safety bound, not a content limit. the others are how many of each the form holds: one over a limit is
 // not on the stamp, and check B (check.ts placed) names its words to the customer as left out
-export const LIMITS = { text: 200, phones: 6, fields: 3, top: 2, mid: 4, extra: 4, written: 10, confirmed: 6 }
+export const LIMITS = { text: 200, phones: 6, fields: 6, top: 2, mid: 4, extra: 4, written: 10, confirmed: 6 }
 
 // a value as the form stores it: control characters and nikud go, quote marks read one way (norm.ts), spaces
 // collapsed, and a value over `max` cut at a word boundary - never inside a word

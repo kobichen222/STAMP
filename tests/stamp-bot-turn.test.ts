@@ -262,8 +262,8 @@ describe('written', () => {
     expect(t.requests).toEqual([])
     expect(t.form!.tmpl).toBe('written')
     expect(t.form!.written).toEqual([])
-    expect(t.form!.fields).toEqual(['שם הלקוח', 'מספר הזמנה', 'תאריך'])
-    expect(t.left).toEqual(['חתימה']) // the form holds LIMITS.fields fields
+    expect(t.form!.fields).toEqual(['שם הלקוח', 'מספר הזמנה', 'תאריך', 'חתימה'])
+    expect(t.left).toEqual([]) // four fields are under LIMITS.fields: none is lost
   })
 })
 
