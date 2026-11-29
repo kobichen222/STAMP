@@ -12,7 +12,7 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
   const p = getProduct(m.slug);
   const lines = p ? productFacts(p).maxLines : null; // the same number the product page shows
   return (
-    <Link href={`/stamp/${m.slug}/`} className="card block w-full p-5 shadow-soft transition duration-300 [--imprint-k:1] hover:-translate-y-0.5 hover:shadow-lift sm:w-[378px] sm:[--imprint-k:1.18]">
+    <Link href={`/stamp/${m.slug}/`} className="card block w-full p-5 transition duration-200 [--imprint-k:1] hover:shadow-soft sm:w-[378px] sm:[--imprint-k:1.18]">
       <div className="mb-[10px] flex h-[119px] items-center justify-center gap-[26px] sm:mb-3 sm:h-[140px] sm:gap-[31px]">
         {/* Trailing slash: the site's URLs end with "/", so this skips a redirect. ?v= is the drawing's fingerprint:
             the address changes when the drawing does, so a browser never shows an imprint it kept from before. */}
@@ -21,7 +21,9 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
           <img src={`/stamp-bodies/${m.id}.jpg`} alt={m.title} loading="lazy" className="max-h-full max-w-full object-contain" />
         </div>
       </div>
-      {/* From sm up the card has the review card's look (ReviewRotator's Card: p-5, shadow-soft) and is 378px wide:
+      {/* The card is flat at rest and only gets the soft shadow on hover: a constant shadow, and a hover that lifted
+          the card under the big shadow, were both tried and read as too much.
+          From sm up the card has the review card's padding (ReviewRotator's Card: p-5) and is 378px wide:
           three cards and two 20px gaps are 1174, inside the 1240 container's inner width of 1176. The imprint and the
           body photo are 18% bigger than the phone sizes (378 / 320); the imprint's box is scaled by --imprint-k. The
           text is the same size at every width: bigger text (23px and 19px) was tried and read as too big. Line heights
