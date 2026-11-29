@@ -13,7 +13,7 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
   const lines = p ? productFacts(p).maxLines : null; // the same number the product page shows
   return (
     <Link href={`/stamp/${m.slug}/`} className="card block w-full p-5 shadow-soft transition duration-300 [--imprint-k:1] hover:-translate-y-0.5 hover:shadow-lift sm:w-[378px] sm:[--imprint-k:1.18]">
-      <div className="mb-[10px] flex h-[134px] items-center justify-center gap-[26px] sm:mb-3 sm:h-[158px] sm:gap-[31px]">
+      <div className="mb-[10px] flex h-[119px] items-center justify-center gap-[26px] sm:mb-3 sm:h-[140px] sm:gap-[31px]">
         {/* Trailing slash: the site's URLs end with "/", so this skips a redirect. ?v= is the drawing's fingerprint:
             the address changes when the drawing does, so a browser never shows an imprint it kept from before. */}
         <img src={`/api/stamp-sample/${m.id}/?v=${sampleVersion(m.id)}`} alt={`דוגמת החתמה של ${m.short}`} loading="lazy" width={width} height={height} style={{ width: `calc(${width}px * var(--imprint-k))`, height: `calc(${height}px * var(--imprint-k))` }} className="shrink-0" />
