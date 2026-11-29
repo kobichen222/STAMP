@@ -2,8 +2,17 @@
 // bundle's static defaults), so the card says what the cart and the server will charge. Tested on their own.
 import { formatPrice } from '@/lib/format';
 import { quoteLine, type PricingRules } from '@/lib/pricing';
-import type { Remedy } from '@/stamp-bot/card-types';
+import type { Remedy, Stamp } from '@/stamp-bot/card-types';
 import type { StampCardData } from './StampCard';
+
+/**
+ * Keep the chosen body when the new stamp still offers it in the size it is drawn in, otherwise the cheapest one of
+ * that size. A body of another size is never picked here: choosing it redraws the stamp in its size first.
+ */
+export function pickBody(stamp: Stamp, prev: string): string {
+  const here = stamp.bodies.filter((b) => b.size === stamp.size);
+  return here.some((b) => b.slug === prev) ? prev : (here[0]?.slug ?? '');
+}
 
 /** One stamp on one body with these rules. Bot stamps carry no frame surcharge (decision). */
 export const lineQuote = (basePrice: number, quantity: number, ink: string, rules: PricingRules) =>

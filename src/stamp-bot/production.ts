@@ -350,8 +350,13 @@ export function convert(svg: string, shape: Design['shape'] = 'rect'): RenderRes
   return { width: Number(vb[2]) / UNITS_PER_MM, height: Number(vb[3]) / UNITS_PER_MM, shape, items, info }
 }
 
-// a bot line (a Design with bot.form) -> its production geometry: redraws the form, then convert()
+// a bot line (a Design with bot.form) -> its production geometry. an order line carries the drawing frozen when the
+// order was created (design.bot.svg): that drawing is converted and the form is never drawn again, so no later engine
+// change reaches a stamp that was approved. a line with no frozen drawing (a cart line, an order from before) is drawn
+// from its form, as it always was
 export function renderBot(design: Design): RenderResult {
+  const frozen = design.bot?.svg
+  if (typeof frozen === 'string' && frozen) return convert(frozen, design.shape)
   const drawn = drawForm(botForm(design))
   if (!drawn.ok) throw new Error(`the bot drawing of this line cannot be ordered: ${drawn.warn}`)
   return convert(drawn.svg, design.shape)

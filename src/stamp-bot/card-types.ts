@@ -2,8 +2,8 @@
 // anything it imported at runtime (the kinds table reads the whole catalog) would ship too. Type imports are erased.
 import type { Design } from '@/designer/types'
 
-// one body the customer can order the stamp on: a catalog product whose stamp area is the size the stamp was drawn in
-export type Body = { slug: string; title: string; short: string; price: number } // short = the name on the card's chip
+// one body the customer can order the stamp on: a catalog product whose stamp area is `size`
+export type Body = { slug: string; title: string; short: string; price: number; size: string } // short = the name on the card's chip, size = '38x14'
 
 export type Stamp = {
   svg: string
@@ -12,7 +12,11 @@ export type Stamp = {
   size: string // the size it was drawn in, '38x14'
   ink: string // a key of the site's INK_COLORS
   frame: boolean | null // a rect stamp: drawn with a frame or not. null = not the customer's choice (always framed)
-  bodies: Body[] // visible products of that size with a price, cheapest first. empty = nothing to order at this size right now
+  // the visible products the customer may order THIS text on, with a price, cheapest size first: those of the size it
+  // is drawn in, of the size 'auto' gives, and of the fitting size just under that (card.ts offered). a body of another
+  // size than `size` is ordered only after the form is redrawn pinned to it. empty = nothing to order right now
+  bodies: Body[]
+  hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise
   remedy?: Remedy // when not orderable: what the card offers under `why` to fix it
@@ -30,17 +34,20 @@ export type CardResult = { err: true; msg: string } | { err: false; text: string
 
 // "continue to order": what the browser asks for per card, and the cart line the server builds for it.
 // the line is built on the server because only it can redraw the form and read the catalog
-export type LineAsk = { form: string; slug: string; ink: string; quantity: number }
+// hash = the Stamp.hash of the drawing the customer saw; missing (an ask from before hashes) = not compared
+export type LineAsk = { form: string; slug: string; ink: string; quantity: number; hash?: string }
 // the same ask with the id of the card it came from, so a stamp that cannot be ordered is marked on its own card
 export type OrderAsk = LineAsk & { id: string }
-export type CardMiss = { id: string; msg: string } // msg = why that card's stamp cannot be ordered
+// msg = why that card's stamp cannot be ordered. stamp = the drawing as the server draws it now, when it is not the one
+// the card showed: the card shows it in place of the old one, to be checked again before ordering
+export type CardMiss = { id: string; msg: string; stamp?: Stamp }
 
 export type CartLine = {
   productSlug: string
   productName: string
   modelId: string
   size: string // as the site prints a product's size
-  design: Design // the envelope: product size and shape, no elements, no border, inkColor, and bot.form
+  design: Design // the envelope: product size and shape, no elements, no border, inkColor, and bot.form + bot.hash
   previewSvg: string // the bot's drawing, in the chosen ink
   ink: Design['inkColor']
   quantity: number

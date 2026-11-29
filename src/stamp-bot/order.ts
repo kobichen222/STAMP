@@ -1,16 +1,20 @@
 // A stamp of the bot as a line of the site: the Design envelope that carries the bot's form, and the checks the
-// server runs on it. NOT a 'use server' file. the line is the form PINNED to the size and look it was drawn in, so
-// every later redraw (the order check, the production files) comes out as the customer saw it
+// server runs on it. NOT a 'use server' file. the line is the form PINNED to the size and look it was drawn in, with
+// the hash of the drawing the customer saw: the checkout redraws it and refuses it when the drawing is another one.
+// the order then keeps the drawing itself (design.bot.svg, service.ts createOrder), and production never redraws it
 import type { Design, StampModel } from '@/designer/types'
 import { designerModelForProduct, formatSize } from '@/designer/models'
 import { getProduct } from '@/lib/content'
 import type { CartLine, LineAsk } from './card-types'
 import { bodiesFor } from './bodies'
-import { MAX_FORM, isInk, rawForm, whyNot } from './card'
+import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, isInk, rawForm, whyNot } from './card'
 import { drawForm } from './draw'
 import { cleanForm, type Form } from './form'
 
 const MAX_QTY = 500
+
+// the checkout of a cart line whose drawing is no longer the one it was put in the cart with: said on that line
+export const LINE_CHANGED = 'החותמת עודכנה מאז שנכנסה לסל: פתחו אותה ב"עריכה" בסל ובדקו אותה שוב.'
 
 // '38x14' -> [38, 14]
 function dims(size: string): [number, number] | null {
@@ -39,7 +43,9 @@ export function botLine(ask: LineAsk): CartLine | string {
   const form = cleanForm({ ...raw, color: ask.ink })
   if (form.color !== ask.ink) return 'צבע הדיו הזה לא זמין לחותמת הזו.' // a template that locks its colour
 
-  const d = drawForm(form)
+  // drawn as the card draws it. a drawing that is not the one the customer saw is not ordered (api.ts shows the new one)
+  const d = cardDraw(form)
+  if (typeof ask.hash === 'string' && ask.hash && ask.hash !== drawingHash(d.svg)) return STAMP_CHANGED
   const why = whyNot(form, d)
   if (why) return why
 
@@ -70,7 +76,7 @@ export function botLine(ask: LineAsk): CartLine | string {
     border: { style: 'none', thickness: 0, inset: 0, gap: 0 },
     elements: [],
     inkColor: ink,
-    bot: { form: json },
+    bot: { form: json, hash: drawingHash(p.svg) },
   }
   return {
     productSlug: body.slug,
@@ -85,18 +91,29 @@ export function botLine(ask: LineAsk): CartLine | string {
   }
 }
 
-// the server's check of a bot line against the product it was ordered on: null = fine, otherwise the Hebrew error
-// for the customer (the redraw came out in another size or shape than the product, or the drawing is not orderable)
-export function checkBotDesign(design: Design, model: StampModel): string | null {
+// the checkout's drawing of a bot line, checked against the product it was ordered on and against the drawing the
+// customer put in the cart (design.bot.hash, when the line has one): { svg } = fine, the drawing to freeze into the
+// order; { err } = the Hebrew error for the customer (the drawing changed since, the redraw came out in another size
+// or shape than the product, or the drawing is not orderable)
+export function botDrawing(design: Design, model: StampModel): { svg: string } | { err: string } {
   let form: Form
   try {
     form = botForm(design)
   } catch {
-    return 'לא הצלחנו לקרוא את החותמת שבהזמנה. צרו אותה שוב.'
+    return { err: 'לא הצלחנו לקרוא את החותמת שבהזמנה. צרו אותה שוב.' }
   }
   const d = drawForm(form)
+  const seen = design.bot?.hash
+  if (typeof seen === 'string' && seen && seen !== drawingHash(d.svg)) return { err: LINE_CHANGED }
   const wh = dims(d.size)
-  if (!wh || Math.abs(wh[0] - model.width) > 0.01 || Math.abs(wh[1] - model.height) > 0.01) return 'החותמת לא מתאימה למידה של הדגם שנבחר.'
-  if (shapeOf(form) !== model.shape) return 'החותמת לא מתאימה לצורה של הדגם שנבחר.'
-  return whyNot(form, d) || null
+  if (!wh || Math.abs(wh[0] - model.width) > 0.01 || Math.abs(wh[1] - model.height) > 0.01) return { err: 'החותמת לא מתאימה למידה של הדגם שנבחר.' }
+  if (shapeOf(form) !== model.shape) return { err: 'החותמת לא מתאימה לצורה של הדגם שנבחר.' }
+  const why = whyNot(form, d)
+  return why ? { err: why } : { svg: d.svg }
+}
+
+// the same check, as a message: null = fine
+export function checkBotDesign(design: Design, model: StampModel): string | null {
+  const got = botDrawing(design, model)
+  return 'err' in got ? got.err : null
 }

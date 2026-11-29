@@ -56,6 +56,12 @@ export function StampOptionsSkeleton({ pulse, ladder }: { pulse: boolean; ladder
   );
 }
 
+/** The size on the chip of a model of another size than the stamp is drawn in: "38×14", a round one "30 מ״מ". */
+function chipSize(kind: string, size: string) {
+  const [w, h] = size.split('x');
+  return kind === 'round' ? `${w} מ״מ` : `${w}×${h}`;
+}
+
 /** "+₪19" / "−₪19" against the selected model, '' when equal. */
 function diffText(d: number) {
   const r = Math.round(d * 100) / 100;
@@ -100,7 +106,8 @@ export function StampOptions({
 
   return (
     <div className="mt-3 sm:mt-0">
-      {bodies.length === 1 ? (
+      {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}
+      {bodies.length === 1 && bodies[0].size === stamp.size ? (
         <div>
           <p className={LABEL}>דגם</p>
           <span className={`${CHIP} ${CHIP_ON}`}>
@@ -109,13 +116,15 @@ export function StampOptions({
           </span>
         </div>
       ) : (
-        bodies.length > 1 && (
+        bodies.length > 0 && (
           <fieldset disabled={busy}>
             <legend className={LABEL}>דגם</legend>
             <div className="flex flex-wrap gap-1.5">
               {bodies.map((b) => {
                 const on = b.slug === body;
                 const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
+                // a model of another size: picking it redraws the stamp in that size, so the chip says the size
+                const other = b.size !== stamp.size ? chipSize(stamp.kind, b.size) : '';
                 return (
                   <label key={b.slug} className="cursor-pointer has-[:disabled]:cursor-default">
                     <input
@@ -124,7 +133,7 @@ export function StampOptions({
                       value={b.slug}
                       checked={on}
                       onChange={() => onBody(b.slug)}
-                      aria-label={diff ? `${b.title} ${diff}` : b.title}
+                      aria-label={[b.title, other, diff].filter(Boolean).join(' ')}
                       className="peer sr-only"
                     />
                     <span
@@ -132,6 +141,7 @@ export function StampOptions({
                       className={`${CHIP} border-line text-ink transition peer-checked:border-blue peer-checked:bg-blue/10 peer-checked:font-medium peer-checked:text-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
                     >
                       {b.short}
+                      {other && <span className="tabular-nums text-muted">{other}</span>}
                       {diff && <span className="tabular-nums text-muted">{diff}</span>}
                     </span>
                   </label>

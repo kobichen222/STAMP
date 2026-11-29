@@ -10,7 +10,7 @@ import { notify } from '../notifications';
 import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
 import { logoFiles, runProductionEngine } from '../production-engine';
-import { checkBotDesign } from '@/stamp-bot/order';
+import { botDrawing } from '@/stamp-bot/order';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
 import { carrierCardFor, createShipment, datalogicsConfigured } from '../shipping/datalogics';
 import { getStore } from '../store';
@@ -165,6 +165,8 @@ export class CheckoutError extends Error {
     public status = 400,
     /** The checkout form field the message belongs to, when there is one. */
     public field?: CheckoutField,
+    /** The index of the order line (in the order the items were sent) the message belongs to, when there is one. */
+    public line?: number,
   ) {
     super(message);
   }
@@ -172,13 +174,18 @@ export class CheckoutError extends Error {
 
 /**
  * A stamp-bot line (design.bot) is checked and drawn here, before the order is stored or any payment starts:
- * a line that cannot be produced is refused now, never discovered after the customer paid.
+ * a line that cannot be produced is refused now, never discovered after the customer paid. Returns the design to
+ * store: the drawing made now is frozen into it (bot.svg, never taken from the browser), and the production files are
+ * built from that drawing from here on (stamp-bot/production.ts renderBot), whatever the engine draws later.
  */
-function assertBotLine(design: Design, model: StampModel, slug: string) {
-  if (design.elements.length !== 0 || design.border.style !== 'none') throw new CheckoutError('חותמת מהבוט לא יכולה לכלול גם רכיבים מהעורך');
-  const wrong = checkBotDesign(design, model);
-  if (wrong) throw new CheckoutError(wrong);
-  if (botProductionError(design, slug)) throw new CheckoutError('לא הצלחנו להכין את קובץ הייצור של החותמת. תקנו אותה או פנו אלינו');
+function assertBotLine(design: Design, model: StampModel, slug: string, line: number): Design {
+  if (design.elements.length !== 0 || design.border.style !== 'none') throw new CheckoutError('חותמת מהבוט לא יכולה לכלול גם רכיבים מהעורך', 400, undefined, line);
+  const got = botDrawing(design, model);
+  if ('err' in got) throw new CheckoutError(got.err, 400, undefined, line);
+  const bot = design.bot!;
+  const frozen: Design = { ...design, bot: { form: bot.form, ...(bot.hash ? { hash: bot.hash } : {}), svg: got.svg } };
+  if (botProductionError(frozen, slug)) throw new CheckoutError('לא הצלחנו להכין את קובץ הייצור של החותמת. תקנו אותה או פנו אלינו', 400, undefined, line);
+  return frozen;
 }
 
 /**
@@ -209,11 +216,11 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     const product = getProduct(it.productSlug);
     const model = product && designerModelForProduct(product);
     if (!product || !model || product.hidden) throw new CheckoutError(`מוצר לא זמין: ${it.productSlug}`);
-    const design = it.design as unknown as Design;
+    let design = it.design as unknown as Design;
     if (Math.abs(design.width - model.width) > 0.01 || Math.abs(design.height - model.height) > 0.01 || design.shape !== model.shape) {
       throw new CheckoutError(`מידות העיצוב אינן תואמות למוצר ${product.title}`);
     }
-    if (design.bot) assertBotLine(design, model, product.slug);
+    if (design.bot) design = assertBotLine(design, model, product.slug, i);
     // Prices are always recomputed on the server – never trusted from the client.
     const addons = it.addons ? Object.fromEntries(Object.entries(it.addons).filter(([k]) => ADDONS.some((a) => a.id === k))) : undefined;
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design, ink: design.inkColor, body: it.bodyColor, addons }), rules);
@@ -551,6 +558,7 @@ export async function applyOrderEdit(o: Order, input: EditOrderInput, actor: str
     if (e.ink in INK_COLORS && e.ink !== it.ink) {
       changes.push(`${it.productName}: דיו ${INK_COLORS[it.ink]?.label} → ${INK_COLORS[e.ink as keyof typeof INK_COLORS].label}`);
       it.ink = e.ink as OrderItem['ink'];
+      // A bot line keeps its frozen drawing (design.bot.svg): the ink is the pad's, the laser geometry stays the one approved.
       it.design = { ...it.design, inkColor: it.ink };
     }
     const addons = Object.fromEntries(Object.entries(e.addons ?? {}).filter(([k, v]) => ADDONS.some((a) => a.id === k) && v > 0));

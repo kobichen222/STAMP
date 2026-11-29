@@ -99,10 +99,16 @@ export interface Design {
   dateBand?: boolean;
   /**
    * Set on a line that came from the stamp bot: the bot's clean form as JSON, with its size and look pinned.
-   * Such a design has no elements and no border - the drawing is the bot's (src/stamp-bot), and the server redraws
-   * it from this form for the order check and for the production files. `inkColor` stays the source of truth for ink.
+   * Such a design has no elements and no border - the drawing is the bot's (src/stamp-bot). `inkColor` stays the
+   * source of truth for ink.
+   * hash: on a cart line, a short hash of the drawing the customer saw (stamp-bot/card.ts drawingHash); the checkout
+   *   redraws the form and refuses the line when the drawing is no longer that one. missing = a line from before.
+   * svg: on an ORDER line only, the drawing the server made when the order was created - written by createOrder,
+   *   never taken from the browser. From then on the production files are built from it and the form is never
+   *   redrawn, so a later engine change cannot change a stamp that was approved. missing = an order from before,
+   *   whose files are drawn from the form as they always were.
    */
-  bot?: { form: string };
+  bot?: { form: string; hash?: string; svg?: string };
 }
 
 export type InkColor = 'black' | 'blue' | 'red' | 'green' | 'purple';

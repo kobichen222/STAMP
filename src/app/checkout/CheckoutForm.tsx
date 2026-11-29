@@ -66,6 +66,8 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
   const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState('');
+  // a refusal that belongs to one line of the order (a stamp of the bot): said under that line, by its index
+  const [lineErr, setLineErr] = useState<{ n: number; msg: string } | null>(null);
   const [pay, setPay] = useState<{ url: string; id: string; token: string; total: number; paidFor: PaidFor } | null>(null);
   const idem = useRef<string>('');
   const formRef = useRef<HTMLFormElement>(null);
@@ -138,6 +140,9 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       alive = false;
     };
   }, [lineTotals, method, applied]);
+
+  // A line's refusal points at a line by its place: once the cart changes, the place may be another line's.
+  useEffect(() => setLineErr(null), [items]);
 
   // A slow send (production files for a bot stamp) says why it is still waiting.
   useEffect(() => {
@@ -252,6 +257,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
     e.preventDefault();
     if (state === 'sending') return;
     setError('');
+    setLineErr(null);
     const all = checkoutFieldErrors(valuesOf(form, method, applied));
     const failing = Object.keys(all).length > 0;
     setAgreeError(!agree);
@@ -284,6 +290,13 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       if (Object.keys(fields).length) {
         setState('idle');
         markAll(fields);
+        return;
+      }
+      // A line's own problem is said under that line, which is brought into view.
+      if (typeof data?.line === 'number' && data.line >= 0 && data.line < items.length && typeof data.error === 'string') {
+        setLineErr({ n: data.line, msg: data.error });
+        setState('idle');
+        requestAnimationFrame(() => document.getElementById(`chk-line-${data.line}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
         return;
       }
       setError(data?.error || 'לא הצלחנו לשלוח את ההזמנה. בדקו את החיבור ונסו שוב.');
@@ -576,7 +589,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
         <h2 className="text-lg font-bold">ההזמנה שלך</h2>
         <ul className="mt-4 space-y-3">
           {items.map((i, n) => (
-            <li key={i.id} className="border-b border-line pb-3 last:border-b-0 last:pb-0">
+            <li key={i.id} id={`chk-line-${n}`} className="border-b border-line pb-3 last:border-b-0 last:pb-0">
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="truncate font-medium">{i.productName}</p>
@@ -589,6 +602,11 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
               <div className="mt-2">
                 <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={i.productName} />
               </div>
+              {lineErr?.n === n && (
+                <p role="alert" className="mt-2 text-sm text-bad">
+                  {lineErr.msg}
+                </p>
+              )}
             </li>
           ))}
         </ul>

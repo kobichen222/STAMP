@@ -37,10 +37,6 @@ export type StampCardData = {
 /** A stamp to redraw without the model: its form and ink; unpin = a cart line's form (lineStamp loosens it). */
 export type Restore = { form: string; ink: string; unpin?: boolean };
 
-/** Keep the chosen body when the new stamp still offers it, otherwise the cheapest one. */
-export const pickBody = (stamp: Stamp, prev: string) =>
-  stamp.bodies.some((b) => b.slug === prev) ? prev : (stamp.bodies[0]?.slug ?? '');
-
 function sizeLabel(s: Stamp) {
   const [w, h] = s.size.split('x');
   return s.kind === 'round' ? `עגול ${w} מ״מ` : `${w}×${h} מ״מ`;
@@ -58,6 +54,7 @@ export function StampCard({
   onFrame,
   onConfirm,
   onBigger,
+  onResize,
   onRemove,
 }: {
   card: StampCardData;
@@ -71,6 +68,7 @@ export function StampCard({
   onFrame: (on: boolean) => void;
   onConfirm: () => void; // the number(s) the reason asks about are right as they are
   onBigger: () => void; // the same stamp in the next size up that has a product
+  onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
   onRemove: () => void;
 }) {
   const [text, setText] = useState('');
@@ -264,7 +262,7 @@ export function StampCard({
           busy={card.busy}
           inking={card.inking}
           rules={rules}
-          onBody={(slug) => onChange({ body: slug })}
+          onBody={(slug) => (stamp.bodies.find((b) => b.slug === slug)?.size === stamp.size ? onChange({ body: slug }) : onResize(slug))}
           onQty={(qty) => onChange({ qty })}
           onInk={onInk}
           onFrame={onFrame}

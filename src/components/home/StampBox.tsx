@@ -8,13 +8,13 @@ import { formatPrice } from '@/lib/format';
 import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
-import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, warmStamps } from '@/stamp-bot/api';
+import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, warmStamps } from '@/stamp-bot/api';
 import type { CardResult, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
 import { cartUrl, EDIT_LINE_KEY, lineCard, readCards, restoreBox, savedCards, writeCards, type SavedCard, type Sent } from './stamp-box-store';
-import { cardTotal } from './stamp-card-logic';
-import { pickBody, StampCard, type Restore, type StampCardData } from './StampCard';
+import { cardTotal, pickBody } from './stamp-card-logic';
+import { StampCard, type Restore, type StampCardData } from './StampCard';
 
 const PLACEHOLDER = 'לדוגמה: ישראל ישראלי, עורך דין, מ.ר. 12345, הרצל 1 תל אביב, 050-1234567';
 const PLACEHOLDER_MORE = 'להוסיף עוד חותמת…';
@@ -479,7 +479,8 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   // Redraw the same stamp without the model: another ink or frame, or a remedy of a stamp that cannot be ordered yet.
   // A remedy that makes it orderable turns it into a normal card (the correction box closes); one still blocked keeps
   // the box open for its next remedy.
-  async function redraw(card: StampCardData, draw: (form: string) => Promise<Stamp | null>, failed: string) {
+  // `want`: the body to choose once the new stamp is back (a model of another size), instead of keeping the current one.
+  async function redraw(card: StampCardData, draw: (form: string) => Promise<Stamp | null>, failed: string, want?: string) {
     const cur = card.stamp;
     if (!cur || card.busy || inking.current.has(card.id)) return;
     inking.current.add(card.id);
@@ -492,7 +493,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
         c.id !== card.id
           ? c
           : next
-            ? { ...c, inking: false, stamp: next, body: pickBody(next, c.body), panel: !next.orderable ? 'fix' : cur.orderable ? c.panel : null }
+            ? { ...c, inking: false, stamp: next, body: pickBody(next, want ?? c.body), panel: !next.orderable ? 'fix' : cur.orderable ? c.panel : null }
             : { ...c, inking: false, err: failed },
       ),
     );
@@ -506,6 +507,13 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   // "מידה גדולה יותר": the same stamp in the next size up that has a product, no bot call.
   function enlarge(card: StampCardData) {
     void redraw(card, enlargeStamp, REMEDY_FAILED);
+  }
+
+  // A model of another size than the one drawn: the same stamp redrawn in that size, no bot call, then that model chosen.
+  // Picking a model of the size the card draws by itself lets the size loose again.
+  function resize(card: StampCardData, slug: string) {
+    const b = card.stamp?.bodies.find((x) => x.slug === slug);
+    if (b && b.size !== card.stamp?.size) void redraw(card, (form) => sizeStamp(form, b.size), REMEDY_FAILED, slug);
   }
 
   function changeInk(card: StampCardData, ink: string) {
@@ -546,17 +554,26 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     setCards((cs) => cs.map((c) => (c.orderErr ? { ...c, orderErr: '' } : c)));
     const sentCards = priced.map((p) => p.card);
     const sentIds = sentCards.map((c) => c.id);
-    const asks = priced.map(({ card, stamp }): OrderAsk => ({ id: card.id, form: stamp.form, slug: card.body, ink: stamp.ink, quantity: card.qty }));
+    // hash: the drawing on the card, so a stamp the server would now draw otherwise is not ordered unseen
+    const asks = priced.map(({ card, stamp }): OrderAsk => ({ id: card.id, form: stamp.form, slug: card.body, ink: stamp.ink, quantity: card.qty, hash: stamp.hash }));
     try {
       const res = await orderLines(asks);
       if (res.err) {
         setOrderErr(res.msg);
         // Each stamp that did not go through says why on its own card; the first of them is brought into view.
-        const bad = new Map((res.cards ?? []).map((m) => [m.id, m.msg]));
+        // A stamp the server now draws otherwise comes back with that drawing: the card shows it, to be checked again.
+        const bad = new Map((res.cards ?? []).map((m) => [m.id, m]));
         const first = sentIds.find((id) => bad.has(id));
         if (first) {
           scrollTo.current = cardDomId(first);
-          setCards((cs) => cs.map((c) => (bad.has(c.id) ? { ...c, orderErr: bad.get(c.id)! } : c)));
+          setCards((cs) =>
+            cs.map((c): StampCardData => {
+              const m = bad.get(c.id);
+              if (!m) return c;
+              if (!m.stamp) return { ...c, orderErr: m.msg };
+              return { ...c, orderErr: m.msg, stamp: m.stamp, body: pickBody(m.stamp, c.body), panel: m.stamp.orderable ? c.panel : 'fix' };
+            }),
+          );
         }
       } else {
         // The lines come back in the order of the asks, one per card.
@@ -669,6 +686,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
                         onFrame={(on) => changeFrame(c, on)}
                         onConfirm={() => confirmNumbers(c)}
                         onBigger={() => enlarge(c)}
+                        onResize={(slug) => resize(c, slug)}
                         onRemove={() => remove(c)}
                       />
                     ),

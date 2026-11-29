@@ -4,7 +4,7 @@
 // never this file, and nothing under stamp-bot imports the service but this server-action file
 import { botProductionError } from '@/server/orders/service'
 import type { CardMiss, CartLine, LinesResult, OrderAsk, Stamp } from './card-types'
-import { MAX_FORM, biggerStamp, confirmedStamp, reframed, reinked, unpinned } from './card'
+import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, resized, unpinned } from './card'
 import { botLine } from './order'
 import { settings, systems, warmAll } from './serve'
 
@@ -48,6 +48,13 @@ export async function enlargeStamp(form: string): Promise<Stamp | null> {
   return biggerStamp(form)
 }
 
+// a model chip of another size than the one drawn ("פרינט 20" on a stamp drawn on 47x18): the same text redrawn in the
+// size of that body, no model call. null = the form cannot be read or the text is not offered in that size
+export async function sizeStamp(form: string, size: string): Promise<Stamp | null> {
+  await settings()
+  return resized(form, size)
+}
+
 const MAX_LINES = 50
 const PRODUCTION_FAILED = 'לא הצלחנו להכין את קובץ הייצור של החותמת הזו. נסו לקצר את הטקסט או לבחור מידה אחרת.'
 
@@ -82,7 +89,9 @@ export async function orderLines(asks: OrderAsk[]): Promise<LinesResult> {
       continue
     }
     const id = a && typeof a === 'object' && typeof a.id === 'string' ? a.id.slice(0, 64) : ''
-    if (id) cards.push({ id, msg: got })
+    // a drawing that changed since the card showed it: the card gets the drawing as it is now, to check it again
+    const fresh = got === STAMP_CHANGED ? reinked(a.form, a.ink) : null
+    if (id) cards.push({ id, msg: got, ...(fresh ? { stamp: fresh } : {}) })
     else loose ||= `חותמת ${i + 1}: ${got}`
   }
   if (loose) return { err: true, msg: loose, cards }

@@ -30,8 +30,9 @@ async function resolverFor(design: Design): Promise<FaceResolver> {
 }
 
 /**
- * The one place a stored design becomes production geometry. A stamp-bot line (design.bot) is drawn by the
- * bot's own drawer from its form and checked by the bot's preflight; every other line goes through the
+ * The one place a stored design becomes production geometry. A stamp-bot line (design.bot) is the drawing frozen
+ * into the order when it was created (an older order: drawn by the bot's own drawer from its form), checked by the
+ * bot's preflight; every other line goes through the
  * designer's renderer (logos traced to outlines first) and validateDesign.
  */
 async function renderStamp(original: Design): Promise<{ design: Design; render: RenderResult; check: (profile: ReturnType<typeof profileForModel>) => Issue[] }> {

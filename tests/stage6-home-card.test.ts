@@ -62,7 +62,8 @@ describe('prices come from the rules the page passes', () => {
     size: '38x14',
     ink: 'blue',
     frame: false,
-    bodies: [{ slug: 'a', title: 'A', short: 'A', price: 100 }],
+    bodies: [{ slug: 'a', title: 'A', short: 'A', price: 100, size: '38x14' }],
+    hash: '0123456789abcdef',
     orderable: true,
     why: '',
   };

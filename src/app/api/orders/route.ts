@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ id: order.id, token: order.token, status: order.status, total: order.total, paymentUrl });
   } catch (e) {
-    if (e instanceof CheckoutError) return NextResponse.json({ error: e.message, fields: e.field ? { [e.field]: e.message } : undefined }, { status: e.status });
+    if (e instanceof CheckoutError) return NextResponse.json({ error: e.message, fields: e.field ? { [e.field]: e.message } : undefined, line: e.line }, { status: e.status });
     console.error('[checkout]', e);
     return NextResponse.json({ error: 'לא הצלחנו לשמור את ההזמנה. נסו שוב או התקשרו 03-6733-770' }, { status: 500 });
   }
