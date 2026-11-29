@@ -14,7 +14,7 @@ import type { Outcome } from '../turn'
 export type FlagCode =
   | 'no-fit' // size 'auto': no size of the kind holds the text (the drawer's ok = false)
   | 'dense' // a pinned size cannot hold the text readably (the drawer's ok = false)
-  | 'glyph' // characters on the stamp that the fonts have no glyph for: they print as nothing
+  | 'glyph' // characters on the stamp that no bundled font prints (glyphs.ts unprintable): they would print as nothing
   | 'cut' // a value longer than the form's length limit was cut (form.ts LIMITS)
   | 'placeholder' // a needed detail is missing: its label prints in its place, or the bot still asks for it
   | 'bad-number' // a number whose check digit fails and was not confirmed
@@ -23,7 +23,7 @@ export type FlagCode =
   | 'refused' // a turn only: the bot made no stamp (outcome none / unread)
   | 'small-letter' // a line set under the minimum font size of the site's production profile for this size
   | 'margin' // ink closer to the edge of the imprint than the safe margin of the site's production profile
-  | 'rows-over-catalog' // more rows of text than the product page of this size promises
+  | 'rows-over-catalog' // more rows of text than the product page of this size promises (StampSize.easy): a size the customer chose, not the default
 
 // error = the imprint is wrong, or cannot be ordered. warn = it can be ordered, but it breaks a rule the site itself
 // states (the production profile, the product page). info = worth seeing, not a fault
@@ -38,11 +38,12 @@ export type SizeTry = {
   size: string // '47x18'
   w: number // mm
   h: number // mm
-  maxRows: number // the rows this size holds (kinds.ts StampSize.lines)
+  maxRows: number // the most rows this size may hold (kinds.ts StampSize.lines): the allowed
+  easy: number // the rows its product pages promise (StampSize.easy): size 'auto' takes a size only when the text fits in these
   rows: number // the rows this text takes in it
   capMm: number // the height of the smallest letter, mm
-  fits: boolean // rows <= maxRows and capMm >= the engine's minimum - the engine's own test
-  why: string // '' when it fits, else one short Hebrew sentence: too many rows, or the letters come out too small
+  fits: boolean // rows <= maxRows and every letter readable (the smallest letter and the size's minimum font) - the engine's own hard test
+  why: string // one short Hebrew sentence: why it does not fit (too many rows, letters too small), or why 'auto' passes over it although it fits (more rows than its product page promises). '' = nothing to say
   bodies: string[] // the short names of the visible products of this size, [] = none
 }
 

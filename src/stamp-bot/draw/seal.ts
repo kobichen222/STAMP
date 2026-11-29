@@ -6,7 +6,7 @@ import { linePath, setLine, type Line } from '../glyphs'
 import { spikes, star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, U, curve, iconInkH, iconSvg, ink, n, splitLine, type Laid, type Shape } from './kit'
+import { MIN_STROKE, U, breakLine, breakToFit, curve, floorFont, iconInkH, iconSvg, ink, minFont, n, readable, splitLine, type Laid, type Shape } from './kit'
 
 export type Weight = Parameters<typeof setLine>[2]
 type Border = 'single' | 'double' | 'triple'
@@ -53,6 +53,7 @@ const SLOT: Sizes = {
   id: { rel: 1, weight: 'bold' },
   contact: { rel: 0.95, weight: 'regular' },
   extra: { rel: 0.95, weight: 'regular' },
+  top: { rel: 0.85, weight: 'regular' }, // the small line over everything: the first line of the center
 }
 
 // an item of a stack, measured at font size 1. lead = the size the gaps around it come from.
@@ -112,8 +113,8 @@ export function iconItem(form: Form, rel = ICON_REL): Item {
 // the items stacked, centered by their ink on cx, cy, as big as the area lets them be.
 // room(y) = the width of the area at the distance y from cy, <= 0 = outside it. a long line first gets narrow letters,
 // then smaller, before the whole stack does. air = how much the gaps may open to take the height left over (halfH)
-export function stack(items: Item[], cx: number, cy: number, room: (y: number) => number, maxCap: number, air = 0, halfH = 0) {
-  if (!items.length) return { body: '', cap: Infinity }
+export function stack(items: Item[], cx: number, cy: number, room: (y: number) => number, maxCap: number, air = 0, halfH = 0): { body: string; cap: number; font: number } {
+  if (!items.length) return { body: '', cap: Infinity, font: Infinity }
 
   const gaps = (s: number[]) =>
     items.slice(1).map((it, i) => {
@@ -190,7 +191,7 @@ export function stack(items: Item[], cx: number, cy: number, room: (y: number) =
     else hi = k
   }
   const got = at(lo)
-  if (!got) return { body: '', cap: 0 }
+  if (!got) return { body: '', cap: 0, font: 0 }
   let g = gaps(got.s)
   const all = g.reduce((a, b) => a + b, 0)
   const free = 2 * halfH - height(got.s, g)
@@ -199,45 +200,62 @@ export function stack(items: Item[], cx: number, cy: number, room: (y: number) =
   return {
     body: items.map((it, i) => it.draw(cx, cy + t[i], got.s[i], got.sx[i])).join(''),
     cap: Math.min(...items.map((it, i) => (it.text ? it.cap * got.s[i] : Infinity))),
+    font: Math.min(...items.map((it, i) => (it.text ? got.s[i] : Infinity))),
   }
 }
 
-export type Text = { text: string; slot: Slot; split?: boolean }
-export type Tried = { body: string; cap: number; rows: number }
+// parts = the block's own parts (form.ts Block.parts): a line of them breaks only between them
+export type Text = { text: string; slot: Slot; split?: boolean; parts?: string[] }
+export type Tried = { body: string; cap: number; font: number; rows: number }
 
 // the texts laid as they are, then with the longest line split in two (twice at most). a split is kept when it
 // leaves the letters clearly bigger and the rows still fit. only a long line, and never between a label and its
-// number: a line with digits splits only where both halves keep some (two licenses, two phones)
-export function bestSplit(form: Form, texts: Text[], sizes: Sizes, lines: number, lay: (texts: Text[]) => Tried): Tried {
+// number: a line with digits splits only where both halves keep some (two licenses, two phones), a line of parts only
+// between them. when none of these fits, a line of any class breaks into as many rows as it needs (kit.ts
+// breakToFit) before the size is given up. floor = the size's minimum font (kit.ts minFont), room = the widest a row
+// can be (0 = nothing in the center can make this fit: no breaking is tried)
+export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number, lines: number, room: number, lay: (texts: Text[]) => Tried): Tried {
+  const own = texts
+  const fits = (t: Tried) => t.rows <= lines && readable(t, floor)
   const tries = [lay(texts)]
-  const cut = (text: string) => {
-    const parts = splitLine(text)
-    return parts && (!/\d/.test(text) || parts.every((p) => /\d/.test(p))) ? parts : null
+  const cut = (t: Text) => {
+    if (t.parts && t.parts.length > 1) return breakLine(t, 2)
+    const parts = splitLine(t.text)
+    return parts && (!/\d/.test(t.text) || parts.every((p) => /\d/.test(p))) ? parts : null
   }
   for (let k = 0; k < 2; k++) {
-    const m = texts.map((t) => (!t.split && t.text.length >= 12 && cut(t.text) ? setLine(t.text, form.font, sizes[t.slot].weight, sizes[t.slot].rel).w : -1))
+    const m = texts.map((t) => (!t.split && t.text.length >= 12 && cut(t) ? setLine(t.text, form.font, sizes[t.slot].weight, sizes[t.slot].rel).w : -1))
     const i = m.indexOf(Math.max(0, ...m))
-    const parts = i < 0 ? null : cut(texts[i].text)
+    const parts = i < 0 ? null : cut(texts[i])
     if (!parts) break
     texts = [...texts.slice(0, i), ...parts.map((text) => ({ text, slot: texts[i].slot, split: true })), ...texts.slice(i + 1)]
     tries.push(lay(texts))
   }
-  const fit = (t: Tried) => t.rows <= lines && t.cap >= MIN_CAP - 0.01
   const best = (list: Tried[]) => list.reduce((a, b) => (b.cap > a.cap * 1.15 ? b : a))
-  if (tries.some(fit)) return best(tries.filter(fit))
+  if (tries.some(fits)) return best(tries.filter(fits))
+  const wide = (t: Text, row: string) => {
+    const m = setLine(row, form.font, sizes[t.slot].weight, 1)
+    return m.w * floorFont(m.cap, floor) * NARROW
+  }
+  // breaking only ever adds rows: past the size's rows already, it cannot fit
+  const broke = room <= 0 || tries[0].rows > lines ? null : breakToFit(own, wide, room, (rows) => lay(own.flatMap((t, i) => rows[i].map((text) => ({ text, slot: t.slot, split: rows[i].length > 1 })))), fits, lines)
+  if (broke) return broke
   const inRows = tries.filter((t) => t.rows <= lines)
   return inRows.length ? best(inRows) : tries[0]
 }
 
-// the arcs and the center, by slot. a center left empty takes the bottom arc's line, and a head alone is the center
-function place(blocks: Block[], centerIcon: boolean, fields: boolean) {
+// the arcs and the center, by slot. a center left empty takes the bottom arc's line, and a head alone is the center.
+// the small lines over everything never ride an arc. off = lines the ring could not hold readably: they stay in the
+// center (where a long line can break into rows), and the bottom arc takes the next line that may ride it
+function place(blocks: Block[], centerIcon: boolean, fields: boolean, off: Block[] = []) {
   const rest = [...blocks]
   const take = (i: number) => (i < 0 ? null : rest.splice(i, 1)[0])
-  let top = take(rest.findIndex((b) => b.slot === 'head'))
-  if (!top) top = take(0)
-  let i = rest.findIndex((b) => b.slot === 'contact')
-  if (i < 0) i = rest.findLastIndex((b) => b.slot === 'id')
-  if (i < 0) i = rest.findIndex((b) => b.slot === 'sub' || b.slot === 'org')
+  const arc = (b: Block) => b.slot !== 'top' && !off.includes(b)
+  let top = take(rest.findIndex((b) => b.slot === 'head' && arc(b)))
+  if (!top) top = take(rest.findIndex(arc))
+  let i = rest.findIndex((b) => b.slot === 'contact' && arc(b))
+  if (i < 0) i = rest.findLastIndex((b) => b.slot === 'id' && arc(b))
+  if (i < 0) i = rest.findIndex((b) => (b.slot === 'sub' || b.slot === 'org') && arc(b))
   let bottom = take(i)
   if (!rest.length && !centerIcon && !fields) {
     if (bottom) [rest[0], bottom] = [bottom, null]
@@ -343,7 +361,7 @@ function ring(form: Form, look: SealLook, top: Block | null, bot: Block | null, 
   const band = 2 * (pad + half)
   svg += `<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(a0 - band)}" ry="${n(b0 - band)}" fill="none" stroke="${ink(form)}" stroke-width="${n(THIN)}"/>`
   const inner = band + THIN / 2 + Math.max(8, cap * 0.5)
-  return { svg, cap: Math.min(tl?.cap ?? Infinity, bl?.cap ?? Infinity), ai: a0 - inner, bi: b0 - inner, rows: (tl ? 1 : 0) + (bl ? 1 : 0) }
+  return { svg, cap: Math.min(tl?.cap ?? Infinity, bl?.cap ?? Infinity), font: tl || bl ? f : Infinity, ai: a0 - inner, bi: b0 - inner, rows: (tl ? 1 : 0) + (bl ? 1 : 0) }
 }
 
 function seal(): Shape {
@@ -369,33 +387,82 @@ function seal(): Shape {
       }
       const a0 = A - edge
       const b0 = a0
+      const floor = minFont(form.kind, size)
 
-      const { top, bottom, center } = place(blocks, pos === 'center' || pos === 'bottom', form.fields.length > 0)
-      let ai = a0 - 12
-      let bi = b0 - 12
-      let ringCap = Infinity
-      let rows = 0
-      let maxCap = Math.min(ai, bi) * 0.42
-      if (top || bottom || sides) {
-        const r = ring(form, look, top, bottom, sides, cx, cy, a0, b0)
-        body += r.svg
-        ;({ ai, bi, rows } = r)
-        ringCap = r.cap
-        if (r.cap < Infinity) maxCap = r.cap * CENTER_OVER
+      // one placement of the lines on the arcs: the ring, and the center area it leaves
+      const ringOf = (plan: ReturnType<typeof place>) => {
+        const { top, bottom } = plan
+        let svg = body
+        let ai = a0 - 12
+        let bi = b0 - 12
+        let ringCap = Infinity
+        let ringFont = Infinity
+        let rows = 0
+        let maxCap = Math.min(ai, bi) * 0.42
+        if (top || bottom || sides) {
+          const r = ring(form, look, top, bottom, sides, cx, cy, a0, b0)
+          svg += r.svg
+          ;({ ai, bi, rows } = r)
+          ringCap = r.cap
+          ringFont = r.font
+          if (r.cap < Infinity) maxCap = r.cap * CENTER_OVER
+        }
+        return { plan, svg, ai, bi, ringCap, ringFont, rows, maxCap, readable: readable({ cap: ringCap, font: ringFont }, floor) }
       }
 
-      const room = (y: number) => (y >= bi || ai <= 0 ? 0 : 2 * ai * Math.sqrt(1 - (y / bi) ** 2))
-      const lay = (texts: Text[]): Tried => {
-        const items: Item[] = []
-        if (pos === 'center') items.push(iconItem(form))
-        for (const t of texts) items.push(textItem(form, t.text, t.slot, SLOT))
-        for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
-        if (pos === 'bottom') items.push(iconItem(form))
-        const st = stack(items, cx, cy, room, maxCap)
-        return { body: st.body, cap: Math.min(st.cap, ringCap), rows: rows + texts.length + form.fields.length }
+      // the center laid inside a ring
+      const layPlan = ({ plan, svg, ai, bi, ringCap, ringFont, rows, maxCap }: ReturnType<typeof ringOf>): Laid => {
+        const { center } = plan
+        const room = (y: number) => (y >= bi || ai <= 0 ? 0 : 2 * ai * Math.sqrt(1 - (y / bi) ** 2))
+        const lay = (texts: Text[]): Tried => {
+          const items: Item[] = []
+          // the small lines over everything first, over the icon too
+          const lead = texts.filter((t) => t.slot === 'top')
+          for (const t of lead) items.push(textItem(form, t.text, t.slot, SLOT))
+          if (pos === 'center') items.push(iconItem(form))
+          for (const t of texts) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, SLOT))
+          for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
+          if (pos === 'bottom') items.push(iconItem(form))
+          const st = stack(items, cx, cy, room, maxCap)
+          return { body: st.body, cap: Math.min(st.cap, ringCap), font: Math.min(st.font, ringFont), rows: rows + texts.length + form.fields.length }
+        }
+        // under a ring that is not readable no breaking of the center can make the stamp fit
+        const widest = readable({ cap: ringCap, font: ringFont }, floor) ? 2 * Math.max(0, ai) : 0
+        const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, size.lines, widest, lay)
+        return { body: svg + got.body, cap: got.cap, font: got.font, rows: got.rows }
       }
-      const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot })), SLOT, size.lines, lay)
-      return { body: body + got.body, cap: got.cap, rows: got.rows }
+
+      const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+      const centerIcon = pos === 'center' || pos === 'bottom'
+      const fields = form.fields.length > 0
+      // the placement by slot. when the ring cannot hold its bottom line readably, that line goes into the center,
+      // where a long line breaks into rows, and the bottom arc takes the next line that may ride it. a ring that is
+      // not readable never makes a stamp that fits, so only the ring is laid until one is
+      const first = ringOf(place(blocks, centerIcon, fields))
+      if (first.readable || !first.plan.bottom) return layPlan(first)
+      // the top arc alone not readable: no other bottom line helps
+      if (!ringOf({ ...first.plan, bottom: null }).readable) return layPlan(first)
+      // a bottom line no narrower than one the ring could not hold is passed over without laying it
+      const wide = (b: Block) => setLine(b.text, form.font, 'bold', 1, TRACK).w
+      let failed = wide(first.plan.bottom)
+      const off: Block[] = [first.plan.bottom]
+      for (;;) {
+        const plan = place(blocks, centerIcon, fields, off)
+        if (plan.bottom && wide(plan.bottom) >= failed) {
+          off.push(plan.bottom)
+          continue
+        }
+        const alt = ringOf(plan)
+        if (alt.readable) {
+          const got = layPlan(alt)
+          if (fits(got)) return got
+          break
+        }
+        if (!plan.bottom) break
+        failed = wide(plan.bottom)
+        off.push(plan.bottom)
+      }
+      return layPlan(first)
     },
   }
 }

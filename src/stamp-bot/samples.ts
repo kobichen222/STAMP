@@ -6,12 +6,14 @@ import type { Tail } from './form'
 export type SampleForm = { tmpl: string; slots: Record<string, string>; tail?: Partial<Tail> }
 
 const ADDRESS = "רח' הדוגמה 1, תל אביב"
-const PHONE = '031234567'
-const MOBILE = '0501234567'
+// a phone with no label of its own: the row starts with the shared "טל. "
+const PHONE = { label: '', number: '031234567' }
+const MOBILE = { label: '', number: '0501234567' }
 const EMAIL = 'office@example.co.il'
 const LICENSE = '12345'
 const COMPANY = 'חברה לדוגמה בע"מ'
-const COMPANY_NO = '512345678'
+// made up, and still a number whose Israeli check digit passes: a sample never carries a number the bot would ask about
+const COMPANY_NO = '512345679'
 
 export const SAMPLES: Record<string, SampleForm> = {
   // rect 38x14 - three bodies of one size, each with another profession so the cards do not look cloned

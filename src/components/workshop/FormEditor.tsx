@@ -43,10 +43,11 @@ export function FormEditor({ form, data, pin, onChange }: { form: Form; data: Ed
   const setTail = (p: Partial<Form['tail']>) => set({ tail: { ...form.tail, ...p } });
   const setSlot = (key: string, v: string) => set({ slots: { ...form.slots, [key]: v } });
   const setPhone = (i: number, v: string) => {
+    // a phone keeps the label the customer gave it (נייד, פקס); only its number is edited here
     const phones = [...form.tail.phones];
-    while (phones.length <= i) phones.push('');
-    phones[i] = v;
-    setTail({ phones });
+    while (phones.length <= i) phones.push({ label: '', number: '' });
+    phones[i] = { ...phones[i], number: v };
+    setTail({ phones: phones.filter((p, j) => p.number || j < i) });
   };
   const setWritten = (i: number, p: Partial<WrittenLine>) => set({ written: form.written.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const setFieldLine = (i: number, v: string) => {
@@ -166,9 +167,9 @@ export function FormEditor({ form, data, pin, onChange }: { form: Form; data: Ed
             </div>
           )}
           {tail.has('phones') &&
-            Array.from({ length: data.limits.phones }, (_, i) => (
-              <Field key={i} label={data.limits.phones > 1 ? `טלפון ${i + 1}` : 'טלפון'}>
-                {(id) => <input id={id} dir="ltr" className="input text-end" value={form.tail.phones[i] ?? ''} onChange={(e) => setPhone(i, e.target.value)} />}
+            Array.from({ length: Math.min(data.limits.phones, form.tail.phones.length + 1) }, (_, i) => (
+              <Field key={i} label={form.tail.phones[i]?.label || `טלפון ${i + 1}`}>
+                {(id) => <input id={id} dir="ltr" className="input text-end" value={form.tail.phones[i]?.number ?? ''} onChange={(e) => setPhone(i, e.target.value)} />}
               </Field>
             ))}
           {tail.has('email') && (

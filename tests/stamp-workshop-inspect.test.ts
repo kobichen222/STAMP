@@ -26,27 +26,31 @@ describe('stamp workshop inspect', () => {
       expect(r.minPt).not.toBeNull();
       expect(r.minCapMm).toBeGreaterThan(0);
       expect(r.marginMm).not.toBeNull();
-      // the sample company number is made up, so its check digit may fail: that is the only error a sample may carry
-      expect(r.flags.filter((f) => f.level === 'error' && f.code !== 'bad-number')).toEqual([]);
+      // the sample numbers are made up and still pass the check digit: a sample carries no error at all, and no line
+      // under the production profile's minimum font
+      expect(r.flags.filter((f) => f.level === 'error')).toEqual([]);
+      expect(r.flags.find((f) => f.code === 'small-letter')).toBeUndefined();
     });
   }
 
   it('a slot longer than its limit is flagged as cut', () => {
-    const r = inspect({ tmpl: 'licensed', slots: { name: 'א'.repeat(90), profession: 'רואה חשבון' } });
+    const long = LIMITS.text + 30; // one word over the limit: the only value str() cuts inside a word
+    const r = inspect({ tmpl: 'licensed', slots: { name: 'א'.repeat(long), profession: 'רואה חשבון' } });
     const cut = r.flags.find((f) => f.code === 'cut');
     expect(cut?.level).toBe('error');
-    expect(cut?.text).toContain('90');
+    expect(cut?.text).toContain(String(long));
     expect(cut?.text).toContain(String(LIMITS.text));
-    expect(cut?.text).toContain(String(90 - LIMITS.text));
+    expect(cut?.text).toContain(String(long - LIMITS.text));
   });
 
-  it('a letter no font has is flagged and named', () => {
-    for (const ch of ['Ж', 'ش']) {
-      const r = inspect({ tmpl: WRITTEN, written: [{ text: `ישראל ${ch}ישראלי`, level: 1 }, { text: 'רואה חשבון', level: 2 }] });
-      const g = r.flags.find((f) => f.code === 'glyph');
+  it('a letter no font prints is flagged and named, a Cyrillic one prints', () => {
+    const line = (ch: string) => inspect({ tmpl: WRITTEN, written: [{ text: `ישראל ${ch}ישראלי`, level: 1 }, { text: 'רואה חשבון', level: 2 }] });
+    for (const ch of ['ش', '😀']) {
+      const g = line(ch).flags.find((f) => f.code === 'glyph');
       expect(g?.level).toBe('error');
       expect(g?.text).toContain(ch);
     }
+    expect(line('Ж').flags.find((f) => f.code === 'glyph')).toBeUndefined();
   });
 
   it('a text too long for every size gets no-fit', () => {

@@ -1,6 +1,8 @@
 // what every shape draws with: units, the svg sheet, icons, an ellipse to walk text on, a deterministic line split.
 // the shapes (rect.ts, seal.ts, plain.ts) build their own layout on top of this and on glyphs.ts
-import { INKS, type StampSize } from '../kinds'
+import { profileForModel } from '@/designer/profiles'
+import { PT_TO_MM } from '@/designer/types'
+import { INKS, type Kind, type StampSize } from '../kinds'
 import { ICONS, type Icon } from '../icons'
 import type { Block, Form } from '../form'
 
@@ -9,8 +11,28 @@ export const MIN_CAP = 1.5 * U // the height of a letter of a 7pt font - lower t
 // the thinnest line the laser files take: 0.2 mm. every stroke the shapes draw is at least this wide as it lands on the stamp
 export const MIN_STROKE = 2
 
-// what a shape exports. index.ts walks the sizes and the looks; the shape only lays one look into one size
-export type Laid = { body: string; cap: number; rows: number } // cap = the smallest letter height used, rows = rows of text used (fields included)
+// what a shape exports. index.ts walks the sizes and the looks; the shape only lays one look into one size.
+// cap = the smallest letter height used, font = the smallest font size a line is set at (both Infinity = no text),
+// rows = rows of text used (fields included)
+export type Laid = { body: string; cap: number; font: number; rows: number }
+
+// the smallest font size a line may be set at on a stamp of this kind and size: the minimum font of the site's own
+// production profile for it, picked as the production engine picks it (a seal is round, the others rect)
+export function minFont(kind: Kind, size: StampSize) {
+  return profileForModel({ shape: kind === 'round' ? 'round' : 'rect', width: size.w, height: size.h }).minFontPt * PT_TO_MM * U
+}
+
+// readable on this size: the smallest letter at least MIN_CAP high (a line lifted to exactly MIN_CAP lands a hair under
+// it) and no line under the size's minimum font. ONE test for the shapes, the size walk and the workshop
+export function readable(t: { cap: number; font: number }, floor: number) {
+  return t.cap >= MIN_CAP - 0.01 && t.font >= floor - 0.01
+}
+
+// the font size a row of text is at least set at to be readable: its letters (hebrew ones, or its digits and capitals
+// when it has no hebrew letter) MIN_CAP high, and never under the size's minimum font. cap1 = its letter height at size 1
+export function floorFont(cap1: number, floor: number) {
+  return Math.max(cap1 > 0 ? MIN_CAP / cap1 : 0, floor)
+}
 export type Shape = {
   looks: { id: string; label: string }[] // the first one is the default
   // the blocks set into a stamp of this size, in this look. null = this look cannot hold this structure at all
@@ -113,4 +135,136 @@ export function splitLine(text: string): [string, string] | null {
     }
   }
   return best
+}
+
+// ---- breaking a row of any class into as many rows as it needs ----
+// splitLine above is the first, older step of the shapes (a long head on two rows, the seal's longest line in two):
+// the drawings it made are kept as they are. breakLine is what comes after it, when that step is not enough
+
+// a word that never starts a row: it belongs to the word before it. a mark with no letter (a dash, &, |) never stands
+// at a break, on either side
+const STICKS = /^(בע"מ|בע״מ|בעמ|ושות'|ושות׳|ושות|\(\d{4}\)|LTD|Ltd|Inc)[.,;:)]*$/i
+const MARK = /^[^\p{L}\p{N}]+$/u
+// a number never starts a row: a label and its number stay together (טל. 050-1234567, ח.פ. 512345675, רח' הרצל 15),
+// and so do the groups of one number written with spaces (050 123 4567)
+const NUM = /^[(+]?\p{N}/u
+const BAR = ' | '
+
+function letters(s: string) {
+  return s.replace(/[^\p{L}\p{N}]/gu, '').length
+}
+
+// a short word (one or two letters, no digit) belongs to the word next to it: it never ends a row, nor stands alone
+function short(w: string) {
+  return !/\p{N}/u.test(w) && letters(w) > 0 && letters(w) <= 2
+}
+
+export type Breakable = { text: string; parts?: string[] }
+
+// the units a row breaks between: the block's own parts (the phones: one part per phone with its label), the parts a
+// bar sets apart, or the words
+function unitsOf(b: Breakable): { units: string[]; join: string; free: boolean } {
+  if (b.parts && b.parts.length > 1) return { units: b.parts, join: BAR, free: true }
+  if (b.text.includes(BAR)) return { units: b.text.split(BAR), join: BAR, free: true }
+  return { units: b.text.split(' '), join: ' ', free: false }
+}
+
+// the text broken into exactly n rows, the same way every time. between parts: anywhere between them. between words:
+// never before a number or a word that sticks to the one before it, never leaving a short word or a mark at a break,
+// never a row of fewer than two letters. the best way: the fewest rows that do not fit (`fit`, when given), then a
+// comma before a space, then the longest row as short as it can be (the space nearest an even split), then the
+// earliest break. null = no such way
+export function breakLine(b: Breakable, n: number, fit?: (row: string) => boolean): string[] | null {
+  const { units, join, free } = unitsOf(b)
+  if (n < 2 || units.length < n) return n === 1 ? [b.text] : null
+  const at = (i: number) => {
+    // a break before unit i
+    if (free) return true
+    const w = units[i]
+    const prev = units[i - 1]
+    return !STICKS.test(w) && !NUM.test(w) && !MARK.test(w) && !MARK.test(prev) && !short(prev)
+  }
+  const rowOk = (row: string[]) => free || (letters(row.join(' ')) >= 2 && !(row.length === 1 && short(row[0])))
+  type Score = [number, number, number]
+  const less = (a: Score, b: Score) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+  const memo = new Map<string, { s: Score; cuts: number[] } | null>()
+  const fitted = new Map<string, boolean>()
+  const score = (row: string[]): Score => {
+    const text = row.join(join)
+    let ok = fitted.get(text)
+    if (ok === undefined) fitted.set(text, (ok = !fit || fit(text)))
+    return [ok ? 0 : 1, 0, text.length]
+  }
+  // the rows from unit `from` to the end, in k rows
+  const best = (from: number, k: number): { s: Score; cuts: number[] } | null => {
+    const key = from + ',' + k
+    if (memo.has(key)) return memo.get(key)!
+    let out: { s: Score; cuts: number[] } | null = null
+    if (k === 1) {
+      const row = units.slice(from)
+      out = rowOk(row) ? { s: score(row), cuts: [] } : null
+    } else {
+      for (let i = from + 1; i <= units.length - k + 1; i++) {
+        if (!at(i)) continue
+        const row = units.slice(from, i)
+        if (!rowOk(row)) continue
+        const rest = best(i, k - 1)
+        if (!rest) continue
+        const own = score(row)
+        const comma = !free && /,$/.test(units[i - 1]) ? 0 : 1
+        const s: Score = [own[0] + rest.s[0], comma + rest.s[1], Math.max(own[2], rest.s[2])]
+        if (!out || less(s, out.s) < 0) out = { s, cuts: [i, ...rest.cuts] }
+      }
+    }
+    memo.set(key, out)
+    return out
+  }
+  const got = best(0, n)
+  if (!got) return null
+  const edges = [0, ...got.cuts, units.length]
+  return edges.slice(1).map((e, i) => units.slice(edges[i], e).join(join))
+}
+
+// a shape's rows broken until the stamp fits this size, before the size is given up: each step breaks the row that is
+// widest at its smallest readable letter into one more row, and lays again. the first lay that fits is taken; the rows
+// never go past `lines`. wide(b, row) = the row's width at its smallest readable letter, room = the width there is
+// for a row (a row wider than it does not fit even at that letter). null = no way of breaking fits
+export function breakToFit<B extends Breakable, T extends { rows: number }>(
+  blocks: B[],
+  wide: (b: B, row: string) => number,
+  room: number,
+  lay: (rows: string[][]) => T,
+  ok: (t: T) => boolean,
+  lines: number,
+): T | null {
+  const rows = blocks.map((b) => [b.text])
+  const count = blocks.map(() => 1)
+  const widths = blocks.map(() => new Map<string, number>())
+  const width = (i: number, row: string) => {
+    let w = widths[i].get(row)
+    if (w === undefined) widths[i].set(row, (w = wide(blocks[i], row)))
+    return w
+  }
+  for (let step = 0; step < 64; step++) {
+    let pick = -1
+    let next: string[] | null = null
+    let widest = 0
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i]
+      const w = Math.max(...rows[i].map((r) => width(i, r)))
+      if (w <= widest) continue
+      const more = breakLine(b, count[i] + 1, (r) => width(i, r) <= room)
+      if (!more) continue
+      pick = i
+      next = more
+      widest = w
+    }
+    if (pick < 0 || !next) return null
+    rows[pick] = next
+    count[pick]++
+    const t = lay(rows)
+    if (t.rows > lines) return null
+    if (ok(t)) return t
+  }
+  return null
 }

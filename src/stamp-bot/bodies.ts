@@ -4,7 +4,7 @@
 // does not sell. a slug that is missing, has no area or disagrees with its siblings stops the server at load.
 // prices and `hidden` change at runtime (admin settings), so bodiesFor reads the products at call time
 import { getProduct } from '@/lib/content'
-import { designerModelForProduct } from '@/designer/models'
+import { designerModelForProduct, parseMaxLines } from '@/designer/models'
 import type { Body } from './card-types'
 import type { Kind, StampSize } from './kinds' // type-only: kinds.ts imports this file
 
@@ -43,9 +43,12 @@ const LIST: Record<Kind, Entry[]> = {
   ],
 }
 
-// the w x h every slug of an entry has in the catalog - they must all agree
+// the w x h every slug of an entry has in the catalog - they must all agree. easy = the most rows the product pages of
+// the entry promise (their rowsCount text: "3", "3 שורות", "4 עד 5 שורות" -> 5), never more than the entry's lines;
+// no product page says = lines. read once at load from the static catalogue, so a drawing never depends on live settings
 function sizeOf(e: Entry): StampSize {
   let wh: { w: number; h: number } | null = null
+  const promised: number[] = []
   for (const { slug } of e.models) {
     const p = getProduct(slug)
     if (!p) throw new Error(`stamp-bot bodies: product "${slug}" is not in the catalog`)
@@ -53,9 +56,11 @@ function sizeOf(e: Entry): StampSize {
     if (!m) throw new Error(`stamp-bot bodies: product "${slug}" has no stamp area`)
     if (wh && (wh.w !== m.width || wh.h !== m.height)) throw new Error(`stamp-bot bodies: product "${slug}" is ${m.width}x${m.height}, its siblings are ${wh.w}x${wh.h}`)
     wh = { w: m.width, h: m.height }
+    const rows = parseMaxLines(p.rowsCount ?? null)
+    if (rows !== undefined && rows > 0) promised.push(rows)
   }
   if (!wh) throw new Error('stamp-bot bodies: a size with no products')
-  return { ...wh, lines: e.lines }
+  return { ...wh, lines: e.lines, easy: promised.length ? Math.min(e.lines, Math.max(...promised)) : e.lines }
 }
 
 const TABLE = Object.fromEntries(
@@ -74,7 +79,7 @@ export function bodiesFor(kind: string, size: string): Body[] {
   for (const { slug, short } of row.models) {
     const p = getProduct(slug)
     if (!p || p.hidden || typeof p.price !== 'number' || !(p.price > 0)) continue
-    out.push({ slug: p.slug, title: p.title, short, price: p.price })
+    out.push({ slug: p.slug, title: p.title, short, price: p.price, size })
   }
   return out.sort((a, b) => a.price - b.price) // stable: equal prices keep the list's order
 }

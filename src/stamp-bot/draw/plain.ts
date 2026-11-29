@@ -3,7 +3,7 @@
 // the stack itself is the seal's (seal.ts), set into a rectangle instead of an ellipse
 import type { StampSize } from '../kinds'
 import type { Block, Form } from '../form'
-import { MIN_STROKE, U, iconInkH, iconSvg, ink, n, type Laid, type Shape } from './kit'
+import { MIN_STROKE, U, iconInkH, iconSvg, ink, minFont, n, type Laid, type Shape } from './kit'
 import { BORDERS, ISIZE, MARGIN, bestSplit, fieldItem, iconItem, stack, textItem, type Item, type Sizes, type Text, type Tried } from './seal'
 
 type Frame = 'single' | 'double'
@@ -27,6 +27,7 @@ const SQUARE_SIZES: Sizes = {
   id: { rel: 1, weight: 'regular' },
   contact: { rel: 1, weight: 'regular' },
   extra: { rel: 1, weight: 'regular' },
+  top: { rel: 0.85, weight: 'regular' }, // the small line over everything: the first row
 }
 // the word of a status stamp, and the head of one the customer wrote line by line, is the stamp
 const STATUS_SIZES: Sizes = { ...SQUARE_SIZES, head: { rel: 2.2, weight: 'black' }, status: { rel: 2.2, weight: 'black' } }
@@ -64,9 +65,10 @@ function plain(looks: PlainLook[], sizes: Sizes, status: boolean): Shape {
       let W = (A - edge - pad) * 2
       const H = (B - edge - pad) * 2
 
-      // the word first (a status stamp), then the lines in their order
-      const texts: Text[] = blocks.map((b) => ({ text: b.text, slot: b.slot }))
-      if (status && texts.length && texts[0].slot !== 'status' && texts[0].slot !== 'head') texts[0] = { ...texts[0], slot: 'status' }
+      // the word first (a status stamp), then the lines in their order. the small lines over everything stay over it
+      const texts: Text[] = blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts }))
+      const word = texts.findIndex((t) => t.slot !== 'top')
+      if (status && word >= 0 && texts[word].slot !== 'status' && texts[word].slot !== 'head') texts[word] = { ...texts[word], slot: 'status' }
       const pos = form.icon ? form.iconPos : null
       const hasText = texts.length + form.fields.length > 0
 
@@ -84,15 +86,17 @@ function plain(looks: PlainLook[], sizes: Sizes, status: boolean): Shape {
       const room = (y: number) => (y >= H / 2 ? 0 : W)
       const lay = (list: Text[]): Tried => {
         const items: Item[] = []
+        // the small lines over everything first, over an icon on a row of its own too
+        for (const t of list) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, sizes))
         if (row && pos !== 'bottom') items.push(iconItem(form, part.icon))
-        for (const t of list) items.push(textItem(form, t.text, t.slot, sizes))
+        for (const t of list) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, sizes))
         for (const f of form.fields) items.push(fieldItem(form, f, 1))
         if (row && pos === 'bottom') items.push(iconItem(form, part.icon))
         const st = stack(items, cx, cy, room, H * part.cap, part.air, H / 2)
-        return { body: st.body, cap: st.cap, rows: list.length + form.fields.length }
+        return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
       }
-      const got = bestSplit(form, texts, sizes, size.lines, lay)
-      return { body: body + got.body, cap: got.cap, rows: got.rows }
+      const got = bestSplit(form, texts, sizes, minFont(form.kind, size), size.lines, W, lay)
+      return { body: body + got.body, cap: got.cap, font: got.font, rows: got.rows }
     },
   }
 }

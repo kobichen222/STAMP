@@ -104,10 +104,13 @@ export function TriesTable({ report }: { report: Report }) {
                   </td>
                   <td className={`${TD} ${t.bodies.length ? '' : 'text-muted'}`}>{t.bodies.length ? t.bodies.join(', ') : 'אין מוצר גלוי'}</td>
                   <td className={`${TD} tabular-nums whitespace-nowrap`}>
-                    {t.rows} מתוך {t.maxRows}
+                    {t.rows} מתוך {t.easy}
+                    {t.easy < t.maxRows && <span className="text-muted"> (מותר {t.maxRows})</span>}
                   </td>
                   <td className={`${TD} tabular-nums whitespace-nowrap`}>{num(t.capMm)} מ״מ</td>
-                  <td className={TD}>{t.fits ? <span className="text-ok">כן</span> : <span className="text-bad">לא{t.why ? ` - ${t.why}` : ''}</span>}</td>
+                  <td className={TD}>
+                    {t.fits ? <span className="text-ok">כן{t.why ? ` - ${t.why}` : ''}</span> : <span className="text-bad">לא{t.why ? ` - ${t.why}` : ''}</span>}
+                  </td>
                 </tr>
               );
             })}

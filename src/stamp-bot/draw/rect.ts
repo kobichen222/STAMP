@@ -1,11 +1,12 @@
 // the RECTANGULAR stamp - the everyday one. its looks are a CLOSED catalog: every look is a finished design
 // (a frame, a structure, an alignment) and the blocks are set into it. nothing about the design comes from the text:
 // the lines have a fixed hierarchy by slot, a long line gets narrower letters a little, a long head splits into
-// two rows, and past that the stamp gets bigger (index.ts walks the sizes)
+// two rows, any row still too long breaks into as many rows as it needs, and past that the stamp gets bigger
+// (index.ts walks the sizes)
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, U, iconInkH, iconSvg, ink, n, splitLine, type Laid, type Shape } from './kit'
+import { MIN_CAP, MIN_STROKE, U, breakToFit, floorFont, iconInkH, iconSvg, ink, minFont, n, readable, splitLine, type Laid, type Shape } from './kit'
 
 type Weight = 'regular' | 'bold' | 'black'
 type Design = {
@@ -27,19 +28,20 @@ const DESIGNS: Record<string, Design> = {
   double: { label: 'מסגרת כפולה', frame: 'double', layout: 'stack', align: 'center', head: 'plain' },
 }
 
-// the classes of lines. every line of a class has ONE size
-type Cls = 'head' | 'sub' | 'role' | 'detail' | 'icon'
+// the classes of lines. every line of a class has ONE size. top = the small line over everything (בס"ד, a title over
+// the name): a row of its own, first, aligned as the look aligns its lines
+type Cls = 'head' | 'sub' | 'role' | 'detail' | 'top' | 'icon'
 type TextCls = Exclude<Cls, 'icon'>
-const CLS: Record<Slot, TextCls> = { head: 'head', status: 'head', sub: 'sub', role: 'role', org: 'role', id: 'detail', contact: 'detail', extra: 'detail' }
+const CLS: Record<Slot, TextCls> = { head: 'head', status: 'head', sub: 'sub', role: 'role', org: 'role', id: 'detail', contact: 'detail', extra: 'detail', top: 'top' }
 // how tall the letters of a class are seen, in heights of a detail line. seen = digits and latin capitals included:
 // they stand a quarter taller than hebrew letters, and a number line set like the head would look as big as it
 // a pair is [tight, full]: the design is drawn full, and eases toward tight only as far as it takes to keep
 // the details readable - many lines on a small stamp, the way a stamp shop sets them
 type Pair = [number, number]
-const REL: Record<TextCls, Pair> = { head: [1.25, 1.5], sub: [1.1, 1.2], role: [1.05, 1.1], detail: [1, 1] }
-const WEIGHT: Record<TextCls, Weight> = { head: 'bold', sub: 'bold', role: 'bold', detail: 'regular' }
+const REL: Record<TextCls, Pair> = { head: [1.25, 1.5], sub: [1.1, 1.2], role: [1.05, 1.1], detail: [1, 1], top: [0.85, 0.9] }
+const WEIGHT: Record<TextCls, Weight> = { head: 'bold', sub: 'bold', role: 'bold', detail: 'regular', top: 'regular' }
 // a long line gets smaller, and the head still stays at least this much bigger than the lines under it
-const OVER: Record<Exclude<TextCls, 'head'>, Pair> = { sub: [1.05, 1.18], role: [1.03, 1.14], detail: [1.05, 1.25] }
+const OVER: Record<Exclude<TextCls, 'head'>, Pair> = { sub: [1.05, 1.18], role: [1.03, 1.14], detail: [1.05, 1.25], top: [1.1, 1.3] }
 const HEAD_TRACK = 0.015 // the air between the letters of the head, in font sizes
 const NARROW = 0.86 // how narrow the letters of a long line may get. past that the lines of its class get smaller, all together
 const MAX_UNIT = 0.25 // the seen height of a detail line, of the height of the area. one word alone is big, and still does not swell to all of it
@@ -58,8 +60,9 @@ const ISIZE: Record<IconSize, number> = { s: 0.75, m: 1, l: 1.3 }
 type Row = { w: number; cap: number; seen: number; up: number; down: number; cls: Cls; text: boolean; draw: (x: number, top: number, size: number, sx: number) => string }
 // body = the row the details start at. k = how full the design is drawn, 0 = tight
 type Opts = { body?: number; rule?: boolean; k?: number }
-// a column at a unit: size and sx per row, gap under every row but the last, pre/post = ink over the first / under the last
-type Col = { size: number[]; sx: number[]; gap: number[]; pre: number; post: number; h: number; w: number; cap: number }
+// a column at a unit: size and sx per row, gap under every row but the last, pre/post = ink over the first / under the last.
+// cap = its smallest letter, font = its smallest font size
+type Col = { size: number[]; sx: number[]; gap: number[]; pre: number; post: number; h: number; w: number; cap: number; font: number }
 
 function sum(list: number[]) {
   return list.reduce((a, b) => a + b, 0)
@@ -112,22 +115,24 @@ function iconRow(form: Form): Row {
   return { w: 1, cap: iconInkH(form, 1), seen: 1, up: 0, down: 0, cls: 'icon', text: false, draw: (x, top, s) => iconSvg(form, x, top, s) }
 }
 
-// the rows of the stamp in two groups: the head's lines (head, its second name, positions) and the details under them
-function rowsOf(form: Form, blocks: Block[], split: boolean) {
+// the rows of the stamp in groups: the small lines over everything, the head's lines (head, its second name,
+// positions) and the details under them. texts[i] = the rows block i is set on (one, or the rows it was broken into)
+function rowsOf(form: Form, blocks: Block[], texts: string[][]) {
+  const tops: Row[] = []
   const heads: Row[] = []
   const dets: Row[] = []
   let headRows = 0
-  blocks.forEach((b) => {
+  blocks.forEach((b, i) => {
     const cls = CLS[b.slot]
-    const parts = cls === 'head' && split ? splitLine(b.text) || [b.text] : [b.text]
-    const rows = parts.map((t) => textRow(form, t, cls)).filter((r) => r.w > 0)
+    const rows = texts[i].map((t) => textRow(form, t, cls)).filter((r) => r.w > 0)
     if (b.slot === 'head' || b.slot === 'status') headRows += rows.length
     // the details start at the first number, contact or free line; what follows stays with them
-    if (dets.length || cls === 'detail') dets.push(...rows)
+    if (cls === 'top') tops.push(...rows)
+    else if (dets.length || cls === 'detail') dets.push(...rows)
     else heads.push(...rows)
   })
   for (const f of form.fields) dets.push(fieldRow(form, f))
-  return { heads, dets, headRows }
+  return { tops, heads, dets, headRows }
 }
 
 // a column at the unit u = the seen height of a detail line. a class takes the height of its place in the hierarchy,
@@ -147,9 +152,10 @@ function setCol(form: Form, list: Row[], W: number, u: number, o: Opts): Col {
   const sub = Math.min(u * at(REL.sub, k), room('sub'), top / at(OVER.sub, k))
   const role = Math.min(u * at(REL.role, k), room('role'), top / at(OVER.role, k), has('sub') ? sub : Infinity)
   const detail = Math.min(u, room('detail'), top / at(OVER.detail, k), has('role') ? role : Infinity, has('sub') ? sub : Infinity)
+  const small = Math.min(u * at(REL.top, k), room('top'), top / at(OVER.top, k))
   const font = (v: number, c: Cls) => (has(c) ? v / seen(c) : 0)
   const icon = Math.min((has('head') ? font(head, 'head') : (u * at(REL.head, k)) / 0.6) * at(ICON_ROW, k) * ISIZE[form.iconSize], W)
-  const sizes: Record<Cls, number> = { head: font(head, 'head'), sub: font(sub, 'sub'), role: font(role, 'role'), detail: font(detail, 'detail'), icon }
+  const sizes: Record<Cls, number> = { head: font(head, 'head'), sub: font(sub, 'sub'), role: font(role, 'role'), detail: font(detail, 'detail'), top: font(small, 'top'), icon }
 
   const size = list.map((r) => sizes[r.cls])
   const sx = list.map((_, i) => Math.min(1, W / (wide[i] * size[i])))
@@ -164,7 +170,17 @@ function setCol(form: Form, list: Row[], W: number, u: number, o: Opts): Col {
   const post = list[last].down * size[last]
   const h = pre + sum(list.map((r, i) => r.cap * size[i])) + sum(gap) + post
   const w = Math.max(...list.map((_, i) => wide[i] * size[i] * sx[i]))
-  return { size, sx, gap, pre, post, h, w, cap: Math.min(...list.map((r, i) => (r.text ? r.cap * size[i] : Infinity))) }
+  return {
+    size,
+    sx,
+    gap,
+    pre,
+    post,
+    h,
+    w,
+    cap: Math.min(...list.map((r, i) => (r.text ? r.cap * size[i] : Infinity))),
+    font: Math.min(...list.map((r, i) => (r.text ? size[i] : Infinity))),
+  }
 }
 
 // the biggest unit the test passes at
@@ -212,24 +228,28 @@ function drawCol(form: Form, list: Row[], col: Col, o: Opts, x: number, cy: numb
   return body
 }
 
-// the design drawn full when that keeps the text readable, else as full as it can be and still keep it readable
-function tight<T extends { cap: number }>(set: (k: number) => T): T {
+// the design drawn full when that keeps the text readable, else as full as it can be and still keep it readable.
+// readable here = the smallest letter at least MIN_CAP and the smallest font at least the size's floor, exactly (the
+// size's own test, kit.ts readable, lets a line land a hair under them)
+function tight<T extends { cap: number; font: number }>(set: (k: number) => T, floor: number): T {
+  const ok = (t: T) => t.cap >= MIN_CAP && t.font >= floor
   const full = set(1)
-  if (full.cap >= MIN_CAP) return full
-  return set(most(1, (k) => set(k).cap >= MIN_CAP))
+  if (ok(full)) return full
+  return set(most(1, (k) => ok(set(k))))
 }
 
 type Area = { cx: number; cy: number; W: number; H: number }
-type Out = { body: string; cap: number; rows: number }
+type Out = { body: string; cap: number; font: number; rows: number }
 
-// the lines one under another, as big as the area lets them be
-function stack(form: Form, d: Design, heads: Row[], dets: Row[], headRows: number, a: Area): Out {
+// the lines one under another, as big as the area lets them be. the small lines over everything come first
+function stack(form: Form, d: Design, tops: Row[], heads: Row[], dets: Row[], headRows: number, a: Area, floor: number): Out {
   const iconOwn = !!form.icon && (form.iconPos === 'top' || form.iconPos === 'bottom')
   const lead = iconOwn && form.iconPos === 'top' ? 1 : 0
-  const list = [...(lead ? [iconRow(form)] : []), ...heads, ...dets, ...(iconOwn && !lead ? [iconRow(form)] : [])]
+  const list = [...tops, ...(lead ? [iconRow(form)] : []), ...heads, ...dets, ...(iconOwn && !lead ? [iconRow(form)] : [])]
   // a two part design with no details under the head's lines splits after the first line
   const two = d.head === 'rule'
-  const body = heads.length && dets.length ? lead + heads.length : two && heads.length > headRows ? lead + headRows : 0
+  const pre = tops.length + lead
+  const body = heads.length && dets.length ? pre + heads.length : two && heads.length > headRows ? pre + headRows : 0
   const o: Opts = { body, rule: two && body > 0 }
 
   let { cx, W } = a
@@ -244,24 +264,30 @@ function stack(form: Form, d: Design, heads: Row[], dets: Row[], headRows: numbe
     const ok = { ...o, k }
     return setCol(form, list, W, most(a.H * MAX_UNIT, (u) => setCol(form, list, W, u, ok).h <= a.H), ok)
   }
-  const col = air(tight(full), a.H, MAX_AIR)
+  const col = air(tight(full, floor), a.H, MAX_AIR)
   if (d.head === 'bar') {
     // the bar stands beside the text, as tall as it
     const x = a.cx + a.W / 2 - bw
     out += `<rect x="${n(x)}" y="${n(a.cy - col.h / 2)}" width="${n(bw)}" height="${n(col.h)}" rx="${n(bw / 3)}"/>`
   }
   out += drawCol(form, list, col, o, cx, a.cy, W, d.align === 'right')
-  return { body: out, cap: col.cap, rows: heads.length + dets.length }
+  return { body: out, cap: col.cap, font: col.font, rows: tops.length + heads.length + dets.length }
 }
 
-// the head's lines on the right, the details on the left, a rule between them
-function twoCols(form: Form, heads: Row[], dets: Row[], headRows: number, a: Area): Out {
+// the head's lines on the right, the details on the left, a rule between them. the small lines over everything head
+// the right column
+function twoCols(form: Form, tops: Row[], heads: Row[], dets: Row[], headRows: number, a: Area, floor: number): Out {
   if (!dets.length) {
     dets = heads.slice(headRows)
     heads = heads.slice(0, headRows)
   }
+  // a head broken into rows with nothing under it: its last row stands on the left
+  if (!dets.length && heads.length > 1) {
+    dets = heads.slice(-1)
+    heads = heads.slice(0, -1)
+  }
   const iconOwn = !!form.icon && (form.iconPos === 'top' || form.iconPos === 'bottom')
-  const right = iconOwn ? (form.iconPos === 'top' ? [iconRow(form), ...heads] : [...heads, iconRow(form)]) : heads
+  const right = [...tops, ...(iconOwn ? (form.iconPos === 'top' ? [iconRow(form), ...heads] : [...heads, iconRow(form)]) : heads)]
   const set = (u: number, k: number, grow = 1) => ({ r: setCol(form, right, Infinity, u * grow, { k }), l: setCol(form, dets, Infinity, u, { k }), gap: u * COLS.gap })
   const ok = (u: number, k: number, grow = 1) => {
     const { r, l, gap } = set(u, k, grow)
@@ -272,10 +298,10 @@ function twoCols(form: Form, heads: Row[], dets: Row[], headRows: number, a: Are
     // a head beside many details grows, to weigh as much as they do
     const grow = Math.max(1, most(COLS.grow, (g) => g < 1 || ok(u, k, g)))
     const s = set(u, k, grow)
-    return { u, ...s, cap: Math.min(s.r.cap, s.l.cap) }
+    return { u, ...s, cap: Math.min(s.r.cap, s.l.cap), font: Math.min(s.r.font, s.l.font) }
   }
 
-  const { u, r, l, gap } = tight(best)
+  const { u, r, l, gap } = tight(best, floor)
   const sx = Math.min(1, (a.W - gap) / (r.w + l.w))
   const free = a.W - gap - (r.w + l.w) * sx
   const mid = gap + Math.min(free * COLS.air, gap)
@@ -289,7 +315,8 @@ function twoCols(form: Form, heads: Row[], dets: Row[], headRows: number, a: Are
   return {
     body: drawCol(form, dets, col(l), {}, left + (l.w * sx) / 2, a.cy, l.w * sx, false) + rule + drawCol(form, right, col(r), {}, left + l.w * sx + mid + (r.w * sx) / 2, a.cy, r.w * sx, false),
     cap: Math.min(r.cap, l.cap),
-    rows: Math.max(heads.length, dets.length),
+    font: Math.min(r.font, l.font),
+    rows: Math.max(tops.length + heads.length, dets.length),
   }
 }
 
@@ -314,17 +341,18 @@ function frameOf(form: Form, d: Design, size: StampSize) {
   return { body, area }
 }
 
-function layOnce(form: Form, blocks: Block[], size: StampSize, d: Design, split: boolean): Laid {
+// texts[i] = the rows block i is set on
+function layOnce(form: Form, blocks: Block[], size: StampSize, d: Design, texts: string[][], floor: number): Laid {
   const { body: frame, area } = frameOf(form, d, size)
-  const { heads, dets, headRows } = rowsOf(form, blocks, split)
+  const { tops, heads, dets, headRows } = rowsOf(form, blocks, texts)
   const side = !!form.icon && (form.iconPos === 'right' || form.iconPos === 'left')
   let body = frame
   let a = area
 
-  if (!heads.length && !dets.length) {
+  if (!tops.length && !heads.length && !dets.length) {
     // no text: the icon alone is the stamp
     const s = Math.min(a.H, a.W) * 0.8 * ISIZE[form.iconSize]
-    return { body: body + (form.icon ? iconSvg(form, a.cx, a.cy - iconInkH(form, s) / 2, s) : ''), cap: Infinity, rows: 0 }
+    return { body: body + (form.icon ? iconSvg(form, a.cx, a.cy - iconInkH(form, s) / 2, s) : ''), cap: Infinity, font: Infinity, rows: 0 }
   }
 
   if (side) {
@@ -335,12 +363,8 @@ function layOnce(form: Form, blocks: Block[], size: StampSize, d: Design, split:
     a = { ...a, cx: a.cx + ((right ? -1 : 1) * (s + gap)) / 2, W: a.W - s - gap }
   }
 
-  const out = d.layout === 'split' ? twoCols(form, heads, dets, headRows, a) : stack(form, d, heads, dets, headRows, a)
-  return { body: body + out.body, cap: out.cap, rows: out.rows }
-}
-
-function fits(laid: Laid, size: StampSize) {
-  return laid.rows <= size.lines && laid.cap >= MIN_CAP - 0.01
+  const out = d.layout === 'split' ? twoCols(form, tops, heads, dets, headRows, a, floor) : stack(form, d, tops, heads, dets, headRows, a, floor)
+  return { body: body + out.body, cap: out.cap, font: out.font, rows: out.rows }
 }
 
 // the look with the card's frame toggle laid over its own frame
@@ -358,15 +382,31 @@ export const RECT: Shape = {
   looks: Object.entries(DESIGNS).map(([id, d]) => ({ id, label: d.label })),
   lay(form, blocks, size, look) {
     const d = designOf(form, look)
-    const count = blocks.length + form.fields.length
+    // the small lines over everything are not a part of the design
+    const count = blocks.filter((b) => b.slot !== 'top').length + form.fields.length
     // a design made of two parts needs two parts: a head alone has nothing to set apart from
     if (count < 2 && (d.head === 'rule' || d.layout === 'split')) return null
-    const one = layOnce(form, blocks, size, d, false)
-    if (fits(one, size)) return one
+    // two columns need a head's side: details alone have nothing to stand beside
+    if (d.layout === 'split' && !blocks.some((b) => b.slot !== 'top' && CLS[b.slot] !== 'detail')) return null
+    const floor = minFont(form.kind, size)
+    const fits = (laid: Laid) => laid.rows <= size.lines && readable(laid, floor)
+    const one = layOnce(form, blocks, size, d, blocks.map((b) => [b.text]), floor)
+    // breaking only ever adds rows: past the size's rows already, nothing below can fit
+    if (fits(one) || one.rows > size.lines) return one
     // a head too long for one readable row goes on two, before anything gets smaller than readable
     const head = blocks.find((b) => b.slot === 'head')
-    if (!head || !splitLine(head.text)) return one
-    const two = layOnce(form, blocks, size, d, true)
-    return fits(two, size) ? two : one
+    if (head && splitLine(head.text)) {
+      const two = layOnce(form, blocks, size, d, blocks.map((b) => (CLS[b.slot] === 'head' ? splitLine(b.text) || [b.text] : [b.text])), floor)
+      if (fits(two)) return two
+    }
+    // then a row of any class that is still too long breaks into as many rows as it needs: the same size with one
+    // more row comes before the next size. a row is measured at its smallest readable letter, with narrow letters
+    const wide = (b: Block, row: string) => {
+      const cls = CLS[b.slot]
+      const m = setLine(row, form.font, WEIGHT[cls], 1, cls === 'head' ? HEAD_TRACK : 0)
+      return m.w * floorFont(m.cap, floor) * NARROW
+    }
+    const room = frameOf(form, d, size).area.W
+    return breakToFit(blocks, wide, room, (texts) => layOnce(form, blocks, size, d, texts, floor), fits, size.lines) ?? one
   },
 }

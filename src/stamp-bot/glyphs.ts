@@ -5,12 +5,20 @@ import fs from 'fs'
 import path from 'path'
 import { parse, type Font, type PathCommand } from 'opentype.js'
 import type { Family } from './kinds'
+import { quotes } from './norm'
 
 export type Weight = 'regular' | 'bold' | 'black'
 
 const FILES = { sans: 'Heebo', serif: 'FrankRuhlLibre' }
 const WEIGHTS = { regular: 'Regular', bold: 'Bold', black: 'Black' }
+// the letters the two families have no glyph for: Rubik's Cyrillic subset (from @fontsource/rubik), one per weight
+const FALLBACK = 'Rubik-Cyrillic'
+const FAMILIES = Object.keys(FILES) as Family[]
+const ALL_WEIGHTS = Object.keys(WEIGHTS) as Weight[]
 const HEB = /[א-ת]/
+// scripts of joined letters written right to left of their own (Arabic and its kin): no font here sets them right -
+// a letter drawn alone, in the wrong order, is a wrong word. they never print, whatever font is added
+const NEVER = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Mandaic}\p{Script=Samaritan}]/u
 
 // everything in em. y grows DOWN, the baseline is y = 0
 type Glyph = { cmds: PathCommand[]; adv: number; top: number; bot: number }
@@ -23,17 +31,34 @@ export type Place = (x: number) => { x: number; y: number; a: number }
 
 const faces = new Map<string, Face>()
 
-function face(family: Family, weight: Weight) {
-  const key = `${FILES[family]}-${WEIGHTS[weight]}`
-  let f = faces.get(key)
+function load(file: string, main: boolean) {
+  let f = faces.get(file)
   if (!f) {
-    const buf = fs.readFileSync(path.join(process.cwd(), 'src', 'stamp-bot', 'fonts', key + '.ttf'))
+    const buf = fs.readFileSync(path.join(process.cwd(), 'src', 'stamp-bot', 'fonts', file))
     f = { font: parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer), glyphs: new Map(), cap: 0, num: 0 }
-    f.cap = glyph(f, 'ה')!.top
-    f.num = glyph(f, '1')!.top
-    faces.set(key, f)
+    // the letter heights a line is measured by come from the line's own family
+    if (main) {
+      f.cap = glyph(f, 'ה')!.top
+      f.num = glyph(f, '1')!.top
+    }
+    faces.set(file, f)
   }
   return f
+}
+
+function face(family: Family, weight: Weight) {
+  return load(`${FILES[family]}-${WEIGHTS[weight]}.ttf`, true)
+}
+
+function fallback(weight: Weight) {
+  return load(`${FALLBACK}-${WEIGHTS[weight]}.woff`, false)
+}
+
+// the glyph a line of this family and weight draws a character with: its own font, then the sans one, then the
+// fallback. null = it does not print. setLine and unprintable both ask here, so they can never disagree
+function find(family: Family, weight: Weight, ch: string) {
+  if (NEVER.test(ch)) return null
+  return glyph(face(family, weight), ch) || glyph(face('sans', weight), ch) || glyph(fallback(weight), ch)
 }
 
 function glyph(f: Face, ch: string) {
@@ -51,18 +76,40 @@ function glyph(f: Face, ch: string) {
   return g
 }
 
+// the quote marks read as norm.ts reads them (the form and the checks read them the same way), then " and ' after a
+// hebrew letter become the hebrew marks: בע''מ, בע"מ and בע״מ are one outline
 export function clean(text: string) {
-  return text
+  return quotes(text)
     .replace(/[֑-ׇ‎‏‪-‮]/g, '') // nikud and direction marks
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/([א-ת])["“”](?=[א-ת])/g, '$1״') // עו"ד - a real gershayim, not an inch mark
-    .replace(/([א-ת])['‘’]/g, '$1׳')
+    .replace(/([א-ת])"(?=[א-ת])/g, '$1״') // עו"ד - a real gershayim, not an inch mark
+    .replace(/([א-ת])'/g, '$1׳')
 }
 
+// the characters of a text that no bundled font prints (after clean()), each once, in order. [] = all of it prints.
+// a character must print in every family and weight a line may be set in: a value with one of these is never put on a
+// stamp (turn.ts), so a missing glyph can never come out as a hole
+export function unprintable(text: string): string[] {
+  const out: string[] = []
+  for (const ch of clean(text)) {
+    if (out.includes(ch)) continue
+    let ok = printable.get(ch)
+    if (ok === undefined) {
+      ok = FAMILIES.every((f) => ALL_WEIGHTS.every((w) => !!find(f, w, ch)))
+      printable.set(ch, ok)
+    }
+    if (!ok) out.push(ch)
+  }
+  return out
+}
+const printable = new Map<string, boolean>()
+
 const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '<': '>', '>': '<' }
-// a number or a latin phrase stays readable left to right, inner separators included: 02-6251234, 050 123 4567, Cohen & Co
-const LTR_RUN = /[A-Za-z0-9]+(?:[ .,:/\-'@&+]+[A-Za-z0-9]+)*/g
+// a number or a phrase of letters that are not hebrew (latin, cyrillic, greek...) stays readable left to right, inner
+// separators included: 02-6251234, 050 123 4567, Cohen & Co, Иван Петров
+const LTR = String.raw`(?:[0-9]|(?![\p{Script=Hebrew}\p{Script=Arabic}])\p{L})`
+const LTR_RUN = new RegExp(String.raw`${LTR}+(?:[ .,:/\-'@&+]+${LTR}+)*`, 'gu')
 
 // logical order -> the order on paper, left to right
 function visual(text: string) {
@@ -89,7 +136,7 @@ export function setLine(text: string, family: Family, weight: Weight, size: numb
 
   text = clean(text)
   for (const ch of visual(text)) {
-    const g = glyph(f, ch) || glyph(face('sans', weight), ch)
+    const g = find(family, weight, ch)
     if (!g) {
       trace?.missing.push({ text, ch })
       continue

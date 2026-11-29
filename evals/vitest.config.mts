@@ -19,5 +19,6 @@ export default defineConfig({
   },
   // one file, one test: the whole run. its own timeout is in run.ts; these are the ceilings around it
   // the default reporter by name: the one vitest picks by itself under an AI agent hides the printed summary
-  test: { include: ['evals/run.ts'], reporters: ['default'], testTimeout: 4 * HOURS, hookTimeout: 4 * HOURS },
+  // EVALS_FILE picks another file of this folder (evals/drift.ts); the default is the run
+  test: { include: [process.env.EVALS_FILE ?? 'evals/run.ts'], reporters: ['default'], testTimeout: 4 * HOURS, hookTimeout: 4 * HOURS },
 });

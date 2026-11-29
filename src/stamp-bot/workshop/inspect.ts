@@ -2,18 +2,16 @@
 // the engine did with it, and every flag a person checking the quality of the imprint should see (types.ts Report).
 // it only LOOKS: the form is drawn by the engine's own drawForm, the size walk is the shapes' own lay, the letter sizes
 // come from the opt-in trace in glyphs.ts, the ink's edge from the production converter. synchronous, no model
-import { parseMaxLines } from '@/designer/models'
 import { profileForModel } from '@/designer/profiles'
 import { pathPoints, type Pt } from '@/designer/geometry'
 import { PT_TO_MM } from '@/designer/types'
 import { overflow } from '@/designer/validate'
-import { getProduct } from '@/lib/content'
 import { bodiesFor } from '../bodies'
 import { blockOf, rawForm } from '../card'
 import { SHAPES, drawForm } from '../draw'
-import { MIN_CAP, U, type Laid } from '../draw/kit'
+import { MIN_CAP, U, minFont, type Laid } from '../draw/kit'
 import { LIMITS, WRITTEN, asks, badIds, cleanForm, getTemplate, str, structure, type Block, type Form, type TailPart } from '../form'
-import { clean, traced, type MissingGlyph, type TracedLine } from '../glyphs'
+import { clean, traced, unprintable, type TracedLine } from '../glyphs'
 import { KINDS, sizeName, type StampSize } from '../kinds'
 import { convert } from '../production'
 import type { Flag, FlagLevel, LineInfo, Report, SizeTry } from './types'
@@ -30,24 +28,33 @@ export function sortFlags(flags: Flag[]): Flag[] {
 
 // ---- the size walk ----
 
-// one size laid in one look, and the engine's own test on it (draw/index.ts fits)
+// one size laid in one look, and the engine's own tests on it (draw/index.ts fits): the hard one (rows <= lines,
+// every letter readable) and the one size 'auto' adds (rows <= easy, what the product page promises)
 function trySize(form: Form, blocks: Block[], size: StampSize, look: string): { t: SizeTry; laid: Laid | null } {
   const laid = SHAPES[form.kind].lay(form, blocks, size, look)
   const name = sizeName(size)
   const bodies = bodiesFor(form.kind, name).map((b) => b.short)
-  const base = { size: name, w: size.w, h: size.h, maxRows: size.lines, bodies }
+  const base = { size: name, w: size.w, h: size.h, maxRows: size.lines, easy: size.easy, bodies }
   if (!laid) return { t: { ...base, rows: 0, capMm: 0, fits: false, why: 'המראה הזה לא יכול להחזיק את מבנה הטקסט באף מידה.' }, laid }
   const capMm = Number.isFinite(laid.cap) ? r3(laid.cap / U) : 0 // Infinity = no text at all (an icon alone)
+  const floor = minFont(form.kind, size)
   const manyRows = laid.rows > size.lines
   const tiny = !(laid.cap >= MIN_CAP - 0.01)
+  const thin = !(laid.font >= floor - 0.01)
+  const over = !manyRows && laid.rows > size.easy
   const why = [
-    manyRows ? `הטקסט תופס ${laid.rows} שורות, והמידה מחזיקה ${size.lines}.` : '',
+    manyRows ? `הטקסט תופס ${laid.rows} שורות, והמידה מחזיקה עד ${size.lines}.` : '',
     tiny ? `האות הקטנה יוצאת ${f2(capMm)} מ"מ, פחות מהמינימום ${MIN_CAP_MM} מ"מ.` : '',
+    thin ? `הגופן הקטן יוצא ${f2(pt(laid.font))}pt, פחות מהמינימום ${f2(pt(floor))}pt למידה הזו.` : '',
+    over ? `הטקסט תופס ${laid.rows} שורות ודף המוצר מבטיח עד ${size.easy}: המידה מותרת אם הלקוח בוחר בה, ובלי מידה קבועה הבוט עובר למידה הבאה.` : '',
   ]
     .filter(Boolean)
     .join(' ')
-  return { t: { ...base, rows: laid.rows, capMm, fits: !manyRows && !tiny, why }, laid }
+  return { t: { ...base, rows: laid.rows, capMm, fits: !manyRows && !tiny && !thin, why }, laid }
 }
+
+// a font size in svg units -> points
+const pt = (size: number) => size / U / PT_TO_MM
 
 // ---- the lines as they print ----
 
@@ -63,7 +70,8 @@ function printed(svg: string, lines: TracedLine[]) {
   return [...seen.values()].sort((a, b) => a.at - b.at).map((x) => x.l)
 }
 
-// every block -> the printed lines it became: one, or the two halves of a line split in two. null = not found
+// every block -> the printed lines it became: one, the two halves of a line split in two, or the rows a long line was
+// broken into (drawn one after another, joined by a space or, between parts, by a bar). null = not found
 function matchLines(blocks: Block[], lines: TracedLine[]): (TracedLine[] | null)[] {
   const pool = [...lines]
   const take = (l: TracedLine) => pool.splice(pool.indexOf(l), 1)[0]
@@ -80,6 +88,22 @@ function matchLines(blocks: Block[], lines: TracedLine[]): (TracedLine[] | null)
       if (z) {
         got[i] = [take(a), take(z)]
         return
+      }
+    }
+  })
+  blocks.forEach((b, i) => {
+    if (got[i]) return
+    const c = clean(b.text)
+    for (const sep of [' ', ' | ']) {
+      for (let s = 0; s < pool.length; s++) {
+        let text = pool[s].text
+        let e = s
+        while (text !== c && c.startsWith(text + sep) && e + 1 < pool.length) text += sep + pool[++e].text
+        if (text === c && e > s) {
+          got[i] = pool.slice(s, e + 1)
+          got[i]!.forEach(take)
+          return
+        }
       }
     }
   })
@@ -157,7 +181,7 @@ export function inspect(input: unknown): Report {
   const blocks = structure(form)
 
   // the drawing, with the trace on: it only records, the drawing is the one drawForm always makes
-  const { out: d, lines: setLines, missing } = traced(() => drawForm(form))
+  const { out: d, lines: setLines } = traced(() => drawForm(form))
   const sizes = KINDS[form.kind].sizes
   const size = sizes.find((s) => sizeName(s) === d.size) ?? sizes[0]
   const pinned = form.size !== 'auto'
@@ -192,7 +216,7 @@ export function inspect(input: unknown): Report {
     if (pinned) flag('dense', 'error', `במידה ${d.size} שנבחרה הטקסט לא נכנס בצורה קריאה. ${reason}`)
     else flag('no-fit', 'error', `אף מידה של החותמת הזו לא מחזיקה את הטקסט. במידה הגדולה ${d.size}: ${reason}`)
   }
-  for (const g of glyphFlags(blocks, form.fields, missing)) flag('glyph', 'error', g)
+  for (const g of glyphFlags(blocks, form.fields)) flag('glyph', 'error', g)
   for (const c of cutValues(raw, form)) flag('cut', 'error', `"${c.label}" נחתך: ${c.full} תווים, נשארו ${c.max} (נחתכו ${c.full - c.max}).`)
   for (const b of blocks.filter((x) => x.ph)) flag('placeholder', 'error', `חסר פרט: במקומו מודפס "${b.text}".`)
   const asked = asks(form)
@@ -210,13 +234,10 @@ export function inspect(input: unknown): Report {
   if (marginMm !== null && marginMm < profile.safeMargin - 0.05) {
     flag('margin', 'warn', `הדיו מגיע ${f2(marginMm)} מ"מ מהקצה, פחות מ-${profile.safeMargin} מ"מ שוליים שהמידה הזו דורשת.`)
   }
-  if (laid) {
-    const promised = bodiesFor(form.kind, d.size)
-      .map((b) => parseMaxLines(getProduct(b.slug)?.rowsCount ?? null))
-      .filter((n): n is number => n !== undefined)
-    if (promised.length && laid.rows > Math.max(...promised)) {
-      flag('rows-over-catalog', 'warn', `החותמת תופסת ${laid.rows} שורות, ודף המוצר במידה ${d.size} מבטיח עד ${Math.max(...promised)}.`)
-    }
+  // the product page's promise is the size's easy: 'auto' never comes out above it, so this is a size the customer
+  // chose, which the drawer allows up to its lines
+  if (laid && laid.rows > size.easy) {
+    flag('rows-over-catalog', 'warn', `החותמת תופסת ${laid.rows} שורות, ודף המוצר במידה ${d.size} מבטיח עד ${size.easy} (מותר עד ${size.lines} כשהלקוח בוחר במידה הזו).`)
   }
 
   return {
@@ -242,21 +263,15 @@ export function inspect(input: unknown): Report {
   }
 }
 
-// the characters setLine skipped (no glyph in the line's font nor in the sans one), by the printed line they are in
-function glyphFlags(blocks: Block[], fields: string[], missing: MissingGlyph[]): string[] {
-  const chars = [...new Set(missing.map((m) => m.ch))]
-  if (!chars.length) return []
+// the characters no bundled font prints (glyphs.ts unprintable, the same test the turn keeps them off the stamp by),
+// by the printed line they are in
+function glyphFlags(blocks: Block[], fields: string[]): string[] {
   const out: string[] = []
-  const named = new Set<string>()
   const texts = [...blocks.map((b) => b.text), ...fields.map((f) => f.replace(/:$/, '') + ':')]
   for (const t of texts) {
-    const c = clean(t)
-    const here = chars.filter((ch) => c.includes(ch))
+    const here = unprintable(t)
     if (!here.length) continue
-    here.forEach((ch) => named.add(ch))
     out.push(`בשורה "${t}" אין בגופן צורה ל-${here.map((ch) => `"${ch}"`).join(', ')}, ולכן ${here.length > 1 ? 'הם לא יודפסו' : 'הוא לא יודפס'}.`)
   }
-  const rest = chars.filter((ch) => !named.has(ch))
-  if (rest.length) out.push(`אין בגופן צורה ל-${rest.map((ch) => `"${ch}"`).join(', ')}, ולכן לא יודפס.`)
   return out
 }
