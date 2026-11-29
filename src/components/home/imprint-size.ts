@@ -1,7 +1,7 @@
 import { sampleBox } from '@/stamp-bot/samples';
 
 // The base (phone) zone the imprint may take beside the 96px body photo: 160 + 26 gap + 96 = 282. From sm up
-// ModelCard multiplies the box by 1.18 (189 + 31 + 113 = 333, inside the 378px card's inner width of 336).
+// ModelCard multiplies the box by 1.18 (189 + 31 + 113 = 333, inside the 378px card's inner width of 338).
 // ZONE_H is the whole height of the card's top row (119 on phones, 140 from sm up), so the tallest imprint fills it.
 // It was 134 until the card read as too tall: only the biggest round imprint reached that height, and the row stood
 // mostly empty on the rectangular models, whose imprints are limited by ZONE_W. Exported for the test.
