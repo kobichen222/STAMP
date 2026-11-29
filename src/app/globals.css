@@ -17,7 +17,6 @@
   --radius-xl: 14px;
   --radius-2xl: 20px;
   --shadow-soft: 0 1px 2px rgb(11 20 38 / 0.04), 0 8px 24px rgb(11 20 38 / 0.06);
-  --shadow-mid: 0 2px 4px rgb(11 20 38 / 0.05), 0 12px 32px rgb(11 20 38 / 0.09);
   --shadow-lift: 0 2px 4px rgb(11 20 38 / 0.06), 0 18px 48px rgb(11 20 38 / 0.12);
   --animate-pop: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
   --animate-fade-up: fade-up 0.5s ease both;
