@@ -298,8 +298,10 @@ export function StampCard({
           >
             תיקון
           </button>
-          {/* the stamp's logo: attached here, or taken off (it is moved and sized in the options) */}
+          {/* the stamp's logo: attached here, or taken off (it is moved and sized in the options). a stamp with a QR
+              code has its one mark already: no logo is offered beside it */}
           {stamp &&
+            !stamp.qr &&
             (stamp.mark ? (
               <button type="button" disabled={still} onClick={onUnattach} className={`min-h-10 text-blue hover:underline disabled:opacity-60 ${grid ? 'sm:min-h-0' : ''}`}>
                 הסרת הלוגו

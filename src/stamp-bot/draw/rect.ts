@@ -8,7 +8,7 @@ import type { Design } from '@/designer/types'
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, U, breakLine, breakToFit, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { MIN_CAP, MIN_STROKE, QR_EDGE, U, bigEnough, breakLine, breakToFit, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { RECT_STYLES, STYLES, type Pair, type RectStyle } from './styles'
 
 type Weight = 'regular' | 'bold' | 'black'
@@ -263,6 +263,7 @@ function layOnce(form: Form, blocks: Block[], size: StampSize, s: RectStyle, tex
   const { body: frame, area } = frameOf(form, size)
   const { tops, heads, dets } = rowsOf(form, blocks, texts)
   const mark = markOf(form)
+  if (mark?.kind === 'qr') return layQr(form, s, tops, heads, dets, size, mark, floor, texts)
   const side = !!mark && (form.iconPos === 'right' || form.iconPos === 'left')
   let body = frame
   let a = area
@@ -286,6 +287,41 @@ function layOnce(form: Form, blocks: Block[], size: StampSize, s: RectStyle, tex
 
   const out = stack(form, s, tops, heads, dets, a, floor)
   return { ...out, body: body + out.body, texts }
+}
+
+// where a QR code stands on a rect stamp: as high as the stamp lets it be (its edge QR_EDGE from the stamp's), at the
+// side the customer chose - the right unless the left - and the area the text is set in beside it, the code's light
+// margin away (the stamp's own edge needs none: beyond it is paper). no frame: a stamp with a QR has none (form.ts)
+function qrPlan(form: Form, size: StampSize, mark: Mark) {
+  const w = size.w * U
+  const h = size.h * U
+  const e = QR_EDGE * U
+  const side = mark.fit(w - 2 * e, h - 2 * e)
+  const right = form.iconPos !== 'left'
+  const x0 = right ? w - e - side : e
+  const q = mark.quiet(side)
+  const { area } = frameOf(form, size)
+  const L = right ? area.cx - area.W / 2 : Math.max(area.cx - area.W / 2, x0 + side + q)
+  const R = right ? Math.min(area.cx + area.W / 2, x0 - q) : area.cx + area.W / 2
+  return { side, x: x0 + side / 2, top: (h - side) / 2, area: { cx: (L + R) / 2, cy: area.cy, W: Math.max(0, R - L), H: area.H } }
+}
+
+// a rect stamp with a QR code: the code beside the text, or alone in the middle. short = the code is under its
+// smallest side on this size
+function layQr(form: Form, s: RectStyle, tops: Row[], heads: Row[], dets: Row[], size: StampSize, mark: Mark, floor: number, texts: string[][]): RectLay {
+  const p = qrPlan(form, size, mark)
+  const short = !bigEnough(mark, p.side)
+  if (!tops.length && !heads.length && !dets.length) {
+    const h = size.h * U
+    const w = size.w * U
+    return { body: mark.svg(w / 2, (h - p.side) / 2, p.side), cap: Infinity, font: Infinity, rows: 0, head: 0, detail: Infinity, texts, short }
+  }
+  const code = mark.svg(p.x, p.top, p.side)
+  const rows = tops.length + heads.length + dets.length
+  if (!(p.area.W > 0)) return { body: code, cap: 0, font: 0, rows, head: 0, detail: 0, texts, short: true }
+  // the text column, with no mark of its own: the code is the stamp's mark
+  const out = stack({ ...form, qr: '' }, s, tops, heads, dets, p.area, floor)
+  return { ...out, body: code + out.body, texts, short }
 }
 
 // whether a rect stamp is drawn with a frame: the card's toggle. no style has a frame of its own
@@ -328,7 +364,8 @@ function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay
     const m = setLine(row, form.font, WEIGHT[cls], 1, cls === 'head' ? HEAD_TRACK : 0)
     return m.w * floorFont(m.cap, floor) * NARROW
   }
-  const room = frameOf(form, size).area.W
+  const mark = markOf(form)
+  const room = mark?.kind === 'qr' ? qrPlan(form, size, mark).area.W : frameOf(form, size).area.W
   return breakToFit(blocks, wide, room, lay, fits, lines) ?? one
 }
 
@@ -357,8 +394,8 @@ function grown(blocks: Block[], size: StampSize, floor: number, lay: (texts: str
 export const RECT: Shape = {
   looks: STYLES.rect,
   lay(form, blocks, size, look) {
-    const { body, cap, font, rows } = layRect(form, blocks, size, look)
-    return { body, cap, font, rows }
+    const { body, cap, font, rows, short } = layRect(form, blocks, size, look)
+    return short ? { body, cap, font, rows, short } : { body, cap, font, rows }
   },
 }
 

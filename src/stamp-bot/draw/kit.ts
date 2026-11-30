@@ -7,6 +7,7 @@ import { ICONS, type Icon } from '../icons'
 import type { Block, Form } from '../form'
 import type { StyleInfo } from './styles'
 import { artOf, type Art } from '../art'
+import { qrEncode, type QrCode } from '../qr'
 
 export const U = 10 // svg units per mm
 export const MIN_CAP = 1.5 * U // the height of a letter of a 7pt font - lower than that does not come out readable
@@ -15,8 +16,9 @@ export const MIN_STROKE = 2
 
 // what a shape exports. index.ts walks the sizes and the styles; the shape only lays one style into one size.
 // cap = the smallest letter height used, font = the smallest font size a line is set at (both Infinity = no text),
-// rows = rows of text used (fields included)
-export type Laid = { body: string; cap: number; font: number; rows: number }
+// rows = rows of text used (fields included). short = the mark is drawn under its smallest side (Mark.min): the lay does
+// not fit, however readable its text is - so the walk moves on to the next size
+export type Laid = { body: string; cap: number; font: number; rows: number; short?: boolean }
 
 // the smallest font size a line may be set at on a stamp of this kind and size: the minimum font of the site's own
 // production profile for it, picked as the production engine picks it (a seal is round, the others rect; band = laid
@@ -26,9 +28,10 @@ export function minFont(kind: Kind, size: StampSize, band = false) {
 }
 
 // readable on this size: the smallest letter at least MIN_CAP high (a line lifted to exactly MIN_CAP lands a hair under
-// it) and no line under the size's minimum font. ONE test for the shapes, the size walk and the workshop
-export function readable(t: { cap: number; font: number }, floor: number) {
-  return t.cap >= MIN_CAP - 0.01 && t.font >= floor - 0.01
+// it), no line under the size's minimum font, and no mark under its smallest side (short). ONE test for the shapes,
+// the size walk and the workshop
+export function readable(t: { cap: number; font: number; short?: boolean }, floor: number) {
+  return !t.short && t.cap >= MIN_CAP - 0.01 && t.font >= floor - 0.01
 }
 
 // the font size a row of text is at least set at to be readable: its letters (hebrew ones, or its digits and capitals
@@ -89,26 +92,35 @@ export function iconSvg(form: Form, x: number, top: number, s: number) {
 
 // ---- the stamp's mark ----
 // what the shapes draw in the places an icon stands (KINDS[kind].iconPos), or alone on the whole stamp when there is no
-// text: a library icon, or a drawing the customer attached (art.ts). the shapes give it a box and it fits itself in,
-// keeping its own proportions; they never ask which kind of mark it is, except where a kind places it otherwise.
+// text: a library icon, a drawing the customer attached (art.ts), or a QR code (qr.ts). the shapes give it a box and it
+// fits itself in, keeping its own proportions; they never ask which kind of mark it is, except where a kind places it
+// otherwise - a QR code is placed by rules of its own (the full height beside the text, a row of its own, the centre),
+// with no frame and nothing else within its light margin.
 // a library icon's unit is the side of its square box, exactly as the shapes always laid it, so its svg stays the same
 export type Mark = {
-  kind: 'icon' | 'art'
+  kind: 'icon' | 'art' | 'qr'
   w: number // its width at unit 1
   inkH(s: number): number // the height of its ink at unit s
   fit(bw: number, bh: number): number // the unit it is drawn at in a box bw wide and bh high: the biggest that fits
   svg(x: number, top: number, s: number): string // drawn at unit s: x = its centre, top = where its ink starts
+  min: number // the smallest unit it may be drawn at: a lay that gives it less does not fit (Laid.short). 0 = any
+  quiet(s: number): number // the light margin around it at unit s, where no other ink may stand. 0 = none
 }
 
-// the form's mark: its attached drawing when that is loaded, else its library icon. null = none (a drawing that is
-// not loaded draws nothing: the stamp is not orderable, art.ts lostArt)
+// the form's mark: its QR code, else its attached drawing when that is loaded, else its library icon. null = none (a
+// drawing that is not loaded draws nothing: the stamp is not orderable, art.ts lostArt; a text too long for a QR code
+// draws none either: index.ts held)
 export function markOf(form: Form): Mark | null {
+  if (form.qr) {
+    const c = qrCodeOf(form.qr)
+    return c ? qrMark(c) : null
+  }
   if (form.art) {
     const a = artOf(form.art)
     return a ? artMark(a) : null
   }
   if (!iconOf(form)) return null
-  return { kind: 'icon', w: 1, inkH: (s) => iconInkH(form, s), fit: (bw, bh) => Math.min(bw, bh), svg: (x, top, s) => iconSvg(form, x, top, s) }
+  return { kind: 'icon', w: 1, inkH: (s) => iconInkH(form, s), fit: (bw, bh) => Math.min(bw, bh), svg: (x, top, s) => iconSvg(form, x, top, s), min: 0, quiet: () => 0 }
 }
 
 // an attached drawing: its unit is its width. filled with the ink, its holes by even-odd as the editor fills a traced
@@ -123,7 +135,111 @@ function artMark(a: Art): Mark {
       const k = +n(s) // the scale exactly as the transform writes it
       return `<g transform="translate(${n(x - k / 2)} ${n(top)}) scale(${k})"><path d="${a.d}" fill-rule="evenodd"/></g>`
     },
+    min: 0,
+    quiet: () => 0,
   }
+}
+
+// ---- the QR code ----
+
+// the smallest module of a QR code on a stamp, in mm. AN ASSUMPTION until the owner prints a QR stamp and a phone reads
+// it: rubber spreads the ink a little, so a module much smaller than this may close up. a text whose smallest version
+// needs a smaller module on a size is not orderable there (the walk moves on to a bigger size). every stroke rule of
+// 0.2 mm (MIN_STROKE) holds at this size anyway: a module is two of them
+export const QR_MIN_MODULE = 0.4
+// the light margin a QR code needs around it, in modules (the standard's quiet zone): no other ink within it. the
+// stamp's own edge counts as light - beyond it is paper
+export const QR_QUIET = 4
+// how far the code keeps from the stamp's edge, in mm: on a 14x14 stamp it leaves a side of 12.4 mm
+export const QR_EDGE = 0.8
+
+// what the customer is told about the code (card.ts blockOf)
+export const QR_ASK = 'כתבו את הקישור שיהיה ב-QR.'
+export const QR_LONG = 'הקישור ארוך מדי לחותמת: קצרו אותו.'
+export const QR_LONG_HERE = 'הקישור ארוך מדי למידה הזו: קצרו אותו או בחרו מידה גדולה יותר.'
+
+// the codes of the texts drawn lately: one card lays the same code many times
+const codes = new Map<string, QrCode | null>()
+
+// the QR code of a text, null = too long for any version the encoder makes
+export function qrCodeOf(text: string): QrCode | null {
+  if (!codes.has(text)) {
+    codes.set(text, qrEncode(text))
+    while (codes.size > 64) codes.delete(codes.keys().next().value!)
+  }
+  return codes.get(text)!
+}
+
+// a module's side as the transform writes it (hundredths of a unit), never over the box
+function moduleOf(side: number, modules: number) {
+  return Math.floor((side / modules) * 100 + 1e-9) / 100
+}
+
+// the code's unit is its side, without the light margin. it fits a box as a square of whole hundredths of a unit per
+// module, so the drawing's coordinates are exact
+function qrMark(code: QrCode): Mark {
+  const m = code.size
+  return {
+    kind: 'qr',
+    w: 1,
+    inkH: (s) => s,
+    fit: (bw, bh) => moduleOf(Math.min(bw, bh), m) * m,
+    svg: (x, top, s) => qrSvg(code, x - s / 2, top, moduleOf(s, m)),
+    min: m * QR_MIN_MODULE * U,
+    quiet: (s) => (s * QR_QUIET) / m,
+  }
+}
+
+// the dark modules as rectangles in module units: each row's runs, a run that repeats in the rows under it merged into
+// one taller rectangle. all of them wound the same way in ONE path, filled nonzero: neighbouring modules share their
+// edges exactly, so nothing shows between them
+export function qrPath(dark: boolean[][]): string {
+  const size = dark.length
+  type Box = { x0: number; x1: number; y0: number }
+  let open = new Map<string, Box>()
+  const boxes: [number, number, number, number][] = []
+  for (let y = 0; y <= size; y++) {
+    const runs = new Map<string, Box>()
+    if (y < size) {
+      for (let x = 0; x < size; ) {
+        if (!dark[y][x]) {
+          x++
+          continue
+        }
+        const x0 = x
+        while (x < size && dark[y][x]) x++
+        runs.set(`${x0},${x}`, { x0, x1: x, y0: y })
+      }
+    }
+    for (const [k, b] of open) if (!runs.has(k)) boxes.push([b.x0, b.y0, b.x1, y])
+    const next = new Map<string, Box>()
+    for (const [k, r] of runs) next.set(k, open.get(k) ?? r)
+    open = next
+  }
+  boxes.sort((a, b) => a[1] - b[1] || a[0] - b[0])
+  return boxes.map(([x0, y0, x1, y1]) => `M${x0} ${y0}H${x1}V${y1}H${x0}Z`).join('')
+}
+
+// the code drawn with its top left corner at x0, y0 and modules of side m: the path in module units, placed and scaled
+// by its group. fill-rule written out: it is what tells the code apart in a drawing (qrPlace)
+function qrSvg(code: QrCode, x0: number, y0: number, m: number) {
+  return `<g transform="translate(${n(x0)} ${n(y0)}) scale(${n(m)})"><path d="${qrPath(code.dark)}" fill-rule="nonzero"/></g>`
+}
+
+const QR_DRAWN = /<g transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)"><path d="([MHVZ\d ]+)" fill-rule="nonzero"\/><\/g>/
+
+// where a drawing has its QR code, read back from the drawing itself: the top left corner and the module side in svg
+// units, and the modules on a side. null = no code in it
+export function qrPlace(svg: string): { x: number; y: number; m: number; n: number } | null {
+  const got = QR_DRAWN.exec(svg)
+  if (!got) return null
+  const nums = got[4].match(/\d+/g)!.map(Number)
+  return { x: Number(got[1]), y: Number(got[2]), m: Number(got[3]), n: Math.max(...nums) }
+}
+
+// a mark drawn at unit s is not under its smallest side
+export function bigEnough(mark: Mark, s: number) {
+  return s >= mark.min - 1e-6
 }
 
 // an ellipse walked by arc length: s = 0 at the top, growing clockwise. nx, ny = the outward normal

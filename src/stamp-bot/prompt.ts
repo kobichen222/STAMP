@@ -4,7 +4,7 @@
 // or a free line - or answers "written" for a stamp that is none of the templates.
 // the model runs with no thinking tokens, so each prompt is short, concrete and leans on its examples
 import { sourceLines } from './check'
-import { asks, cleanForm, FRAME_KINDS, getTemplate, lockedLook, WRITTEN,type Form, type Kind, type Level, type Phone, type SlotDef, type Template } from './form'
+import { asks, cleanForm, FRAME_KINDS, getTemplate, lockedLook, QR_MAX, WRITTEN,type Form, type Kind, type Level, type Phone, type SlotDef, type Template } from './form'
 import { ICONS, ICON_NAMES } from './icons'
 import { INK_COLORS } from '@/designer/types'
 import { ICON_POS_LABELS, INK_NAMES, KINDS, KIND_NAMES, sizeName } from './kinds'
@@ -19,7 +19,7 @@ export const HISTORY = 6 // messages before the new one that go with a request
 export type Extracted = {
   text: string[] | null // ALL the lines of the stamp after this message, in the customer's words; null = content unchanged
   fields: string[] | null // ALL the hand-fill labels after this message (תאריך, חתימה); null = unchanged
-  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'frame' | 'icon' | 'iconPos' | 'iconSize' | 'family'>>
+  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'frame' | 'icon' | 'iconPos' | 'iconSize' | 'family' | 'qr'>>
   exact: boolean // the customer asked for these exact lines in this exact order
   confirm: boolean // the customer confirmed the number the last message asked about
   say: string // only when nothing on the stamp changes: an answer to a question, or why a look is impossible
@@ -30,8 +30,9 @@ export type Placed = { tmpl: string; slots: Record<string, string>; tail: { addr
 
 // the keys of the look station 1 may ask to change
 // family = a product family of the catalog (families.ts), named by the customer. frame = the frame of a kind whose frame
-// is the customer's choice (form.ts FRAME_KINDS) - the same field the card's frame button sets
-export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'frame', 'icon', 'iconPos', 'iconSize', 'family'] as const
+// is the customer's choice (form.ts FRAME_KINDS) - the same field the card's frame button sets. qr = the text of the
+// stamp's QR code, kept only when the customer wrote it verbatim (turn.ts)
+export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'frame', 'icon', 'iconPos', 'iconSize', 'family', 'qr'] as const
 
 function indent(rows: string[]) {
   return rows.map((r) => `  ${r}`).join('\n')
@@ -202,6 +203,7 @@ ${sizes}
 ${iconPos}
      right/left = beside the text, top/bottom = on a row of its own above/below the text; on a seal: center = in the middle above its text, bottom = under the center text, sides = on the ring left and right
   "iconSize": the size of the icon or the attached logo: "s" | "m" | "l"
+  "qr": "" (none) or the link or text the customer wants as a QR code on the stamp, copied exactly as typed, character for character (at most ${QR_MAX} characters). It is not a line of the stamp: it is printed as a line too only when the customer asks to print it. The words QR, קיו אר, ברקוד are words about the order
 
 # The customer's own logo
 A logo, a signature or a finished stamp file is attached by the customer with the card's button "צירוף לוגו או חתימה". You never attach or remove one - you only move it ("iconPos") and size it ("iconSize") when the customer asks.

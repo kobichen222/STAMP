@@ -250,6 +250,42 @@ function StampMarkRow({ stamp, busy, onMark }: { stamp: Stamp; busy: boolean; on
 }
 
 /**
+ * The row "קוד QR": where the code stands on this kind (beside the text, over it or under it), as chips like the other
+ * rows. Its size is not a choice: the code is always as big as its place lets it be. Picking one redraws the stamp, no
+ * bot call. Not shown when the kind has one place for it.
+ */
+function StampQrRow({ stamp, busy, onMark }: { stamp: Stamp; busy: boolean; onMark: (pos: string, size: string) => void }) {
+  const id = useId();
+  const places = stamp.qr?.places ?? [];
+  if (places.length < 2) return null;
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>קוד QR</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {places.map((p) => (
+          <label key={p.key} className="cursor-pointer has-[:disabled]:cursor-default">
+            <input
+              type="radio"
+              name={`${id}-qr`}
+              value={p.key}
+              checked={p.on}
+              onChange={() => {
+                if (!p.on) onMark(p.key, '');
+              }}
+              aria-label={p.label}
+              className="peer sr-only"
+            />
+            <span aria-hidden="true" className={RADIO_CHIP}>
+              {p.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
  * The card's type, style, model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
  * Low and wide: every model is a chip in one wrapping row, then the ink swatches, the frame toggle and the quantity share one row.
  */
@@ -293,7 +329,8 @@ export function StampOptions({
   const typed = (stamp.types?.length ?? 0) >= 2;
   const styled = (stamp.styles?.length ?? 0) >= 2;
   const marked = (stamp.mark?.places.length ?? 0) > 0;
-  const above = typed || styled || marked; // a row stands over the model row
+  const placed = (stamp.qr?.places.length ?? 0) >= 2;
+  const above = typed || styled || marked || placed; // a row stands over the model row
 
   return (
     <div className="mt-3 sm:mt-0">
@@ -306,6 +343,11 @@ export function StampOptions({
       {marked && (
         <div className={typed || styled ? 'mt-3.5' : ''}>
           <StampMarkRow stamp={stamp} busy={busy || inking} onMark={onMark} />
+        </div>
+      )}
+      {placed && (
+        <div className={typed || styled || marked ? 'mt-3.5' : ''}>
+          <StampQrRow stamp={stamp} busy={busy || inking} onMark={onMark} />
         </div>
       )}
       {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}
@@ -418,6 +460,13 @@ export function StampOptions({
         )}
       </div>
       {discount && <p className="mt-1.5 text-xs leading-[18px] text-muted">{discount}</p>}
+      {/* What the QR code holds, as the customer wrote it: the one thing on the stamp that cannot be checked by looking
+          at the drawing. A long link breaks anywhere rather than widen the card. */}
+      {stamp.qr && (
+        <p className="mt-3.5 text-sm text-muted [overflow-wrap:anywhere]">
+          קוד QR: <bdi dir="ltr">{stamp.qr.text}</bdi>
+        </p>
+      )}
     </div>
   );
 }

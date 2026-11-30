@@ -15,6 +15,7 @@ import {
   LIMITS,
   lockedLook,
   oddIds,
+  qrText,
   templatesFor,
   untied,
   WRITTEN,
@@ -31,8 +32,9 @@ import { unprintable } from './glyphs'
 import { quotes } from './norm'
 import { isIcon } from './icons'
 import { INKS, KINDS, KIND_NAMES, sizeName } from './kinds'
-import { familyByKey, familyOf, familySurfaces, kindOn, layoutTakes, productSurface, surfaceName } from './families'
+import { QR_FAMILY, familyByKey, familyOf, familySurfaces, kindOn, layoutTakes, productSurface, surfaceName } from './families'
 import { extractRequest, HISTORY, LOOK_KEYS, placeRequest, type Extracted, type Placed, type Said } from './prompt'
+import { walkedKind } from './draw'
 
 export type Outcome = 'ok' | 'look' | 'chat' | 'none' | 'unread'
 // ok = content placed (maybe with a look change). look = only the look changed. chat = nothing changed, Extracted.say
@@ -58,6 +60,7 @@ const SAY = {
   change: 'עדכנתי את החותמת.',
   look: 'עדכנתי את המראה.',
   written: 'הכנתי חותמת מהשורות שכתבת.',
+  made: 'הכנתי את החותמת.', // a new stamp with no line: its QR code alone
 }
 const made = (label: string) => `הכנתי חותמת בתבנית "${label}".`
 const leftOut = (words: string[]) => `לא נכנס לחותמת: ${words.join(', ')}.`
@@ -191,6 +194,12 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   const lock = getTemplate(form.tmpl)?.design.kind
   // a kind the old template forced (a status word) is not the new one's choice - the editor's setTmpl rule
   if (prev && prev.tmpl !== form.tmpl && getTemplate(prev.tmpl)?.design.kind && !lock) raw.kind = 'rect'
+  // the QR code: '' takes it off - and with it the QR stamps it put the stamp on, unless this message named them. a value
+  // was checked against the customer's own messages before (runTurn)
+  if (typeof r.qr === 'string') {
+    raw.qr = r.qr
+    if (!r.qr && prev?.qr && raw.family === QR_FAMILY && r.family !== QR_FAMILY) raw.family = ''
+  }
   // a family the customer named: one of the catalog's, or '' = none. naming another family than the chosen product's
   // lets the product go
   const named = r.family === '' || !!familyByKey(r.family)
@@ -228,7 +237,13 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   if (r.icon === '' || isIcon(r.icon)) raw.icon = r.icon as string
   if (def.iconPos.includes(r.iconPos as IconPos)) raw.iconPos = r.iconPos as IconPos
   if (r.iconSize === 's' || r.iconSize === 'm' || r.iconSize === 'l') raw.iconSize = r.iconSize
-  const out = cleanForm(raw)
+  let out = cleanForm(raw)
+  // a stamp that has just got its QR code, with no kind asked: the smallest QR stamp it fits, of any layout (a code
+  // alone on the small square, a code with two lines beside them on the rect one). from then on it stays in that layout
+  if (out.qr && out.qr !== prev?.qr && r.kind === undefined && !lock) {
+    const k = walkedKind(out)
+    if (k && k !== out.kind) out = cleanForm({ ...out, kind: k })
+  }
   // a kind change carries a color still at the old kind's default over to the new kind's default (today every kind's default is black, so this changes nothing until one differs)
   if (prev && out.kind !== prev.kind && r.color === undefined && out.color === prev.color && prev.color === KINDS[prev.kind].ink && !lockedLook(out).includes('color')) out.color = KINDS[out.kind].ink
   return out
@@ -364,6 +379,19 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   const prevText = sourceLines(prev)
   const prevFields = prev?.fields ?? []
   const theirs = [last.text, ...history.filter((m) => m.role === 'user').map((m) => m.text).reverse()] // the customer's messages, the new one first
+  // the QR code station 1 reports is kept only when it is the customer's own text: verbatim and case-sensitive in one of
+  // their messages of this conversation. a link one character off is another link, so anything else is dropped by code
+  // (the stamp keeps the code it had) and logged
+  let qrWhy = ''
+  if (typeof ex.look.qr === 'string' && ex.look.qr) {
+    const v = qrText(ex.look.qr)
+    if (v && theirs.some((m) => m.includes(v))) ex.look.qr = v
+    else {
+      qrWhy = `qr: not the customer's text verbatim: ${ex.look.qr.slice(0, 120)}`
+      delete ex.look.qr
+    }
+  }
+  const qrNew = !!ex.look.qr
   // the words that only say whose or what the stamp is for are taken off station 1's lines by code (check.ts forWhom).
   // a text with no word in it is no text: as if the content did not change
   const content = ex.text && forWhom(ex.text, theirs, prevText)
@@ -394,9 +422,10 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   // a first message with nothing to write on the stamp and no field to fill in: a question or a greeting gets its
   // answer. anything else (a look alone, or a message station 1 found nothing in) gets the unread sentence - there is no
   // stamp to lay a look on yet. a first message of hand-fill fields only is a stamp (below)
-  if (!prev && !text && !ex.fields?.length) return ex.say ? done('chat', null, ex.say) : refuse('unread', 'extract: no lines for a new stamp')
+  // a first message of a QR code alone is a stamp too
+  if (!prev && !text && !ex.fields?.length && !qrNew) return ex.say ? done('chat', null, ex.say) : refuse('unread', 'extract: no lines for a new stamp')
 
-  const changed = (!!text && !sameTokens(text, prevText)) || !sameTokens(fields, prevFields)
+  const changed = (!!text && !sameTokens(text, prevText)) || !sameTokens(fields, prevFields) || (!prev && qrNew)
   let form = prev
   let label = ''
   let left: string[] = []
@@ -479,7 +508,7 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.on !== prev.on)
   if (!changed && !looked && !add.length) {
     // nothing on the stamp changed: the model's answer, or - when it has none - the customer said nothing usable
-    return ex.say ? done('chat', prev, ex.say) : refuse('unread', 'extract: nothing changed and nothing to say')
+    return ex.say ? done('chat', prev, ex.say, qrWhy) : refuse('unread', ['extract: nothing changed and nothing to say', qrWhy].filter(Boolean).join('; '))
   }
   // CHECK OF THE MESSAGE: what the message holds that station 1 dropped is on no line check B read (check.ts dropped)
   // the family this message named is a word about the order: its name and its products' titles are not left out
@@ -487,10 +516,10 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   const order = fam ? [fam.label, ...fam.titles] : []
   left = [...new Set([...left, ...dropped(last.text, next, said, [...prevText, ...prevFields], order)])]
 
-  const head = changed ? (prev ? SAY.change : label ? made(label) : SAY.written) : looked ? SAY.look : ''
+  const head = changed ? (prev ? SAY.change : label ? made(label) : said.length || next.fields.length ? SAY.written : SAY.made) : looked ? SAY.look : ''
   // the part of the request that cannot be done (an effect that does not exist, an icon not in the list), in the model's words
   const cannot = ex.say.replace(/\s+/g, ' ').trim().slice(0, 200)
   const say = [head, cannot, ...add.map(kept), left.length ? leftOut(left) : '', needed(next)].filter(Boolean).join(' ')
-  const reason = [why, glued.length ? `extract: not copied in a row: ${glued.join(' | ')}` : '', left.length ? `left out: ${left.join(', ')}` : ''].filter(Boolean).join('; ')
+  const reason = [why, qrWhy, glued.length ? `extract: not copied in a row: ${glued.join(' | ')}` : '', left.length ? `left out: ${left.join(', ')}` : ''].filter(Boolean).join('; ')
   return done(changed ? 'ok' : 'look', next, say, reason, reason ? next.tmpl : '', left)
 }

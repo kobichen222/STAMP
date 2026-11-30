@@ -5,7 +5,7 @@
 // the model only picks a template and fills its slots. code sets the lines: the same form is always the same stamp.
 // whatever the model or the browser sends is untrusted - it becomes a Form only through cleanForm
 import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink, type Kind } from './kinds'
-import { drawableProduct, familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Surface } from './families'
+import { QR_FAMILY, drawableProduct, familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, markOf as productMark, productSurface, surfaceName, type Surface } from './families'
 import { isIcon } from './icons'
 import { isArtKey } from './art'
 import { quotes } from './norm'
@@ -105,6 +105,10 @@ export type Form = {
   // drawing itself is kept on the server under this key, never in the form. code carries it from turn to turn, the model
   // never sets or clears it: it only moves and sizes it, through iconPos and iconSize, as it does an icon
   art: string
+  // the link or text of the stamp's QR code (qr.ts), character for character; '' = none. the model reports it (a look
+  // key) and code keeps it only when the customer wrote it verbatim (turn.ts). it is the stamp's one mark, and a stamp
+  // with one is drawn and ordered on the QR products only (families.ts QR_FAMILY, order.ts orderableOn)
+  qr: string
 }
 
 // a line of the finished stamp. ph = a placeholder the customer still has to replace. parts: when set, text ===
@@ -140,6 +144,17 @@ export function str(v: unknown, max = LIMITS.text) {
   if (s.length <= max) return s
   const at = s.lastIndexOf(' ', max) // the last space at or before the limit: every word before it ends inside it
   return at > 0 ? s.slice(0, at) : s.slice(0, max) // one word longer than the limit is the only cut inside a word
+}
+
+// the text of a QR code as the form stores it: exactly the customer's characters - only control characters go and the
+// ends are trimmed. no quote marks read one way, no spaces collapsed, no cut: a link cut or changed by one character is
+// another link, so one longer than QR_MAX is not kept at all
+export const QR_MAX = 300
+
+export function qrText(v: unknown): string {
+  if (typeof v !== 'string') return ''
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()
+  return s.length <= QR_MAX ? s : ''
 }
 
 function strs(v: unknown, max: number) {
@@ -272,11 +287,17 @@ export function cleanForm(raw: unknown): Form {
   const d = tpl?.design ?? {}
   let kind = pick(d.kind ?? r.kind, KIND_NAMES, 'rect')
 
+  // the QR code: kept while the shop sells QR stamps (their family has a drawable product). a stamp with one is drawn
+  // in that family only: a product chosen in advance that is not a QR product is let go, and any other family named
+  const qrs = familyByKey(QR_FAMILY)
+  const qr = qrs ? qrText(r.qr) : ''
+
   // the product chosen in advance: kept while the bot can draw it, in a layout the kind allows (a status stamp stands
   // on a rect product; a template that fixes another kind than the product's drops it). it decides the kind, and the
   // one size the form may be pinned to. one that cannot be drawn now (hidden, removed) falls back to the automatic choice
   let on = ''
-  const product = drawableProduct(r.on)
+  const drawn = drawableProduct(r.on)
+  const product = drawn && (!qr || productMark(drawn) === 'qr') ? drawn : null
   const at = product && productSurface(product.slug)
   if (product && at) {
     const status = kind === 'status' && layoutTakes(at.kind, 'status')
@@ -289,7 +310,7 @@ export function cleanForm(raw: unknown): Form {
   // pinned in it is one of its surfaces, of the form's kind when two surfaces share a size (a round 30 and a square 30)
   let family = ''
   let pinned: Surface | null = null
-  const fam = on ? null : familyByKey(r.family)
+  const fam = on ? null : qr ? qrs : familyByKey(r.family)
   const fs = fam ? familySurfaces(fam, kind) : []
   if (fam && fs.length) {
     family = fam.key
@@ -304,12 +325,13 @@ export function cleanForm(raw: unknown): Form {
   const sizes = on && at ? [surfaceName(at)] : family ? (pinned ? [surfaceName(pinned)] : []) : def.sizes.map(sizeName)
   // a family walks surfaces of several kinds: an icon place of any kind is kept, and each surface takes it when it can
   const places = family ? ICON_PLACES : def.iconPos
-  // the stamp's ONE mark, the first of these that is set: a template's fixed icon (its '' included), an attached
-  // drawing, a library icon. the others are cleared - attaching a drawing clears the icon, and an icon is only taken
-  // while no drawing is attached. a hand-drawn icon ('custom' with a path) is not taken: nothing here can draw or make it
-  const art = d.icon === undefined && isArtKey(r.art) ? r.art : ''
+  // the stamp's ONE mark, the first of these that is set: a QR code, a template's fixed icon (its '' included), an
+  // attached drawing, a library icon. the others are cleared - attaching a drawing clears the icon, and an icon is only
+  // taken while no drawing is attached; while a QR is set neither is. a hand-drawn icon ('custom' with a path) is not
+  // taken: nothing here can draw or make it
+  const art = !qr && d.icon === undefined && isArtKey(r.art) ? r.art : ''
   const want = d.icon ?? r.icon
-  const icon = !art && isIcon(want) ? want : ''
+  const icon = !qr && !art && isIcon(want) ? want : ''
 
   return {
     tmpl,
@@ -324,7 +346,8 @@ export function cleanForm(raw: unknown): Form {
     size: pick(d.size ?? r.size, ['auto', ...sizes], 'auto'),
     // a style of the kind (draw/styles.ts); a look that is none of them - one that no longer exists - is the default
     look: styleOf(kind, str(d.look ?? r.look, 20)),
-    frame: FRAME_KINDS.includes(kind) || family ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
+    // a stamp with a QR has no frame: a frame beside the code would break the light margin it needs (draw/kit.ts)
+    frame: !qr && (FRAME_KINDS.includes(kind) || family) ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
     icon,
     iconPos: pick(d.iconPos ?? r.iconPos, places, def.iconPos[0]),
     iconSize: pick(d.iconSize ?? r.iconSize, ['s', 'm', 'l'] as const, 'm'),
@@ -332,6 +355,7 @@ export function cleanForm(raw: unknown): Form {
     on,
     family,
     art,
+    qr,
   }
 }
 

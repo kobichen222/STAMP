@@ -46,6 +46,12 @@ export type Stamp = {
   // a sample date there on screen only - it is never part of `svg`, which is hashed and becomes the production drawing.
   // missing = not a dater. its presence also says the stamp stands on a dater's body (Body.kind 'date')
   band?: { x: number; y: number; w: number; h: number }
+  // the stamp's QR code (stamp-bot/qr.ts). text = what it holds, exactly as the customer wrote it: the card shows it,
+  // since a code cannot be checked by looking at it. box = where the drawing has the code, as fractions of the stamp's
+  // width and height (x, y from its left and top edges), n = its modules on a side - both missing when no code could be
+  // drawn (the text is too long: the stamp is not orderable). places = where it may stand on this kind, by their Hebrew
+  // names, the current one on; [] = one place only. missing = the stamp has no QR code (and takes a logo instead)
+  qr?: { text: string; box?: { x: number; y: number; w: number; h: number }; n?: number; places: { key: string; label: string; on: boolean }[] }
   hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise

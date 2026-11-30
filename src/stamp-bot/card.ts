@@ -4,11 +4,12 @@ import crypto from 'node:crypto'
 import type { Body, Remedy, Stamp, StampMark, StampStyle, StampType } from './card-types'
 import { ART_LOST, isArtKey, lostArt } from './art'
 import { bodiesFor } from './bodies'
-import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
+import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, qrSurfaces, surfacesOf, withLays, type Drawn } from './draw'
+import { QR_ASK, QR_LONG, QR_LONG_HERE, U, qrPlace } from './draw/kit'
 import { dateWindow, rectFramed } from './draw/rect'
-import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, kindOn, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type KindLayout, type Layout, type ProductFamily, type Surface } from './families'
+import { LAYOUTS, QR_FAMILY, drawableProduct, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, kindOn, layoutOfKind, markOf as productMark, onBodies, productSurface, sameSurface, surfaceName, type KindLayout, type Layout, type ProductFamily, type Surface } from './families'
 import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, WRITTEN, type Block, type Form } from './form'
-import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type IconPos, type Ink } from './kinds'
+import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type IconPos, type Ink, type Kind } from './kinds'
 
 export const MAX_FORM = 8000 // as turn.ts reads a form from the browser
 
@@ -49,9 +50,11 @@ export function whyNot(form: Form, d: Drawn): string {
 export function blockOf(form: Form, d: Drawn): { why: string; remedy?: Remedy } {
   // an attached drawing that is not on the server (art.ts): drawn without it, never ordered so
   if (lostArt(form)) return { why: ART_LOST, remedy: { kind: 'art' } }
+  // a QR stamp with no link yet (a QR product chosen in advance, the QR family named): it is what the stamp is for
+  if (!form.qr && qrStamp(form)) return { why: QR_ASK, remedy: { kind: 'other' } }
   const blocks = structure(form)
-  // a mark alone is a stamp (a signature, a finished stamp file)
-  if (!blocks.length && !form.fields.length && !form.icon && !form.art) return { why: 'כתבו מה יופיע על החותמת.', remedy: { kind: 'other' } }
+  // a mark alone is a stamp (a signature, a finished stamp file, a QR code)
+  if (!blocks.length && !form.fields.length && !form.icon && !form.art && !form.qr) return { why: 'כתבו מה יופיע על החותמת.', remedy: { kind: 'other' } }
 
   // a needed slot left empty prints its label as a placeholder (form.ts fillLine): those labels, and the `ask` ones
   const missing = (blocks.some((b) => b.ph) ? needLabels(form, blocks) : []).concat(asks(form))
@@ -70,6 +73,13 @@ export function blockOf(form: Form, d: Drawn): { why: string; remedy?: Remedy } 
 
   // ok = false: the text is set under the readable size or in more rows than the size holds, or no look could hold it
   // at all (the drawer's empty fallback)
+  if (!d.ok && form.qr) {
+    // the QR code itself: too long for every QR stamp, or - on a product or a size the customer chose - for this one
+    const holds = qrSurfaces(form.qr)
+    if (!holds.length) return { why: QR_LONG, remedy: { kind: 'other' } }
+    const here = drawnSurface(form, d)
+    if ((form.on || form.size !== 'auto') && here && !holds.some((s) => sameSurface(s, here))) return { why: QR_LONG_HERE, remedy: { kind: 'dense', bigger: !!biggerSize(form, d) } }
+  }
   if (!d.ok) {
     // a product chosen in advance has one size: no bigger one to offer, the type row is the way out
     if (form.on) return { why: 'הטקסט צפוף מדי למוצר הזה: קצרו אותו או בחרו סוג אחר.', remedy: { kind: 'dense', bigger: false } }
@@ -203,13 +213,14 @@ function stampOf(raw: unknown): Stamp {
   const back = chosen(clean) && d.kind !== clean.kind ? cleanForm({ ...clean, kind: d.kind }) : null
   const form = back && drawForm(back).svg === d.svg ? back : clean
   const { why, remedy } = blockOf(form, d)
-  // the frame toggle: a plain rect stamp's (a dater has no frame)
-  const frame = d.kind === 'rect' && d.layout === 'rect' ? rectFramed(form) : null
+  // the frame toggle: a plain rect stamp's (a dater has no frame, nor a stamp with a QR code)
+  const frame = d.kind === 'rect' && d.layout === 'rect' && !form.qr ? rectFramed(form) : null
   const bodies = offered(form, d)
   const types = typesOf(form, d, bodies)
   const styles = stylesOf(form, d)
   const mark = markRow(form, d)
   const band = d.layout === 'date' ? bandOf(d.size) : null
+  const qr = qrRow(form, d)
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -222,6 +233,7 @@ function stampOf(raw: unknown): Stamp {
     ...(styles.length ? { styles } : {}),
     ...(mark ? { mark } : {}),
     ...(band ? { band } : {}),
+    ...(qr ? { qr } : {}),
     hash: drawingHash(d.svg),
     orderable: !why,
     why,
@@ -302,12 +314,44 @@ export function withArt(form: unknown, key: unknown, on?: unknown): Stamp | null
   return toStamp(key ? { ...raw, art: key, icon: '' } : { ...raw, art: '' })
 }
 
-// the attached drawing moved (pos: a place of the kind) or sized (size: 's' | 'm' | 'l'). cleanForm keeps what the kind
-// takes. null = a form that cannot be read
+// the attached drawing (or the QR code) moved (pos: a place of the kind) or sized (size: 's' | 'm' | 'l'; '' = as it
+// is). cleanForm keeps what the kind takes. null = a form that cannot be read
 export function remarked(form: unknown, pos: unknown, size: unknown): Stamp | null {
   const raw = rawForm(form)
   if (!raw || typeof pos !== 'string' || typeof size !== 'string') return null
-  return toStamp({ ...raw, iconPos: pos, iconSize: size })
+  return toStamp({ ...raw, iconPos: pos, iconSize: size || raw.iconSize })
+}
+
+// ---- the QR code (qr.ts): set and cleared by the customer's words only (turn.ts); placed here ----
+
+// the form is drawn for the QR stamps: a QR product chosen in advance, or their family
+function qrStamp(form: Form) {
+  const p = form.on ? drawableProduct(form.on) : null
+  return p ? productMark(p) === 'qr' : form.family === QR_FAMILY
+}
+
+// where a QR code may stand, by the shape it is laid with (draw/rect.ts, plain.ts, seal.ts): beside the text on a rect
+// stamp (and a status stamp, which stands on the rect QR stamp only), on a row over or under it on a square one, in the
+// centre of a seal - one place, no row
+const QR_PLACES: Record<Kind, IconPos[]> = { rect: ['right', 'left'], status: ['right', 'left'], square: ['top', 'bottom'], round: [] }
+
+// the card's QR data: the text the code holds, where the drawing has the code (read back from the drawing itself:
+// draw/kit.ts qrPlace) as fractions of the stamp's width and height with its modules on a side, and the places it may
+// stand in. null = no QR code on the form
+function qrRow(form: Form, d: Drawn): Stamp['qr'] | null {
+  if (!form.qr) return null
+  const at = qrPlace(d.svg)
+  const [w, h] = d.size.split('x').map(Number)
+  if (!at || !(w > 0) || !(h > 0)) return { text: form.qr, places: [] }
+  const side = at.m * at.n
+  const places = QR_PLACES[d.kind]
+  const on = places.includes(form.iconPos) ? form.iconPos : places[0]
+  return {
+    text: form.qr,
+    box: { x: at.x / (w * U), y: at.y / (h * U), w: side / (w * U), h: side / (h * U) },
+    n: at.n,
+    places: places.length > 1 ? places.map((p) => ({ key: p, label: ICON_POS_LABELS[p], on: p === on })) : [],
+  }
 }
 
 // ---- the type row: the same text in another kind or family ----
@@ -360,7 +404,7 @@ function typeLabel(key: string, fams: ProductFamily[]): string {
 // that locks the kind, or nothing to print
 export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   if (lockedLook(form).includes('kind')) return []
-  if (!structure(form).length && !form.fields.length && !form.icon && !form.art) return []
+  if (!structure(form).length && !form.fields.length && !form.icon && !form.art && !form.qr) return []
   const raw = JSON.parse(JSON.stringify(form)) as Record<string, unknown>
   const current = typeKey(form, d)
   const fams = families()
@@ -378,6 +422,9 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
       out.push({ key, label: label(key), from: cheapest(bodies), on: true })
       continue
     }
+    // the QR stamps take only a stamp with a QR code: a stamp with none is not offered on them (its text alone could
+    // not be ordered there)
+    if (!form.qr && key.split(':')[0] === QR_FAMILY) continue
     const next = typeRaw(raw, key)
     if (!next) continue
     const f = cleanForm(next)

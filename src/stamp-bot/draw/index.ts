@@ -5,8 +5,8 @@
 // never a live setting: the same form is always the same stamp. a form that chose a product walks that product's surface, or its family's (families.ts)
 import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
-import { familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Layout, type Surface } from '../families'
-import { minFont, readable, sheet, type Laid, type Shape } from './kit'
+import { QR_FAMILY, familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Layout, type Surface } from '../families'
+import { QR_LONG, minFont, qrCodeOf, readable, sheet, type Laid, type Shape } from './kit'
 import { ART_LOST, lostArt } from '../art'
 import { DATE, RECT } from './rect'
 import { ROUND } from './seal'
@@ -103,9 +103,11 @@ function looksOf(form: Form) {
 }
 
 // a form whose attached drawing is not loaded (art.ts) is drawn without it, and is never ok: a stamp never goes out
-// silently without its logo. every drawing that may be ordered passes through here
+// silently without its logo. nor without its QR code: a text too long for any code (qr.ts) draws none. every drawing
+// that may be ordered passes through here
 function held(form: Form, d: Drawn): Drawn {
-  return lostArt(form) ? { ...d, ok: false, warn: ART_LOST } : d
+  if (lostArt(form)) return { ...d, ok: false, warn: ART_LOST }
+  return form.qr && !qrCodeOf(form.qr) ? { ...d, ok: false, warn: QR_LONG } : d
 }
 
 export function drawForm(form: Form): Drawn {
@@ -240,4 +242,24 @@ export function showForm(raw: unknown): Shown {
     return { id: l.id, label: l.label, svg: p ? drawn(form, blocks, l.id, p).svg : '' }
   })
   return { svg: d.svg, size: d.size, look: d.look, warn: d.warn, route: form.tmpl === WRITTEN ? 'written' : 'catalog', form: JSON.stringify(form), looks, bad: badIds(form) }
+}
+
+// ---- the QR stamps ----
+
+// the surfaces of the QR stamps that hold the code of this text with nothing beside it, small to big: those where it
+// stands at its smallest module at least. [] = none (too long for every QR stamp, or no QR stamp is sold now)
+export function qrSurfaces(qr: string): Surface[] {
+  const fam = familyByKey(QR_FAMILY)
+  if (!fam || !qrCodeOf(qr)) return []
+  return fam.surfaces.filter((s) => drawOn(cleanForm({ tmpl: WRITTEN, qr, kind: kindOn(s.kind, 'rect') }), [s]).ok)
+}
+
+// the kind a form of a family comes out in when every surface of the family is walked, whatever its own kind: the
+// kind laid on the first surface that holds it (turn.ts gives a stamp that has just got its QR code the smallest QR
+// stamp it fits, of any layout). null = no family, a status stamp, or no surface holds it
+export function walkedKind(form: Form): Kind | null {
+  const fam = !form.on && form.family ? familyByKey(form.family) : null
+  if (!fam || form.kind === 'status') return null
+  const d = held(form, drawOn({ ...form, size: 'auto' }, fam.surfaces))
+  return d.ok ? d.kind : null
 }

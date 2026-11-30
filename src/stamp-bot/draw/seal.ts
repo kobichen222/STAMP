@@ -7,7 +7,7 @@ import { linePath, setLine, type Line } from '../glyphs'
 import { star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_STROKE, U, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { MIN_STROKE, U, bigEnough, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { STYLES } from './styles'
 
 export type Weight = Parameters<typeof setLine>[2]
@@ -400,6 +400,79 @@ function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
   return { body: rings + got.body, cap: got.cap, font: got.font, rows: got.rows }
 }
 
+// with text in the centre under a QR code, the share of its biggest side the code starts at before it gives room
+const QR_SHARE = 0.62
+
+// a seal with a QR code: its rings as on every seal, the head on the top arc and a detail on the bottom one as always,
+// and the code in the centre - with its light margin inside the free circle the ring leaves, so neither the ring nor
+// its inner line ever stands in that margin (the rings stay). any other line stands under the code, in the circle; the
+// code is then as big as leaves those lines readable, from QR_SHARE of its biggest side down to its smallest side
+function layQr(form: Form, blocks: Block[], size: StampSize, rings: string, cx: number, cy: number, a0: number, mark: Mark, floor: number): Laid {
+  const fields = form.fields.length > 0
+  const plan = place(blocks, true, fields)
+  let svg = rings
+  let r = a0 - 12
+  let ringCap = Infinity
+  let ringFont = Infinity
+  let ringRows = 0
+  if (plan.top || plan.bottom) {
+    const g = ring(form, null, plan.top, plan.bottom, false, cx, cy, a0, a0)
+    svg += g.svg
+    r = Math.min(g.ai, g.bi)
+    ringCap = g.cap
+    ringFont = g.font
+    ringRows = g.rows
+  }
+  const k = mark.quiet(1) // the light margin per unit of side
+  const most = mark.fit((r * Math.SQRT2) / (1 + 2 * k), (r * Math.SQRT2) / (1 + 2 * k))
+  const short = !bigEnough(mark, most)
+  if (!plan.center.length && !fields) {
+    const body = svg + mark.svg(cx, cy - most / 2, most)
+    const out = { body, cap: ringCap, font: ringFont, rows: ringRows }
+    return short ? { ...out, short } : out
+  }
+  const chord = (y: number) => 2 * Math.sqrt(Math.max(0, r * r - (y - cy) ** 2))
+  const maxCap = ringCap < Infinity ? ringCap * CENTER_OVER : r * 0.42
+  const texts = plan.center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts }))
+  // the code at side s as high in the circle as its margin lets it stand, and the lines in the circle under it
+  const at = (s: number): Laid => {
+    const half = s / 2 + mark.quiet(s)
+    const box = cy - Math.sqrt(Math.max(0, r * r - half * half)) // the top of the code's light margin
+    const code = mark.svg(cx, box + mark.quiet(s), s)
+    const y0 = box + 2 * half
+    const y1 = cy + r
+    const H = y1 - y0
+    const yc = (y0 + y1) / 2
+    const room = (d: number) => (d >= H / 2 ? 0 : Math.min(chord(yc - d), chord(yc + d)))
+    const lay = (list: Text[]): Tried => {
+      const items: Item[] = []
+      for (const t of list) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, SLOT))
+      for (const t of list) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, SLOT))
+      for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
+      const st = stack(items, cx, yc, room, maxCap)
+      return { body: st.body, cap: Math.min(st.cap, ringCap), font: Math.min(st.font, ringFont), rows: ringRows + list.length + form.fields.length }
+    }
+    if (!(H > 0)) return { body: svg + code, cap: 0, font: 0, rows: ringRows + texts.length + form.fields.length }
+    const got = bestSplit(form, texts, SLOT, floor, size.lines, room(0), lay)
+    return { ...got, body: svg + code + got.body }
+  }
+  if (short) return { ...at(most), short }
+  const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+  const least = mark.fit(mark.min, mark.min)
+  const start = Math.max(mark.fit(most * QR_SHARE, most * QR_SHARE), least)
+  const big = at(start)
+  if (fits(big) || start <= least || !fits(at(least))) return big
+  let lo = least
+  let hi = start
+  for (let i = 0; i < 12 && hi - lo > 1; i++) {
+    const mid = mark.fit((lo + hi) / 2, (lo + hi) / 2)
+    if (mid <= lo || mid >= hi) break
+    if (fits(at(mid))) lo = mid
+    else hi = mid
+  }
+  return at(lo)
+}
+
 function seal(): Shape {
   return {
     looks: STYLES.round,
@@ -427,6 +500,7 @@ function seal(): Shape {
       const a0 = A - edge
       const b0 = a0
       const floor = minFont(form.kind, size)
+      if (mark?.kind === 'qr') return layQr(form, blocks, size, body, cx, cy, a0, mark, floor)
       if (size.w < SMALL) return small(form, blocks, size, body, cx, cy, a0, floor)
 
       // one placement of the lines on the arcs: the ring, and the center area it leaves

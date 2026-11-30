@@ -4,7 +4,7 @@
 // one style each): the square in a single frame, the status stamp in a double one
 import type { StampSize } from '../kinds'
 import type { Block, Form } from '../form'
-import { MIN_STROKE, U, ink, markOf, minFont, n, type Laid, type Shape } from './kit'
+import { MIN_STROKE, QR_EDGE, U, bigEnough, ink, markOf, minFont, n, readable, type Laid, type Mark, type Shape } from './kit'
 import { BORDERS, ISIZE, MARGIN, bestSplit, fieldItem, iconItem, stack, textItem, type Item, type Sizes, type Text, type Tried } from './seal'
 import { STYLES, type StyleInfo } from './styles'
 
@@ -61,6 +61,8 @@ function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean):
       const word = texts.findIndex((t) => t.slot !== 'top')
       if (status && word >= 0 && texts[word].slot !== 'status' && texts[word].slot !== 'head') texts[word] = { ...texts[word], slot: 'status' }
       const mark = markOf(form)
+      // a QR code: no frame (it would stand in the code's light margin), laid by its own rule
+      if (mark?.kind === 'qr') return layQr(form, texts, size, mark, sizes, part, MARGIN * bs + pad)
       const pos = mark ? form.iconPos : null
       const hasText = texts.length + form.fields.length > 0
 
@@ -93,6 +95,76 @@ function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean):
       return { body: body + got.body, cap: got.cap, font: got.font, rows: got.rows }
     },
   }
+}
+
+// on a square stamp with text, the share of the height a QR code starts at before it gives room to the text
+const QR_SHARE = 0.6
+
+// a square (or status) stamp with a QR code and no frame. alone: the code in the middle, as big as the stamp lets it be.
+// with text: the code on a row of its own over the text (under it when the customer asked for the bottom), centred, as
+// big as leaves the text readable from QR_SHARE of the height down to its smallest side; the text past its light
+// margin. a wide stamp (a status stamp on the rect QR stamp) has the code beside the text, as a rect stamp has it.
+// inset = how far the text keeps from the stamp's edge
+function layQr(form: Form, texts: Text[], size: StampSize, mark: Mark, sizes: Sizes, part: { cap: number; air: number }, inset: number): Laid {
+  const w = size.w * U
+  const h = size.h * U
+  const e = QR_EDGE * U
+  const most = mark.fit(w - 2 * e, h - 2 * e)
+  if (!texts.length && !form.fields.length) {
+    const body = mark.svg(w / 2, (h - most) / 2, most)
+    return bigEnough(mark, most) ? { body, cap: Infinity, font: Infinity, rows: 0 } : { body, cap: Infinity, font: Infinity, rows: 0, short: true }
+  }
+  const floor = minFont(form.kind, size)
+  const maxCap = (h - 2 * inset) * part.cap
+  const rows = texts.length + form.fields.length
+  // the code drawn, and the text set in the box x0..x1, y0..y1 beside it
+  const withText = (code: string, x0: number, x1: number, y0: number, y1: number): Laid => {
+    const W = x1 - x0
+    const H = y1 - y0
+    if (!(H > 0) || !(W > 0)) return { body: code, cap: 0, font: 0, rows }
+    const room = (y: number) => (y >= H / 2 ? 0 : W)
+    const lay = (list: Text[]): Tried => {
+      const items: Item[] = []
+      for (const t of list) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, sizes))
+      for (const t of list) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, sizes))
+      for (const f of form.fields) items.push(fieldItem(form, f, 1))
+      const st = stack(items, (x0 + x1) / 2, (y0 + y1) / 2, room, maxCap, part.air, H / 2)
+      return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
+    }
+    const got = bestSplit(form, texts, sizes, floor, size.lines, W, lay)
+    return { ...got, body: code + got.body }
+  }
+  if (w > h) {
+    const left = form.iconPos === 'left'
+    const q = mark.quiet(most)
+    const x = left ? e : w - e - most
+    const got = withText(mark.svg(x + most / 2, (h - most) / 2, most), left ? Math.max(inset, x + most + q) : inset, left ? w - inset : Math.min(w - inset, x - q), inset, h - inset)
+    return bigEnough(mark, most) ? got : { ...got, short: true }
+  }
+  const bottom = form.iconPos === 'bottom'
+  // the code at side s, and the text set in what is left under it (or over it)
+  const at = (s: number): Laid => {
+    const q = mark.quiet(s)
+    const code = mark.svg(w / 2, bottom ? h - e - s : e, s)
+    return withText(code, inset, w - inset, bottom ? inset : e + s + q, bottom ? h - e - s - q : h - inset)
+  }
+  if (!bigEnough(mark, most)) return { ...at(most), short: true }
+  const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+  const least = mark.fit(mark.min, mark.min)
+  const start = Math.max(mark.fit(most, (h - 2 * e) * QR_SHARE), least)
+  const big = at(start)
+  if (fits(big) || start <= least) return big
+  // the biggest side between the smallest and the start at which the text holds (the code's own fit snaps each try)
+  let lo = least
+  let hi = start
+  if (!fits(at(lo))) return big
+  for (let i = 0; i < 12 && hi - lo > 1; i++) {
+    const mid = mark.fit((lo + hi) / 2, (lo + hi) / 2)
+    if (mid <= lo || mid >= hi) break
+    if (fits(at(mid))) lo = mid
+    else hi = mid
+  }
+  return at(lo)
 }
 
 export const SQUARE: Shape = plain(STYLES.square, 'single', SQUARE_SIZES, false)

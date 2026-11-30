@@ -64,6 +64,7 @@ export type Want = {
   iconPos?: string
   iconSize?: string
   family?: string // the product family the customer named (form.family, a key of stamp-bot/families.ts), '' = none
+  qr?: string // the text of the stamp's QR code (form.qr), character for character; '' = no code
 }
 export type Turn = { text: string; want: Want; edit?: (form: Form) => void }
 export type Case = { name: string; group: string; turns: Turn[] }
@@ -1033,4 +1034,11 @@ export const CASES: Case[] = [
   { name: 'family: a company date stamp', group: 'family', turns: [{ text: `חותמת תאריך לפיצוחים בעם בע"מ ${NUTS}`, want: { outcome: 'ok', family: 'cat-28', tmpl: 'company', has: [NUTS], fields: [], not: [/תאריך/] } }] },
   { name: 'family: a received dater', group: 'family', turns: [{ text: 'חותמת נתקבל תאריכון', want: { outcome: 'ok', family: 'cat-28', tmpl: 'status', kind: 'status', lines: ['נתקבל'], fields: [] } }] },
   { name: 'family: a hand-fill date is a field, not a dater', group: 'family', turns: [{ text: 'חותמת "נתקבל" עם מקום לתאריך', want: { outcome: 'ok', family: '', tmpl: 'status', kind: 'status', lines: ['נתקבל'], fields: ['תאריך'] } }] },
+  // the QR stamps (stage 4): the link is the code (form.qr), never a line, and code puts the stamp on the QR family. a
+  // link that is not the code is reported as left out (left), so left [] says it became the code. a code alone fits the
+  // small square; with two lines beside it, the rect one
+  { name: 'family: a QR stamp of a link', group: 'family', turns: [{ text: 'חותמת QR עם הקישור https://www.Stamp2Go.co.il/Menu?t=5', want: { outcome: 'ok', family: 'cat-36', kind: 'square', qr: 'https://www.Stamp2Go.co.il/Menu?t=5', lines: [], left: [] } }] },
+  { name: 'family: a QR stamp with two lines', group: 'family', turns: [{ text: 'חותמת עם קוד QR לאתר https://pizza-gefen.co.il ושתי שורות: פיצה הגפן, 03-5551234', want: { outcome: 'ok', family: 'cat-36', kind: 'rect', has: [/פיצה הגפן/, /03-?5551234/], left: [], not: [/https|QR/] } }] },
+  // a website the customer wants printed, with no word about a QR code, is a line of the stamp and no code
+  { name: 'family: a website line is printed, not a QR', group: 'family', turns: [{ text: 'חותמת לפיצה הגפן, www.pizza-gefen.co.il', want: { outcome: 'ok', family: '', qr: '', has: [/www\.pizza-gefen\.co\.il/] } }] },
 ]

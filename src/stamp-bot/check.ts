@@ -657,9 +657,10 @@ const digitsOf = (s: string) => s.replace(/\D/g, '')
 // removed or changed), when it is in station 1's lines (check B named it already), when it only labels a part, or when
 // it is in `order`: the names the turn read as words about the order, not about the stamp - the product family named in
 // this message and its products' titles, from the catalog (turn.ts). a number of the message that is in none of them is
-// still reported
+// still reported. the text of the stamp's QR code is on the stamp: a link (or a number) that became the code is not
+// reported, a second one that is on no line still is
 export function dropped(message: string, form: Form, said: string[], before: string[], order: string[] = []): string[] {
-  before = [...before, ...order]
+  before = [...before, ...order, ...(form.qr ? [form.qr] : [])]
   const words = plain(message).split(' ').filter(Boolean)
   const out: string[] = []
 

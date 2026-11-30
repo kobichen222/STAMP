@@ -31,14 +31,15 @@ function shapeOf(form: Form): Design['shape'] {
 // ONE answer to "may this drawing of this form be ordered on this product" - botLine, botDrawing and so the checkout's
 // assertBotLine all ask it, so a crafted request cannot put a drawing on a body it was not drawn for. the size and the
 // layout must be the product's; same size and layout is not enough: a dater takes only a drawing laid around its date
-// window (drawn.layout 'date', which no other product's layout is), and a QR product only a stamp with a QR mark - the
-// bot draws none yet, so nothing it draws goes on one. a stamp drawn for a chosen product goes on that product or
-// another of its family on the same surface; one drawn in a family, on a product of that family
+// window (drawn.layout 'date', which no other product's layout is), and a QR product only a stamp with a QR code - and a
+// stamp with a QR code goes on a QR product only (the owner's decision: the same surfaces are sold without a QR for
+// much less). a stamp drawn for a chosen product goes on that product or another of its family on the same surface;
+// one drawn in a family, on a product of that family
 export function orderableOn(form: Form, drawn: Drawn, product: Product): boolean {
   const model = designerModelForProduct(product)
   const wh = dims(drawn.size)
   const layout = productLayout(product)
-  if (!model || !wh || !layout || markOf(product) === 'qr') return false
+  if (!model || !wh || !layout || (markOf(product) === 'qr') !== !!form.qr) return false
   if (Math.abs(model.width - wh[0]) > 0.01 || Math.abs(model.height - wh[1]) > 0.01) return false
   if (model.shape !== (drawn.kind === 'round' ? 'round' : 'rect') || layout !== drawn.layout) return false
   if (form.on && product.slug !== form.on && !familyOf(form.on)?.slugs.includes(product.slug)) return false

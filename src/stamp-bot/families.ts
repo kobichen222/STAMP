@@ -29,7 +29,9 @@ export type Surface = { kind: Layout; size: StampSize }
 // which the model reads next to the label so a customer who uses any of them is understood
 export type ProductFamily = { key: string; id: number; label: string; name: string; surfaces: Surface[]; slugs: string[]; titles: string[] }
 
-const QR_CATEGORY = 36 // the QR stamps: drawn from stage 4 on, with a QR mark
+const QR_CATEGORY = 36 // the QR stamps: a stamp with a QR code (form.qr) is ordered on them only, and they take only one
+// the family of the QR stamps: a form with a QR is drawn in it, whatever else it named (form.ts cleanForm)
+export const QR_FAMILY = `cat-${QR_CATEGORY}`
 
 const name = (s: StampSize) => `${s.w}x${s.h}`
 
@@ -54,10 +56,9 @@ export function productLayout(p: Product): Layout | null {
 }
 
 // the bot can draw this product: visible, priced, with a stamp area, in a layout the drawer has (a dater in the date
-// layout). a QR stamp waits for the QR mark (stage 4)
+// layout; a QR product with the code as the stamp's mark: draw/kit.ts markOf)
 function canDraw(p: Product | undefined): p is Product {
   if (!p || p.hidden || typeof p.price !== 'number' || !(p.price > 0)) return false
-  if (markOf(p) === 'qr') return false
   return layoutOf(p) !== null
 }
 

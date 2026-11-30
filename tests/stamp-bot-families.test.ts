@@ -55,9 +55,9 @@ const BEFORE: Record<string, string> = {
 };
 
 describe('the families come from the catalog', () => {
-  it('PRINT S, the daters, the pens, the books stamps and the wedding stamp, each named for the screen', () => {
+  it('PRINT S, the daters, the pens, the books stamps, the wedding stamp and the QR stamps, each named for the screen', () => {
     const got = Object.fromEntries(families().map((f) => [f.key, f.label]));
-    expect(got).toEqual({ 'cat-25': 'PRINT S', 'cat-28': 'חותמת תאריך', 'cat-30': 'עט חותמת', 'cat-31': 'חותמת לספרים', 'cat-33': 'חותמת חתונה' });
+    expect(got).toEqual({ 'cat-25': 'PRINT S', 'cat-28': 'חותמת תאריך', 'cat-30': 'עט חותמת', 'cat-31': 'חותמת לספרים', 'cat-33': 'חותמת חתונה', 'cat-36': 'חותמת QR' });
   });
 
   it('the surfaces of a family are its products sizes, small to big, with the rows their pages promise', () => {
@@ -102,7 +102,9 @@ describe('every product of the catalog', () => {
   for (const p of products) {
     if (drawable(p.slug)) {
       it(`${p.title}: a word pinned to it draws, orders and builds production geometry`, () => {
-        const form = word(p.slug);
+        // a QR product takes only a stamp with a QR code (stage 4): its sample is a code alone (the small one holds no
+        // text beside its code)
+        const form = markOf(p) === 'qr' ? cleanForm({ tmpl: 'written', on: p.slug, qr: 'https://stamp2go.co.il' }) : word(p.slug);
         expect(form.on).toBe(p.slug);
         const d = drawForm(form);
         expect(d.ok).toBe(true);
@@ -380,9 +382,9 @@ describe('the turn', () => {
 
   it('a new stamp takes the product the visitor came from, when the bot can draw it', async () => {
     expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, PRINT_S)).form!.on).toBe(PRINT_S);
-    // a dater is drawn since stage 3; a QR stamp is not yet
+    // a dater is drawn since stage 3, a QR stamp since stage 4
     expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, DATER)).form!.on).toBe(DATER);
-    expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, 'חותמת-qr-דגם-1438')).form!.on).toBe('');
+    expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, 'חותמת-qr-דגם-1438')).form!.on).toBe('חותמת-qr-דגם-1438');
     expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, 'no-such-product')).form!.on).toBe('');
   });
 
