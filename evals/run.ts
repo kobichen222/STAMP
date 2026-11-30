@@ -168,7 +168,7 @@ function dryReport(): Report {
     ok: true,
     orderable: true,
     why: '',
-    tries: [{ size: '47x18', w: 47, h: 18, maxRows: 5, easy: 5, rows: 2, capMm: 2.4, fits: true, why: '', bodies: ['פרינט 30'] }],
+    tries: [{ size: '47x18', w: 47, h: 18, maxRows: 5, easy: 5, rows: 2, capMm: 2.4, fits: true, why: '', bodies: ['מלבן 30'] }],
     lines: structure(DRY_FORM).map((b) => ({ text: b.text, slot: b.slot, ph: !!b.ph, capMm: 2.4, pt: 10, narrow: 1 })),
     minCapMm: 2.4,
     minPt: 10,

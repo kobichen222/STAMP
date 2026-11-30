@@ -55,15 +55,15 @@ export async function enlargeStamp(form: string): Promise<Stamp | null> {
   return biggerStamp(form)
 }
 
-// a model chip of another size than the one drawn ("פרינט 20" on a stamp drawn on 47x18): the same text redrawn in the
-// size of that body, no model call. null = the form cannot be read or the text is not offered in that size
+// a body chip of the row "חותמת" of another size than the one drawn ("מלבן 20" on a stamp drawn on 47x18): the same
+// text redrawn in the size of that body, no model call. null = the form cannot be read or the text is not offered in that size
 // kind = the layout of that body's size, for a family whose sizes are of several layouts (a round 30 and a square 30)
 export async function sizeStamp(form: string, size: string, kind?: string): Promise<Stamp | null> {
   await ready(form)
   return resized(form, size, kind)
 }
 
-// a chip of the row "סוג החותמת": the same text redrawn in that kind or product family, no model call (card.ts
+// a type chip of the row "חותמת": the same text redrawn in that kind or product family, no model call (card.ts
 // retyped). null = the form cannot be read, the kind is locked by the template, or no such type
 export async function typeStamp(form: string, key: string): Promise<Stamp | null> {
   await ready(form)

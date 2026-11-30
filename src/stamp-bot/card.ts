@@ -7,7 +7,7 @@ import { bodiesFor } from './bodies'
 import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, qrSurfaces, surfacesOf, withLays, type Drawn } from './draw'
 import { QR_ASK, QR_LONG, QR_LONG_HERE, U, qrPlace } from './draw/kit'
 import { dateWindow, rectFramed } from './draw/rect'
-import { LAYOUTS, QR_FAMILY, drawableProduct, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, kindOn, layoutOfKind, markOf as productMark, onBodies, productSurface, sameSurface, surfaceName, type KindLayout, type Layout, type ProductFamily, type Surface } from './families'
+import { LAYOUTS, QR_FAMILY, cardName, drawableProduct, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, kindOn, layoutOfKind, markOf as productMark, onBodies, productSurface, sameSurface, surfaceName, type KindLayout, type Layout, type ProductFamily, type Surface } from './families'
 import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, WRITTEN, type Block, type Form } from './form'
 import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type IconPos, type Ink, type Kind } from './kinds'
 
@@ -354,7 +354,7 @@ function qrRow(form: Form, d: Drawn): Stamp['qr'] | null {
   }
 }
 
-// ---- the type row: the same text in another kind or family ----
+// ---- the types of the row "חותמת": the same text in another kind or family ----
 
 // the type keys: a kind ('rect' | 'round' | 'square'); a family's key when all its surfaces are of one layout; a
 // family's key and a layout ('cat-31:square') when it has surfaces of several - each layout of it is a type of its own
@@ -389,27 +389,41 @@ function typeKey(form: Form, d: Drawn): string {
 
 const KIND_LABEL = (k: KindLayout) => KINDS[k].label
 
-// a type's name: the kind's; the family's; for a layout of a family of several, the family's and the kind's
-function typeLabel(key: string, fams: ProductFamily[]): string {
-  if ((LAYOUTS as string[]).includes(key)) return KIND_LABEL(key as KindLayout)
+// the product the card selects on a drawing: the first offered body of the size and layout drawn, else the first offered
+// body - as the card itself picks one (components/home/stamp-card-logic.ts pickBody and drawnHere). undefined = none
+function selected(bs: Body[], d: Drawn): Body | undefined {
+  return bs.find((b) => b.size === d.size && (b.kind ?? d.layout) === d.layout) ?? bs[0]
+}
+
+// a type's chip text: for a kind, the short name of the product the card selects in it ("עגול 40"), else the kind's
+// name; for a family, its card name (families.ts cardName); for a layout of a family of several, that and the kind's
+function typeLabel(key: string, fams: ProductFamily[], b: Body | undefined): string {
+  if ((LAYOUTS as string[]).includes(key)) return b?.short ?? KIND_LABEL(key as KindLayout)
   const [fk, layout] = key.split(':')
   const f = fams.find((x) => x.key === fk)
   if (!f) return key
-  return layout && (LAYOUTS as string[]).includes(layout) ? `${f.label} ${KIND_LABEL(layout as KindLayout)}` : f.label
+  const name = cardName(f)
+  return layout && (LAYOUTS as string[]).includes(layout) ? `${name} ${KIND_LABEL(layout as KindLayout)}` : name
 }
 
-// the row "סוג החותמת": the kinds rect, round and square and every family, each listed when the same text draws ok in
-// it in its default look (so a click draws exactly what was weighed) and its drawing is not one already listed; the
-// current type always, first in its place. from = the cheapest product the text is offered on there. [] = a template
-// that locks the kind, or nothing to print
+// the types of the row "חותמת", listed after the bodies of the current type: the kinds rect, round and square and every
+// family, each listed when the same text draws ok in it in its default look (so a click draws exactly what was weighed)
+// and its drawing is not one already listed; the current type always, first in its place. label and price are of the
+// product the card selects once the stamp is of the type (selected). a dater is a different product, offered only to a
+// stamp that asks for a date: the daters' family is listed for a status stamp or one with a hand-fill line for a date
+// (docs/HOME_PAGE.md: the dater is offered in the row to the customer who asked for a place for a date). [] = a
+// template that locks the kind, or nothing to print
 export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   if (lockedLook(form).includes('kind')) return []
   if (!structure(form).length && !form.fields.length && !form.icon && !form.art && !form.qr) return []
   const raw = JSON.parse(JSON.stringify(form)) as Record<string, unknown>
   const current = typeKey(form, d)
   const fams = families()
-  const cheapest = (bs: Body[]) => (bs.length ? Math.min(...bs.map((b) => b.price)) : 0)
-  const label = (key: string) => typeLabel(key, fams)
+  const entry = (key: string, bs: Body[], at: Drawn, on: boolean): StampType => {
+    const b = selected(bs, at)
+    return { key, label: typeLabel(key, fams, b), price: b?.price ?? 0, on }
+  }
+  const asksDate = form.kind === 'status' || form.fields.some((x) => x.includes('תאריך'))
   const seen = new Set([d.svg])
   const out: StampType[] = []
   const keys = typeKeys(fams)
@@ -419,12 +433,15 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   const mine = keys.filter((k) => k !== current && k.split(':')[0] === fk && !(LAYOUTS as string[]).includes(k))
   for (const key of [...mine, ...keys.filter((k) => !mine.includes(k))]) {
     if (key === current) {
-      out.push({ key, label: label(key), from: cheapest(bodies), on: true })
+      out.push(entry(key, bodies, d, true))
       continue
     }
     // the QR stamps take only a stamp with a QR code: a stamp with none is not offered on them (its text alone could
     // not be ordered there)
     if (!form.qr && key.split(':')[0] === QR_FAMILY) continue
+    // the daters: only to a stamp that asks for a date (above)
+    const kf = fams.find((x) => x.key === key.split(':')[0])
+    if (kf && !asksDate && familyLayouts(kf).includes('date')) continue
     const next = typeRaw(raw, key)
     if (!next) continue
     const f = cleanForm(next)
@@ -435,12 +452,12 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
     const bs = offered(f, c)
     if (!bs.length) continue
     seen.add(c.svg)
-    out.push({ key, label: label(key), from: cheapest(bs), on: false })
+    out.push(entry(key, bs, c, false))
   }
   return out.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key))
 }
 
-// a type of the row clicked: the same text redrawn in that kind or family, no model call - the chosen product let go,
+// a type of the row "חותמת" clicked: the same text redrawn in that kind or family, no model call - the chosen product let go,
 // the size automatic, the default look. null = a form that cannot be read, a template that locks the kind, an unknown key
 export function retyped(form: unknown, key: unknown): Stamp | null {
   const raw = rawForm(form)
@@ -450,7 +467,7 @@ export function retyped(form: unknown, key: unknown): Stamp | null {
   return next ? toStamp(next) : null
 }
 
-// the same text redrawn for a body of another size the card offers ("פרינט 20" on a stamp drawn on 47x18), no model
+// the same text redrawn for a body of another size the card offers ("מלבן 20" on a stamp drawn on 47x18), no model
 // call: pinned to that size, or let loose again ('auto') when it is the size the card draws by itself. null = a form
 // that cannot be read, or a size this text is not offered in. kind = the layout of that body's size, for a family
 // whose sizes are of several layouts; unset = the stamp's own

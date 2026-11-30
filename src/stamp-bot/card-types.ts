@@ -3,15 +3,18 @@
 import type { Design } from '@/designer/types'
 
 // one body the customer can order the stamp on: a catalog product whose stamp area is `size`
-// short = the name on the card's chip, size = '38x14'. kind = the layout of that size ('rect' | 'round' | 'square'),
+// short = the name on the card's chip in the row "חותמת" ("מלבן 30"), size = '38x14'. kind = the layout of that size ('rect' | 'round' | 'square'),
 // set on the products of a family (stamp-bot/families.ts), whose sizes may be of several layouts ('date' = a dater's);
 // unset = the stamp's kind
 export type Body = { slug: string; title: string; short: string; price: number; size: string; kind?: string }
 
-// one entry of the card's row "סוג החותמת" (card.ts typesOf): a kind ('rect' | 'round' | 'square'), a product family
-// (its key, families.ts), or one layout of a family that has several ('cat-31:square'). from = the cheapest price the
-// same text can be ordered at in it, on = the stamp is of it now
-export type StampType = { key: string; label: string; from: number; on: boolean }
+// one entry of the types of the card's row "חותמת" (card.ts typesOf), listed after the bodies of the current type: a
+// kind ('rect' | 'round' | 'square'), a product family (its key, families.ts), or one layout of a family that has
+// several ('cat-31:square'). label = the chip's text: for a kind, the short name of the product the card selects once
+// the stamp is of it ("עגול 40"); for a family, its card name ("מלבן גבוה", "חותמת תאריך"; with the kind's name for a
+// family of several layouts). price = the price of that product (the one the card selects once the stamp is of this
+// type), on = the stamp is of it now
+export type StampType = { key: string; label: string; price: number; on: boolean }
 
 // one entry of the card's row "סגנון" (card.ts stylesOf): a style of the stamp's kind (stamp-bot/draw/styles.ts), the
 // same text drawn in it. svg = that drawing (the current one: the stamp's own), on = the stamp is drawn in it now
@@ -33,8 +36,9 @@ export type Stamp = {
   // is drawn in, of the size 'auto' gives, and of the fitting size just under that (card.ts offered). a body of another
   // size than `size` is ordered only after the form is redrawn pinned to it. empty = nothing to order right now
   bodies: Body[]
-  // the other types the same text draws in (card.ts typesOf), the current one among them. missing or fewer than two =
-  // no type row (a template that locks the kind, or nothing else draws it)
+  // the types the same text draws in (card.ts typesOf), the current one among them: the row "חותמת" lists the bodies
+  // of the current type and then every other type. missing or no other type than the current = the row lists the
+  // bodies only (a template that locks the kind, or nothing else draws it)
   types?: StampType[]
   // the styles of the stamp's kind that draw this text ok, each a drawing not already in the row, the current one among
   // them (card.ts stylesOf). missing = no style row (a kind with one style, or every style draws the same stamp)

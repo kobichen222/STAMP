@@ -202,14 +202,28 @@ describe('ordering: a date drawing only on a dater', () => {
     expect(botLine({ form: JSON.stringify(dated), slug: PRINT_S, ink: 'black', quantity: 1 })).toBeTypeOf('string');
   });
 
-  it('the type row lists the daters as a type when the text fits, and a click draws one', () => {
-    const s = toStamp(lines(TWO));
+  it('the row lists the daters only to a stamp that asks for a date', () => {
+    const has = (raw: Record<string, unknown>) => (toStamp(raw).types ?? []).some((x) => x.key === 'cat-28');
+    // a plain business stamp: no dater
+    expect(has(lines(TWO))).toBe(false);
+    // a hand-fill line for a date, a status stamp: the dater is offered
+    expect(has(lines(TWO, { fields: ['תאריך'] }))).toBe(true);
+    expect(has(lines(['נתקבל'], { kind: 'status' }))).toBe(true);
+  });
+
+  it('a stamp with a date line lists the daters as a type when the text fits, and a click draws one', () => {
+    const s = toStamp(lines(TWO, { fields: ['תאריך'] }));
     const t = (s.types ?? []).find((x) => x.key === 'cat-28');
     expect(t?.label).toBe('חותמת תאריך');
     const next = retyped(s.form, 'cat-28')!;
     expect(next.band).toBeDefined();
     expect(JSON.parse(next.form).family).toBe('cat-28');
     expect(next.orderable).toBe(true);
+  });
+
+  it('a stamp that is a dater lists the daters as its type, on', () => {
+    const s = toStamp(lines(TWO, { family: 'cat-28' }));
+    expect((s.types ?? []).find((x) => x.key === 'cat-28')?.on).toBe(true);
   });
 
   describe('at the checkout', () => {

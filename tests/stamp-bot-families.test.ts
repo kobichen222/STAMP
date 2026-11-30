@@ -26,12 +26,19 @@ import { checkBotDesign, botLine, orderableOn } from '@/stamp-bot/order';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
 import { drawable, families, familyOf, markOf, productSurface } from '@/stamp-bot/families';
 import { KINDS } from '@/stamp-bot/kinds';
+import { BODY_IDS, bodyById } from '@/stamp-bot/bodies';
+import type { Stamp } from '@/stamp-bot/card-types';
 import { CheckoutError, checkoutSchema, createOrder } from '@/server/orders/service';
 import { FIXED } from './stamp-bot-fixed-forms';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const word = (on: string, extra: Record<string, unknown> = {}) => cleanForm({ tmpl: 'written', written: [{ text: 'שלום', level: 1 }], on, ...extra });
 const lines = (texts: string[], extra: Record<string, unknown> = {}) => ({ tmpl: 'written', written: texts.map((text, i) => ({ text, level: i ? 3 : 1 })), ...extra });
+// the body the card selects on a stamp: the first of the size and layout drawn, else the first (as the card's pickBody)
+const selectedBody = (s: Stamp) => {
+  const layout = s.band ? 'date' : s.kind === 'status' ? 'rect' : s.kind;
+  return s.bodies.find((b) => b.size === s.size && (!b.kind || b.kind === layout)) ?? s.bodies[0];
+};
 
 const PRINT_S = 'print-s-200';
 const DATER = 'dater-c-4124'; // 41x24 like PRINT S-200, a dater
@@ -311,7 +318,7 @@ describe('the type row', () => {
     expect(types.filter((t) => t.on).map((t) => t.key)).toEqual(['rect']);
     expect(types.map((t) => t.key)).toEqual(expect.arrayContaining(['rect', 'round', 'square']));
     expect(new Set(types.map((t) => t.key)).size).toBe(types.length);
-    for (const t of types) expect(t.from).toBeGreaterThan(0);
+    for (const t of types) expect(t.price).toBeGreaterThan(0);
   });
 
   it('a click redraws the same text in that type, the product let go', () => {
@@ -321,8 +328,49 @@ describe('the type row', () => {
     const next = retyped(s.form, 'cat-30')!;
     const form = JSON.parse(next.form);
     expect([form.on, form.family, next.size]).toEqual(['', 'cat-30', '35x7']);
-    expect(Math.min(...next.bodies.map((b) => b.price))).toBe(pen!.from);
+    // the price is the one of the product the card selects after the click: the first body of the size and layout drawn
+    expect(selectedBody(next).price).toBe(pen!.price);
     expect(retyped(s.form, 'no-such-type')).toBeNull();
+  });
+
+  it('a kind is named and priced by the product the card selects in it', () => {
+    const s = toStamp(lines(['יוסי כהן', 'רואה חשבון']));
+    const round = (s.types ?? []).find((t) => t.key === 'round')!;
+    expect(round).toBeTruthy();
+    const b = selectedBody(retyped(s.form, 'round')!);
+    expect(round.label).toBe(b.short);
+    expect(round.price).toBe(b.price);
+    // the current type too: the body the card selects now
+    const rect = (s.types ?? []).find((t) => t.on)!;
+    expect(rect.label).toBe(selectedBody(s).short);
+  });
+
+  it('PRINT S is "מלבן גבוה" on the card, its label in the prompt stays PRINT S', () => {
+    const s = toStamp(lines(['יוסי כהן', 'רואה חשבון']));
+    const ps = (s.types ?? []).find((t) => t.key === 'cat-25')!;
+    expect(ps.label).toBe('מלבן גבוה');
+    const next = retyped(s.form, 'cat-25')!;
+    expect(next.bodies.length).toBeGreaterThan(0);
+    for (const b of next.bodies) expect(b.short).toBe('מלבן גבוה');
+    expect(families().find((f) => f.key === 'cat-25')!.label).toBe('PRINT S');
+  });
+
+  it('the 12 bodies are named in the customer\'s words: the shape and a number', () => {
+    const got = Object.fromEntries(BODY_IDS.map((id) => [id, bodyById(id)!.short]));
+    expect(got).toEqual({
+      'print-20': 'מלבן 20',
+      mouse: 'עכבר 20',
+      slider: 'סליידר 20',
+      'print-30': 'מלבן 30',
+      'print-40': 'מלבן 40',
+      'print-50': 'מלבן 50',
+      'print-60': 'מלבן 60',
+      'r-530': 'עגול 30',
+      'r-540': 'עגול 40',
+      'r-550': 'עגול 50',
+      'q-530': 'מרובע 30',
+      'q-540': 'מרובע 40',
+    });
   });
 
   it('is not listed when a template locks the kind', () => {

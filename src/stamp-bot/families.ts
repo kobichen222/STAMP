@@ -17,13 +17,14 @@ import type { Kind, StampSize } from './kinds' // type-only: kinds.ts imports bo
 // the daters' family
 export type KindLayout = 'rect' | 'round' | 'square'
 export type Layout = KindLayout | 'date'
-// the layouts that are kinds: the automatic choice and the kinds of the card's type row
+// the layouts that are kinds: the automatic choice and the kinds the card's row "חותמת" offers
 export const LAYOUTS: KindLayout[] = ['rect', 'round', 'square']
 // one stamp area of the catalog: its layout and its size. lines / easy as kinds.ts StampSize: the 12 bodies' own rows
 // when the area is one of theirs, else the most rows the product pages of that area promise (Infinity = no page says:
 // the readable test alone decides)
 export type Surface = { kind: Layout; size: StampSize }
-// key: what form.family stores and the model writes. label: the name on the card's type row and in the prompt
+// key: what form.family stores and the model writes. label: the name in the prompt, and on the card unless the family
+// has a card name of its own (cardName)
 // id = the catalog category it is; slugs / titles = its drawable products, in the catalog's order
 // name = the catalog category's own name: the words the shop itself calls the family by ("חותמת תאריך / תאריכון"),
 // which the model reads next to the label so a customer who uses any of them is understood
@@ -32,6 +33,15 @@ export type ProductFamily = { key: string; id: number; label: string; name: stri
 const QR_CATEGORY = 36 // the QR stamps: a stamp with a QR code (form.qr) is ordered on them only, and they take only one
 // the family of the QR stamps: a form with a QR is drawn in it, whatever else it named (form.ts cleanForm)
 export const QR_FAMILY = `cat-${QR_CATEGORY}`
+
+// a family whose catalog name is a model code is named on the card by what it is: PRINT S are the taller rect stamps.
+// the label stays the catalog's (the prompt and the customer's words use it); only the card reads these
+const CARD_NAMES: Record<string, string> = { 'cat-25': 'מלבן גבוה' }
+
+// a family's name on the card: its card name, else its label
+export function cardName(f: ProductFamily): string {
+  return CARD_NAMES[f.key] ?? f.label
+}
 
 const name = (s: StampSize) => `${s.w}x${s.h}`
 
@@ -182,10 +192,13 @@ export function familyOf(slug: unknown): ProductFamily | null {
   return p ? (families().find((f) => f.slugs.includes(p.slug)) ?? null) : null
 }
 
-// the name on a product's chip: a body's own short name, else its title without the words every stamp title has
+// the name on a product's chip: a body's own short name; the card name of its family when it has one (every PRINT S
+// product is "מלבן גבוה": the card tells them apart by size); else its title without the words every stamp title has
 function shortOf(p: Product) {
   const body = BODY_IDS.map((id) => bodyById(id)!).find((b) => b.slug === p.slug)
   if (body) return body.short
+  const f = read().families.find((x) => x.slugs.includes(p.slug)) // as familyOf: the first family that holds it
+  if (f && Object.hasOwn(CARD_NAMES, f.key)) return CARD_NAMES[f.key]
   const short = p.title
     .split(' ')
     .filter((w) => w !== 'חותמת' && w !== 'אישית' && w !== 'דגם')

@@ -8,7 +8,8 @@ import { designerModelForProduct, parseMaxLines } from '@/designer/models'
 import type { Body } from './card-types'
 import type { Kind, StampSize } from './kinds' // type-only: kinds.ts imports this file
 
-// short = the model's name on the card's chips, without "חותמת", "אישית" or "דגם"
+// short = the body's name on the card and the home catalog, in the customer's words: the shape and a number - for a
+// rect body the model's number ("מלבן 30", "עכבר 20"), for a round or square one its mm ("עגול 40", "מרובע 30")
 // id = an ASCII name for URLs and files (the home catalog's sample imprint and body photo), since slugs are Hebrew
 type Model = { id: string; slug: string; short: string }
 type Entry = { lines: number; models: Model[] }
@@ -17,15 +18,15 @@ const RECT: Entry[] = [
   {
     lines: 4,
     models: [
-      { id: 'print-20', slug: 'חותמת-פרינט-20', short: 'פרינט 20' },
-      { id: 'mouse', slug: 'חותמת-דגם-עכבר', short: 'עכבר' },
-      { id: 'slider', slug: 'חותמת-אישית-דגם-סליידר', short: 'סליידר' },
+      { id: 'print-20', slug: 'חותמת-פרינט-20', short: 'מלבן 20' },
+      { id: 'mouse', slug: 'חותמת-דגם-עכבר', short: 'עכבר 20' },
+      { id: 'slider', slug: 'חותמת-אישית-דגם-סליידר', short: 'סליידר 20' },
     ],
   },
-  { lines: 5, models: [{ id: 'print-30', slug: 'חותמת-פרינט-30', short: 'פרינט 30' }] },
-  { lines: 6, models: [{ id: 'print-40', slug: 'חותמת-פרינט-40', short: 'פרינט 40' }] },
-  { lines: 7, models: [{ id: 'print-50', slug: 'חותמת-פרינט-50', short: 'פרינט 50' }] },
-  { lines: 10, models: [{ id: 'print-60', slug: 'חותמת-פרינט-60', short: 'פרינט 60' }] },
+  { lines: 5, models: [{ id: 'print-30', slug: 'חותמת-פרינט-30', short: 'מלבן 30' }] },
+  { lines: 6, models: [{ id: 'print-40', slug: 'חותמת-פרינט-40', short: 'מלבן 40' }] },
+  { lines: 7, models: [{ id: 'print-50', slug: 'חותמת-פרינט-50', short: 'מלבן 50' }] },
+  { lines: 10, models: [{ id: 'print-60', slug: 'חותמת-פרינט-60', short: 'מלבן 60' }] },
 ]
 
 const LIST: Record<Kind, Entry[]> = {
@@ -33,13 +34,13 @@ const LIST: Record<Kind, Entry[]> = {
   // one big word: the first four rect bodies, a line per size
   status: RECT.slice(0, 4).map((e, i) => ({ lines: i + 1, models: e.models })),
   round: [
-    { lines: 3, models: [{ id: 'r-530', slug: 'print-r-530', short: 'PRINT R 530' }] },
-    { lines: 5, models: [{ id: 'r-540', slug: 'print-r-540', short: 'PRINT R 540' }] },
-    { lines: 7, models: [{ id: 'r-550', slug: 'print-r-550', short: 'PRINT R 550' }] },
+    { lines: 3, models: [{ id: 'r-530', slug: 'print-r-530', short: 'עגול 30' }] },
+    { lines: 5, models: [{ id: 'r-540', slug: 'print-r-540', short: 'עגול 40' }] },
+    { lines: 7, models: [{ id: 'r-550', slug: 'print-r-550', short: 'עגול 50' }] },
   ],
   square: [
-    { lines: 4, models: [{ id: 'q-530', slug: 'print-q-530', short: 'PRINT Q 530' }] },
-    { lines: 6, models: [{ id: 'q-540', slug: 'print-q-540', short: 'PRINT Q 540' }] },
+    { lines: 4, models: [{ id: 'q-530', slug: 'print-q-530', short: 'מרובע 30' }] },
+    { lines: 6, models: [{ id: 'q-540', slug: 'print-q-540', short: 'מרובע 40' }] },
   ],
 }
 

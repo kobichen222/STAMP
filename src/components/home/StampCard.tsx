@@ -63,7 +63,7 @@ function DateSample({ stamp, className }: { stamp: Stamp; className: string }) {
 
 function sizeLabel(s: Stamp) {
   const [w, h] = s.size.split('x');
-  return s.kind === 'round' ? `עגול ${w} מ״מ` : `${w}×${h} מ״מ`;
+  return s.kind === 'round' ? `קוטר ${w} מ״מ` : `${w}×${h} מ״מ`;
 }
 
 export function StampCard({
@@ -100,7 +100,7 @@ export function StampCard({
   onConfirm: () => void; // the number(s) the reason asks about are right as they are
   onBigger: () => void; // the same stamp in the next size up that has a product
   onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
-  onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in that kind or family
+  onType: (key: string) => void; // a type chip of the row "חותמת" (or "חותמת אחרת"): the stamp is redrawn in that kind or family
   onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in that style
   onAttach: (file: File) => void; // "צירוף לוגו או חתימה": the file is put on this stamp
   onMark: (pos: string, size: string) => void; // the logo's row: the attached logo moved or sized
@@ -146,11 +146,11 @@ export function StampCard({
     onFix(t);
   }
 
-  // Desktop: a low, wide card once the stamp is ready - a narrow fixed stamp column (line, stamp, messages, actions)
-  // on the right (first in RTL), the options filling the rest on the left. Both columns stretch to one height, set by
-  // the options; the stamp takes what is left. Phones: one column; the stamp column dissolves (display: contents)
-  // so `order` puts the options under the messages, and the fix form and actions after them.
-  // A first stamp still being made has the same shape, in grey (skeleton), so nothing jumps when it arrives.
+  // Desktop (lg): a wide card once the stamp is ready - a 300px stamp column (title, stamp, messages, actions) on the
+  // right (first in RTL), the options filling the rest on the left, both from the top. Phones and tablets: one column;
+  // the stamp column dissolves (display: contents) so `order` puts the options under the messages, and the fix form
+  // and actions after them. A first stamp still being made has the same shape, in grey (skeleton), so nothing jumps
+  // when it arrives.
   const wide = stamp != null && !blocked;
   // a stamp being brought back (inking with no stamp yet) has the same static skeleton
   const skeleton = stamp == null && (card.busy || card.inking);
@@ -160,43 +160,43 @@ export function StampCard({
     <li
       id={domId}
       aria-busy={card.busy || skeleton}
-      className={`card flex flex-col p-4 ${grid ? 'sm:grid sm:grid-cols-[220px_minmax(0,1fr)] sm:items-stretch sm:gap-5' : ''}`}
+      className={`card flex flex-col p-4 lg:p-5 ${grid ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-x-8' : ''}`}
     >
-      <div className="contents sm:flex sm:min-h-0 sm:flex-col">
-        {wide && (
-          <p className="mb-1.5 text-xs leading-[18px] text-ink">
-            {body ? (
-              <>
-                {body.short} · {sizeLabel(stamp)}
-                {card.qty > 1 && ` · ${card.qty} יח׳`} · <span className="font-semibold tabular-nums">{formatPrice(total)}</span>
-              </>
-            ) : (
-              <span className="text-muted">המידה הזו לא זמינה כרגע</span>
-            )}
-          </p>
-        )}
+      <div className="contents lg:flex lg:min-w-0 lg:flex-col">
+        {wide &&
+          (body ? (
+            <div className="mb-3 flex items-baseline gap-3">
+              <h3 className="min-w-0 text-[19px] leading-6 font-bold text-ink">
+                {body.short} <span className="text-lg leading-6 font-normal">· {sizeLabel(stamp)}</span>
+              </h3>
+              <p className="ms-auto shrink-0 text-[19px] leading-6 font-bold tabular-nums text-ink">
+                {card.qty > 1 && <span className="text-sm font-normal text-muted">{card.qty} יח׳ · </span>}
+                {formatPrice(total)}
+              </p>
+            </div>
+          ) : (
+            <p className="mb-3 text-sm leading-6 text-muted">המידה הזו לא זמינה כרגע</p>
+          ))}
         {skeleton && (
-          <div aria-hidden="true" className={`mb-1.5 flex h-[18px] items-center ${pulse}`}>
-            <div className="h-2.5 w-36 rounded-full bg-line/40" />
+          <div aria-hidden="true" className={`mb-3 flex h-6 items-center ${pulse}`}>
+            <div className="h-3 w-40 rounded-full bg-line/40" />
           </div>
         )}
 
         {(stamp || skeleton) && (
-          // The image sits absolutely so it never sets the card's height; beside the options the box takes what is left.
-          <div
-            className={`relative aspect-[3/2] rounded-xl bg-[#fdfcf8] ${grid ? 'sm:aspect-auto sm:min-h-[72px] sm:flex-1' : ''}`}
-          >
+          // The image sits absolutely so it never sets the box's height: the box is one fixed height in every state.
+          <div className="relative h-[150px] rounded-xl bg-[#fdfcf8] lg:h-[200px]">
             {stamp ? (
               <>
                 <img
                   src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stamp.svg)}
                   alt="החותמת שלכם"
-                  className={`absolute inset-0 h-full w-full object-contain p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
+                  className={`absolute inset-0 h-full w-full object-contain p-4 transition ${card.busy || card.inking ? 'opacity-40' : ''}`}
                 />
                 {stamp.band && (
                   <DateSample
                     stamp={stamp}
-                    className={`absolute inset-0 h-full w-full p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
+                    className={`absolute inset-0 h-full w-full p-4 transition ${card.busy || card.inking ? 'opacity-40' : ''}`}
                   />
                 )}
               </>
@@ -223,9 +223,9 @@ export function StampCard({
         )}
         {/* Too much text for this stamp: another type that holds it is the way out (a product chosen in advance has
             one size, so it offers no bigger one). */}
-        {stamp && (remedy?.kind === 'dense' || remedy?.kind === 'other') && (stamp.types?.length ?? 0) >= 2 && (
+        {stamp && (remedy?.kind === 'dense' || remedy?.kind === 'other') && stamp.types?.some((t) => !t.on) && (
           <div className="mt-3">
-            <StampTypes stamp={stamp} base={stamp.types?.find((t) => t.on)?.from ?? null} rules={rules} busy={still} onType={onType} />
+            <StampTypes stamp={stamp} base={stamp.types?.find((t) => t.on)?.price ?? null} rules={rules} busy={still} onType={onType} />
           </div>
         )}
         {card.orderErr && <p className="mt-1.5 text-sm font-medium text-bad">{card.orderErr}</p>}
@@ -248,7 +248,7 @@ export function StampCard({
 
         {fixOpen && (
           <form
-            className="order-2 mt-1.5"
+            className="order-2 mt-3"
             onSubmit={(e) => {
               e.preventDefault();
               send();
@@ -286,8 +286,10 @@ export function StampCard({
           </form>
         )}
 
-        {/* Pinned to the column's bottom, so on desktop it ends level with the last options row. */}
-        <div className={`order-2 mt-auto flex flex-wrap gap-x-4 text-[13px] leading-4 font-medium ${grid ? 'pt-1.5' : 'pt-1'}`}>
+        {/* On phones a ready stamp's actions come after its options, a line between them. */}
+        <div
+          className={`order-2 mt-3 flex flex-wrap items-center gap-x-5 text-sm leading-5 ${wide ? 'border-t border-line pt-1 lg:border-0 lg:pt-0' : ''}`}
+        >
           <button
             type="button"
             aria-expanded={fixOpen}
@@ -296,7 +298,7 @@ export function StampCard({
               wantFocus.current = !fixOpen;
               onChange({ panel: fixOpen ? null : 'fix' });
             }}
-            className={`min-h-10 text-blue hover:underline ${grid ? 'sm:min-h-0' : ''}`}
+            className="min-h-11 text-blue hover:underline lg:min-h-0"
           >
             תיקון
           </button>
@@ -305,7 +307,7 @@ export function StampCard({
           {stamp &&
             !stamp.qr &&
             (stamp.mark ? (
-              <button type="button" disabled={still} onClick={onUnattach} className={`min-h-10 text-blue hover:underline disabled:opacity-60 ${grid ? 'sm:min-h-0' : ''}`}>
+              <button type="button" disabled={still} onClick={onUnattach} className="min-h-11 text-blue hover:underline disabled:opacity-60 lg:min-h-0">
                 הסרת הלוגו
               </button>
             ) : (
@@ -325,13 +327,13 @@ export function StampCard({
                   type="button"
                   disabled={still}
                   onClick={() => file.current?.click()}
-                  className={`min-h-10 text-blue hover:underline disabled:opacity-60 ${grid ? 'sm:min-h-0' : ''}`}
+                  className="min-h-11 text-blue hover:underline disabled:opacity-60 lg:min-h-0"
                 >
                   {ATTACH_LABEL}
                 </button>
               </>
             ))}
-          <button type="button" onClick={onRemove} className={`min-h-10 text-muted hover:text-ink hover:underline ${grid ? 'sm:min-h-0' : ''}`}>
+          <button type="button" onClick={onRemove} className={`min-h-11 text-muted hover:text-ink hover:underline lg:min-h-0 ${grid ? 'ms-auto' : ''}`}>
             הסרה
           </button>
         </div>
