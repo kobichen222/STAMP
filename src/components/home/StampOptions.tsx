@@ -7,7 +7,7 @@ import { INK_COLORS, type InkColor } from '@/designer/types';
 import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
-import { discountLine, drawnHere, inkExtra, lineQuote, linePrice } from './stamp-card-logic';
+import { discountLine, drawnHere, inkExtra, lineQuote, linePrice, MARK_SIZES } from './stamp-card-logic';
 
 export const MAX_QTY = 500;
 
@@ -192,6 +192,64 @@ function StampStyles({ stamp, busy, onStyle }: { stamp: Stamp; busy: boolean; on
 }
 
 /**
+ * The row "לוגו": where the attached logo stands on this kind and how big it is, as chips like the other rows. Picking
+ * one redraws the stamp, no bot call. Not shown when the logo is the whole stamp (no text to stand by): then it fills it.
+ */
+function StampMarkRow({ stamp, busy, onMark }: { stamp: Stamp; busy: boolean; onMark: (pos: string, size: string) => void }) {
+  const id = useId();
+  const mark = stamp.mark;
+  if (!mark?.places.length) return null;
+  const pos = mark.places.find((p) => p.on)?.key ?? mark.places[0].key;
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>לוגו</legend>
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+        <div role="radiogroup" aria-label="מיקום הלוגו" className="flex flex-wrap gap-1.5">
+          {mark.places.map((p) => (
+            <label key={p.key} className="cursor-pointer has-[:disabled]:cursor-default">
+              <input
+                type="radio"
+                name={`${id}-pos`}
+                value={p.key}
+                checked={p.on}
+                onChange={() => {
+                  if (!p.on) onMark(p.key, mark.size);
+                }}
+                aria-label={p.label}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={RADIO_CHIP}>
+                {p.label}
+              </span>
+            </label>
+          ))}
+        </div>
+        <div role="radiogroup" aria-label="גודל הלוגו" className="flex flex-wrap gap-1.5">
+          {MARK_SIZES.map((s) => (
+            <label key={s.key} className="cursor-pointer has-[:disabled]:cursor-default">
+              <input
+                type="radio"
+                name={`${id}-size`}
+                value={s.key}
+                checked={s.key === mark.size}
+                onChange={() => {
+                  if (s.key !== mark.size) onMark(pos, s.key);
+                }}
+                aria-label={s.label}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={RADIO_CHIP}>
+                {s.label}
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+/**
  * The card's type, style, model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
  * Low and wide: every model is a chip in one wrapping row, then the ink swatches, the frame toggle and the quantity share one row.
  */
@@ -208,6 +266,7 @@ export function StampOptions({
   onFrame,
   onType,
   onStyle,
+  onMark,
 }: {
   stamp: Stamp;
   body: string;
@@ -221,6 +280,7 @@ export function StampOptions({
   onFrame: (on: boolean) => void;
   onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in it
   onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in it
+  onMark: (pos: string, size: string) => void; // a chip of the row "לוגו": the attached logo moved or sized
 }) {
   const id = useId(); // names the body radios and labels the ink group
   const { bodies, ink, frame } = stamp;
@@ -232,7 +292,8 @@ export function StampOptions({
   const discount = sel ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
   const typed = (stamp.types?.length ?? 0) >= 2;
   const styled = (stamp.styles?.length ?? 0) >= 2;
-  const above = typed || styled; // a row stands over the model row
+  const marked = (stamp.mark?.places.length ?? 0) > 0;
+  const above = typed || styled || marked; // a row stands over the model row
 
   return (
     <div className="mt-3 sm:mt-0">
@@ -240,6 +301,11 @@ export function StampOptions({
       {styled && (
         <div className={typed ? 'mt-3.5' : ''}>
           <StampStyles stamp={stamp} busy={busy || inking} onStyle={onStyle} />
+        </div>
+      )}
+      {marked && (
+        <div className={typed || styled ? 'mt-3.5' : ''}>
+          <StampMarkRow stamp={stamp} busy={busy || inking} onMark={onMark} />
         </div>
       )}
       {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}

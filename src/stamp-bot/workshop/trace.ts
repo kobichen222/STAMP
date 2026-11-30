@@ -4,6 +4,7 @@
 // what station 1 read, the words left out and the inner reason. the stamp itself is inspected (inspect.ts).
 // it never throws: no answer at all goes into `err`
 import type { Msg } from '../form'
+import { loadArt } from '../art-store'
 import { AskTimeout, ask } from '../proc'
 import { settings, systems, warmAll } from '../serve'
 import { runTurn, type Stations, type Turned } from '../turn'
@@ -41,7 +42,7 @@ export async function traceTurn(msgs: Msg[], signal?: AbortSignal): Promise<Turn
       }
       if ('err' in t) return fail(message.trim() ? 'unreadable reply' : 'no message')
       const made = secs() // the bot's time, before the stamp is looked at
-      await ready
+      await Promise.all([ready, loadArt(t.form)]) // as stampTurn: the attached drawing before the stamp is drawn
       const report = t.form ? inspect(t.form) : null
 
       const own: Flag[] = []

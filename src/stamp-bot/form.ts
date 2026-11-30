@@ -7,6 +7,7 @@
 import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink, type Kind } from './kinds'
 import { drawableProduct, familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from './families'
 import { isIcon } from './icons'
+import { isArtKey } from './art'
 import { quotes } from './norm'
 import { styleOf } from './draw/styles'
 import GENERAL from './templates.json'
@@ -100,6 +101,10 @@ export type Form = {
   // named in words: the stamp is drawn in that family's sizes. the model sets it (a look key). on wins over family
   on: string
   family: string
+  // the key of a drawing the customer attached (a logo, a signature, a finished stamp file: art.ts), '' = none. the
+  // drawing itself is kept on the server under this key, never in the form. code carries it from turn to turn, the model
+  // never sets or clears it: it only moves and sizes it, through iconPos and iconSize, as it does an icon
+  art: string
 }
 
 // a line of the finished stamp. ph = a placeholder the customer still has to replace. parts: when set, text ===
@@ -299,9 +304,12 @@ export function cleanForm(raw: unknown): Form {
   const sizes = on && at ? [surfaceName(at)] : family ? (pinned ? [surfaceName(pinned)] : []) : def.sizes.map(sizeName)
   // a family walks surfaces of several kinds: an icon place of any kind is kept, and each surface takes it when it can
   const places = family ? ICON_PLACES : def.iconPos
-  // a library icon or none. a hand-drawn one ('custom' with a path) is not taken: nothing here can draw or make it
-  const want = d.icon ?? r.icon // a template's fixed icon wins, its '' included
-  const icon = isIcon(want) ? want : ''
+  // the stamp's ONE mark, the first of these that is set: a template's fixed icon (its '' included), an attached
+  // drawing, a library icon. the others are cleared - attaching a drawing clears the icon, and an icon is only taken
+  // while no drawing is attached. a hand-drawn icon ('custom' with a path) is not taken: nothing here can draw or make it
+  const art = d.icon === undefined && isArtKey(r.art) ? r.art : ''
+  const want = d.icon ?? r.icon
+  const icon = !art && isIcon(want) ? want : ''
 
   return {
     tmpl,
@@ -323,6 +331,7 @@ export function cleanForm(raw: unknown): Form {
     path: '',
     on,
     family,
+    art,
   }
 }
 

@@ -1,13 +1,14 @@
 // NOT a 'use server' file on purpose: a form -> the Stamp a card on the home page shows. shared by api.ts, order.ts
 // and the evals. the bodies are read from the catalog as it is now - the caller applies the admin settings first
 import crypto from 'node:crypto'
-import type { Body, Remedy, Stamp, StampStyle, StampType } from './card-types'
+import type { Body, Remedy, Stamp, StampMark, StampStyle, StampType } from './card-types'
+import { ART_LOST, isArtKey, lostArt } from './art'
 import { bodiesFor } from './bodies'
 import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
 import { rectFramed } from './draw/rect'
 import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type Layout, type ProductFamily, type Surface } from './families'
-import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, type Block, type Form } from './form'
-import { INK_NAMES, KINDS, sizeName, type Ink } from './kinds'
+import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, WRITTEN, type Block, type Form } from './form'
+import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type Ink } from './kinds'
 
 export const MAX_FORM = 8000 // as turn.ts reads a form from the browser
 
@@ -46,8 +47,11 @@ export function whyNot(form: Form, d: Drawn): string {
 // the first that holds wins - a stamp with nothing on it, a detail still missing (a placeholder printed in its place,
 // or a choice the bot still asks for), a number to confirm, then a text the drawer could not set readably
 export function blockOf(form: Form, d: Drawn): { why: string; remedy?: Remedy } {
+  // an attached drawing that is not on the server (art.ts): drawn without it, never ordered so
+  if (lostArt(form)) return { why: ART_LOST, remedy: { kind: 'art' } }
   const blocks = structure(form)
-  if (!blocks.length && !form.fields.length && !form.icon) return { why: 'כתבו מה יופיע על החותמת.', remedy: { kind: 'other' } }
+  // a mark alone is a stamp (a signature, a finished stamp file)
+  if (!blocks.length && !form.fields.length && !form.icon && !form.art) return { why: 'כתבו מה יופיע על החותמת.', remedy: { kind: 'other' } }
 
   // a needed slot left empty prints its label as a placeholder (form.ts fillLine): those labels, and the `ask` ones
   const missing = (blocks.some((b) => b.ph) ? needLabels(form, blocks) : []).concat(asks(form))
@@ -203,6 +207,7 @@ function stampOf(raw: unknown): Stamp {
   const bodies = offered(form, d)
   const types = typesOf(form, d, bodies)
   const styles = stylesOf(form, d)
+  const mark = markRow(form, d)
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -213,6 +218,7 @@ function stampOf(raw: unknown): Stamp {
     bodies,
     ...(types.length ? { types } : {}),
     ...(styles.length ? { styles } : {}),
+    ...(mark ? { mark } : {}),
     hash: drawingHash(d.svg),
     orderable: !why,
     why,
@@ -255,6 +261,39 @@ export function restyled(form: unknown, id: unknown): Stamp | null {
   const looks = SHAPES[f.kind].looks
   if (!looks.some((l) => l.id === id) || lockedLook(f).includes('look')) return null
   return toStamp({ ...raw, look: id === looks[0].id ? '' : id })
+}
+
+// ---- the attached drawing (art.ts): attached, moved, sized, removed - no model call ----
+
+// the card's row for the attached drawing: where it may stand on the kind it is drawn in (KINDS iconPos, by their Hebrew
+// names) and how big it is. a drawing with no text to stand by is the whole stamp: no places. null = no drawing, or one
+// that is not loaded (the stamp says to attach it again)
+function markRow(form: Form, d: Drawn): StampMark | null {
+  if (!form.art || lostArt(form)) return null
+  const alone = !structure(form).length && !form.fields.length
+  const places = alone ? [] : KINDS[d.kind].iconPos
+  const at = places.includes(form.iconPos) ? form.iconPos : places[0]
+  return { places: places.map((p) => ({ key: p, label: ICON_POS_LABELS[p], on: p === at })), size: form.iconSize }
+}
+
+// a drawing attached to a stamp (key = its key in the store, the caller loaded it), or taken off it (key ''). form ''
+// = a new stamp of the drawing alone, on the product the customer came from (on, untrusted: cleanForm keeps it only when
+// the bot can draw it) - a signature, a finished stamp file. attaching clears a library icon: one mark per stamp.
+// null = a form that cannot be read, a key that is not one, or nothing to attach to a new stamp
+export function withArt(form: unknown, key: unknown, on?: unknown): Stamp | null {
+  if (key !== '' && !isArtKey(key)) return null
+  if (form === '') return key ? toStamp({ tmpl: WRITTEN, art: key, on }) : null
+  const raw = rawForm(form)
+  if (!raw) return null
+  return toStamp(key ? { ...raw, art: key, icon: '' } : { ...raw, art: '' })
+}
+
+// the attached drawing moved (pos: a place of the kind) or sized (size: 's' | 'm' | 'l'). cleanForm keeps what the kind
+// takes. null = a form that cannot be read
+export function remarked(form: unknown, pos: unknown, size: unknown): Stamp | null {
+  const raw = rawForm(form)
+  if (!raw || typeof pos !== 'string' || typeof size !== 'string') return null
+  return toStamp({ ...raw, iconPos: pos, iconSize: size })
 }
 
 // ---- the type row: the same text in another kind or family ----
@@ -307,7 +346,7 @@ function typeLabel(key: string, fams: ProductFamily[]): string {
 // that locks the kind, or nothing to print
 export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   if (lockedLook(form).includes('kind')) return []
-  if (!structure(form).length && !form.fields.length && !form.icon) return []
+  if (!structure(form).length && !form.fields.length && !form.icon && !form.art) return []
   const raw = JSON.parse(JSON.stringify(form)) as Record<string, unknown>
   const current = typeKey(form, d)
   const fams = families()

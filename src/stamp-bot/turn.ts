@@ -404,8 +404,8 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
     const all = text ?? prevText
     const words = [...all, ...fields]
     // the look as it is (the frame among its keys); carried by code, never by the model: the confirmed numbers, the
-    // product chosen in advance
-    const base = { ...lookOf(prev), confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '' }
+    // product chosen in advance, the drawing the customer attached (the model only moves and sizes it: iconPos, iconSize)
+    const base = { ...lookOf(prev), confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '', art: prev?.art ?? '' }
     // the customer's lines as they are: station 1's lines in order, at the levels station 2 gave, or the first line the
     // main one and the rest details
     const asWritten = (levels: Level[] | null | undefined) => {

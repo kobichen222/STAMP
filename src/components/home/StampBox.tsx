@@ -8,12 +8,12 @@ import { formatPrice } from '@/lib/format';
 import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
-import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, styleStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
+import { artStamp, confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, markStamp, orderLines, sizeStamp, styleStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
 import type { CardResult, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
 import { cartUrl, EDIT_LINE_KEY, lineCard, readCards, restoreBox, savedCards, writeCards, type SavedCard, type Sent } from './stamp-box-store';
-import { cardTotal, drawnHere, pickBody } from './stamp-card-logic';
+import { ART_ACCEPT, ATTACH_LABEL, cardTotal, drawnHere, pickBody } from './stamp-card-logic';
 import { StampCard, type Restore, type StampCardData } from './StampCard';
 
 const PLACEHOLDER = 'לדוגמה: ישראל ישראלי, עורך דין, מ.ר. 12345, הרצל 1 תל אביב, 050-1234567';
@@ -24,6 +24,9 @@ const INK_FAILED = 'לא הצלחנו להחליף צבע, נסו שוב';
 const FRAME_FAILED = 'לא הצלחנו לשנות את המסגרת, נסו שוב';
 const REMEDY_FAILED = 'לא הצלחנו לעדכן את החותמת, נסו שוב';
 const ORDER_FAILED = 'לא הצלחנו להעביר לסל, נסו שוב';
+const ART_UNREADABLE = 'לא הצלחנו לקרוא את הקובץ. נסו קובץ אחר.';
+const ATTACH_FAILED = 'לא הצלחנו לצרף את הקובץ, נסו שוב';
+const ART_ROUTE = '/api/stamp-bot/art/';
 const MAX_RUNNING = 3;
 const TURN_MS = 60_000; // one card's turn, from the moment it starts running (not while it waits its turn)
 const SPLIT_MS = 30_000; // the split; after it the whole message goes on as one stamp
@@ -61,6 +64,36 @@ async function post<T>(path: string, body: unknown, signal: AbortSignal): Promis
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as T;
+}
+
+/**
+ * A logo, signature or finished stamp file, cleaned in the browser by the editor's own pipeline (loaded only when a file
+ * is chosen, so the page's first load does not carry it) and sent to be stored as outlines: a clean SVG as its outlines,
+ * anything else as the cleaned picture. The key of the stored drawing, or the sentence saying why not.
+ */
+async function sendArt(file: File): Promise<{ key: string } | { err: string }> {
+  let logo: typeof import('@/designer/logo');
+  try {
+    logo = await import('@/designer/logo');
+  } catch {
+    return { err: UNAVAILABLE };
+  }
+  let body: unknown;
+  try {
+    const got = await logo.loadLogoFile(file);
+    body = got.vector ? { d: got.vector.d, ratio: got.vector.aspect } : { png: logo.processLogo(got.bitmap, logo.DEFAULT_PROCESS).dataUrl };
+  } catch (e) {
+    // the pipeline's own sentences: a format it does not read, a file too big
+    return { err: e instanceof logo.LogoError ? e.message : ART_UNREADABLE };
+  }
+  try {
+    const res = await fetch(ART_ROUTE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const got = (await res.json()) as { key?: unknown; msg?: unknown };
+    if (typeof got.key === 'string') return { key: got.key };
+    return { err: typeof got.msg === 'string' ? got.msg : ART_UNREADABLE };
+  } catch {
+    return { err: UNAVAILABLE };
+  }
 }
 
 /** The customer's own message above its cards: muted, two lines at most, with a toggle when it is longer. */
@@ -109,6 +142,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   const splitRunning = useRef(false);
   const splitCall = useRef<AbortController | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const textId = `${idPrefix}-text`;
   const cardDomId = (id: string) => `${idPrefix}-card-${id}`;
   const placeholder = cards.length ? PLACEHOLDER_MORE : PLACEHOLDER;
@@ -537,6 +571,57 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     void redraw(card, (form) => styleStamp(form, id), REMEDY_FAILED);
   }
 
+  // "צירוף לוגו או חתימה": the file stored as a drawing, then put on the stamp with no bot call. On a card: that card's
+  // stamp gets it. From the box (card null): a new card of the drawing alone (a signature, a finished stamp file); text
+  // waiting in the box becomes that card's first message, so the logo and the words make one stamp.
+  async function attach(card: StampCardData | null, f: File) {
+    if (card && (card.busy || inking.current.has(card.id) || !card.stamp)) return;
+    const id = card?.id ?? newId();
+    const group = `m${newId()}`;
+    const words = card ? '' : text.trim();
+    if (card) patch(id, { inking: true, err: '', retry: false, orderErr: '' });
+    else {
+      if (words) setText('');
+      alive.current.add(id);
+      setSent((ss) => [...ss, { id: group, text: '' }]);
+      setCards((cs) => [
+        ...cs,
+        { id, group, msgs: [], stamp: null, body: '', qty: 1, reply: '', err: '', retry: false, orderErr: '', busy: false, running: false, inking: true, panel: null },
+      ]);
+    }
+    inking.current.add(id);
+    const got = await sendArt(f);
+    const st = 'key' in got ? await artStamp(card?.stamp?.form ?? '', got.key, card ? undefined : onSlug.current).catch(() => undefined) : undefined;
+    inking.current.delete(id);
+    if (!alive.current.has(id)) return;
+    if (!st) {
+      patch(id, { inking: false, err: 'err' in got ? got.err : ATTACH_FAILED });
+      // the words go back to the box instead of being lost
+      if (words) setText((cur) => cur || words);
+      return;
+    }
+    setCards((cs) =>
+      cs.map((c): StampCardData => (c.id !== id ? c : { ...c, inking: false, stamp: st, body: pickBody(st, c.body), panel: st.orderable ? c.panel : 'fix' })),
+    );
+    if (words) {
+      // the box's words: shown above the card, and sent as its first message with the stamp of the drawing alone
+      setSent((ss) => ss.map((s) => (s.id === group ? { ...s, text: words } : s)));
+      const next: Msg[] = [{ role: 'user', text: words, form: st.form }];
+      patch(id, { msgs: next, busy: true });
+      enqueue(id, next);
+    }
+  }
+
+  // a chip of the logo's row: the attached drawing moved or sized, no bot call
+  function remark(card: StampCardData, pos: string, size: string) {
+    void redraw(card, (form) => markStamp(form, pos, size), REMEDY_FAILED);
+  }
+
+  // "הסרת הלוגו": the attached drawing taken off the stamp, no bot call
+  function unattach(card: StampCardData) {
+    void redraw(card, (form) => artStamp(form, ''), REMEDY_FAILED);
+  }
+
   function changeInk(card: StampCardData, ink: string) {
     if (ink !== card.stamp?.ink) void redraw(card, (form) => inkStamp(form, ink), INK_FAILED);
   }
@@ -668,6 +753,22 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
             <Icon name="arrowLeft" size={20} strokeWidth={2.25} />
           </button>
         </div>
+        {/* A logo, a signature or a finished stamp file: a stamp of its own, or with the words waiting in the box. */}
+        <input
+          ref={file}
+          type="file"
+          accept={ART_ACCEPT}
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void attach(null, f);
+          }}
+        />
+        <button type="button" onClick={() => file.current?.click()} className="text-link mt-2 min-h-10 sm:min-h-0">
+          <Icon name="image" size={16} />
+          {ATTACH_LABEL}
+        </button>
       </form>
       <div aria-live="polite">
         {status && <p className="mt-4 text-center text-sm text-muted">{status}</p>}
@@ -710,6 +811,9 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
                         onResize={(slug) => resize(c, slug)}
                         onType={(key) => retype(c, key)}
                         onStyle={(id) => restyle(c, id)}
+                        onAttach={(f) => void attach(c, f)}
+                        onMark={(pos, size) => remark(c, pos, size)}
+                        onUnattach={() => unattach(c)}
                         onRemove={() => remove(c)}
                       />
                     ),

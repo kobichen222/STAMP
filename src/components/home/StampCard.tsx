@@ -7,7 +7,7 @@ import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends } from './stamp-box-logic';
-import { cardTotal, confirmLabel, drawnHere, fixPlaceholder } from './stamp-card-logic';
+import { ART_ACCEPT, ATTACH_LABEL, cardTotal, confirmLabel, drawnHere, fixPlaceholder } from './stamp-card-logic';
 import { StampOptions, StampOptionsSkeleton, StampTypes } from './StampOptions';
 
 // a remedy button under the reason of a stamp that cannot be ordered: a quiet outlined pill, phone-size when tapped
@@ -57,6 +57,9 @@ export function StampCard({
   onResize,
   onType,
   onStyle,
+  onAttach,
+  onMark,
+  onUnattach,
   onRemove,
 }: {
   card: StampCardData;
@@ -73,10 +76,14 @@ export function StampCard({
   onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
   onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in that kind or family
   onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in that style
+  onAttach: (file: File) => void; // "צירוף לוגו או חתימה": the file is put on this stamp
+  onMark: (pos: string, size: string) => void; // the logo's row: the attached logo moved or sized
+  onUnattach: () => void; // "הסרת הלוגו"
   onRemove: () => void;
 }) {
   const [text, setText] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   // Focus only when the customer opened the row, not when it opened by itself after a question.
   const wantFocus = useRef(false);
   const fixOpen = card.panel === 'fix';
@@ -246,7 +253,7 @@ export function StampCard({
         )}
 
         {/* Pinned to the column's bottom, so on desktop it ends level with the last options row. */}
-        <div className={`order-2 mt-auto flex gap-4 text-[13px] leading-4 font-medium ${grid ? 'pt-1.5' : 'pt-1'}`}>
+        <div className={`order-2 mt-auto flex flex-wrap gap-x-4 text-[13px] leading-4 font-medium ${grid ? 'pt-1.5' : 'pt-1'}`}>
           <button
             type="button"
             aria-expanded={fixOpen}
@@ -259,6 +266,35 @@ export function StampCard({
           >
             תיקון
           </button>
+          {/* the stamp's logo: attached here, or taken off (it is moved and sized in the options) */}
+          {stamp &&
+            (stamp.mark ? (
+              <button type="button" disabled={still} onClick={onUnattach} className={`min-h-10 text-blue hover:underline disabled:opacity-60 ${grid ? 'sm:min-h-0' : ''}`}>
+                הסרת הלוגו
+              </button>
+            ) : (
+              <>
+                <input
+                  ref={file}
+                  type="file"
+                  accept={ART_ACCEPT}
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) onAttach(f);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={still}
+                  onClick={() => file.current?.click()}
+                  className={`min-h-10 text-blue hover:underline disabled:opacity-60 ${grid ? 'sm:min-h-0' : ''}`}
+                >
+                  {ATTACH_LABEL}
+                </button>
+              </>
+            ))}
           <button type="button" onClick={onRemove} className={`min-h-10 text-muted hover:text-ink hover:underline ${grid ? 'sm:min-h-0' : ''}`}>
             הסרה
           </button>
@@ -283,6 +319,7 @@ export function StampCard({
           onFrame={onFrame}
           onType={onType}
           onStyle={onStyle}
+          onMark={onMark}
         />
       )}
       {skeleton && <StampOptionsSkeleton pulse={card.running} ladder={rules.quantityTiers.length > 0} />}

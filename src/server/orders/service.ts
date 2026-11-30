@@ -12,6 +12,7 @@ import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
 import { logoFiles, runProductionEngine } from '../production-engine';
 import { botDrawing } from '@/stamp-bot/order';
+import { loadArt } from '@/stamp-bot/art-store';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
 import { carrierCardFor, createShipment, datalogicsConfigured } from '../shipping/datalogics';
 import { getStore } from '../store';
@@ -216,6 +217,8 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
   if (existing) return existing; // double click / refresh / retry (spec §146)
 
   const rules = await pricingRulesFor(input.couponCode);
+  // a bot line's attached drawing (stamp-bot/art.ts) is loaded before assertBotLine draws it; one not found fails it
+  await Promise.all(input.items.map((it) => loadArt((it.design as unknown as Design | undefined)?.bot?.form)));
   const items: OrderItem[] = input.items.map((it, i) => {
     const product = getProduct(it.productSlug);
     const model = product && designerModelForProduct(product);

@@ -38,7 +38,8 @@ const ATTRS: Record<string, readonly string[]> = {
   svg: ['xmlns', 'viewBox', 'role'],
   title: [],
   g: ['fill', 'transform'],
-  path: ['d', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'],
+  // fill-rule: an attached drawing (art.ts) is filled even-odd, its holes as the drawing has them
+  path: ['d', 'fill', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'],
   rect: ['x', 'y', 'width', 'height', 'rx', 'fill', 'stroke', 'stroke-width'],
   ellipse: ['cx', 'cy', 'rx', 'ry', 'fill', 'stroke', 'stroke-width'],
   circle: ['cx', 'cy', 'r', 'fill', 'stroke', 'stroke-width'],
@@ -243,10 +244,10 @@ export function convert(svg: string, shape: Design['shape'] = 'rect'): RenderRes
   const info: Record<string, ElementInfo> = {}
   let count = 0
 
-  const push = (id: string, path: Path) => {
+  const push = (id: string, path: Path, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
     if (!path.length) return
     const bbox = bboxOf(pathPoints(path))
-    items.push({ kind: 'path', id, path, fillRule: 'nonzero', bbox })
+    items.push({ kind: 'path', id, path, fillRule, bbox })
     info[id] = { id, bbox }
   }
 
@@ -305,7 +306,9 @@ export function convert(svg: string, shape: Design['shape'] = 'rect'): RenderRes
         if (d === undefined) throw new Error('bot svg: <path> has no d')
         const local = parseSvgPath(d)
         if (local.length && local[0].t !== 'M') throw new Error(`bot svg: path data does not start with M "${d.slice(0, 30)}"`)
-        if (paint.fill) push(`${id}-fill`, transformPath(closed(local), m))
+        const rule = el.attrs['fill-rule'] ?? 'nonzero'
+        if (rule !== 'nonzero' && rule !== 'evenodd') throw new Error(`bot svg: fill-rule="${rule}"`)
+        if (paint.fill) push(`${id}-fill`, transformPath(closed(local), m), rule)
         if (sw) {
           const cap = el.attrs['stroke-linecap'] ?? 'butt'
           const join = el.attrs['stroke-linejoin'] ?? 'miter'

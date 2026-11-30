@@ -4,7 +4,7 @@
 // one style each): the square in a single frame, the status stamp in a double one
 import type { StampSize } from '../kinds'
 import type { Block, Form } from '../form'
-import { MIN_STROKE, U, iconInkH, iconSvg, ink, minFont, n, type Laid, type Shape } from './kit'
+import { MIN_STROKE, U, ink, markOf, minFont, n, type Laid, type Shape } from './kit'
 import { BORDERS, ISIZE, MARGIN, bestSplit, fieldItem, iconItem, stack, textItem, type Item, type Sizes, type Text, type Tried } from './seal'
 import { STYLES, type StyleInfo } from './styles'
 
@@ -60,29 +60,32 @@ function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean):
       const texts: Text[] = blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts }))
       const word = texts.findIndex((t) => t.slot !== 'top')
       if (status && word >= 0 && texts[word].slot !== 'status' && texts[word].slot !== 'head') texts[word] = { ...texts[word], slot: 'status' }
-      const pos = form.icon ? form.iconPos : null
+      const mark = markOf(form)
+      const pos = mark ? form.iconPos : null
       const hasText = texts.length + form.fields.length > 0
 
-      // an icon beside the text. with no text beside it, it takes a row of its own
-      if ((pos === 'right' || pos === 'left') && hasText) {
-        const s = Math.min(H, W * SIDE_ICON * ISIZE[form.iconSize])
+      // the mark beside the text: a box as high as the area and a part of its width. with no text beside it, it takes
+      // a row of its own
+      if (mark && (pos === 'right' || pos === 'left') && hasText) {
+        const s = mark.fit(W * SIDE_ICON * ISIZE[form.iconSize], H)
+        const mw = mark.w * s
         const gap = W * 0.04
-        const x = pos === 'right' ? cx + W / 2 - s / 2 : cx - W / 2 + s / 2
-        body += iconSvg(form, x, cy - iconInkH(form, s) / 2, s)
-        cx += ((pos === 'right' ? -1 : 1) * (s + gap)) / 2
-        W -= s + gap
+        const x = pos === 'right' ? cx + W / 2 - mw / 2 : cx - W / 2 + mw / 2
+        body += mark.svg(x, cy - mark.inkH(s) / 2, s)
+        cx += ((pos === 'right' ? -1 : 1) * (mw + gap)) / 2
+        W -= mw + gap
       }
-      const row = !!pos && !((pos === 'right' || pos === 'left') && hasText)
+      const row = !!mark && !((pos === 'right' || pos === 'left') && hasText)
 
       const room = (y: number) => (y >= H / 2 ? 0 : W)
       const lay = (list: Text[]): Tried => {
         const items: Item[] = []
         // the small lines over everything first, over an icon on a row of its own too
         for (const t of list) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, sizes))
-        if (row && pos !== 'bottom') items.push(iconItem(form, part.icon))
+        if (mark && row && pos !== 'bottom') items.push(iconItem(form, mark, part.icon))
         for (const t of list) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, sizes))
         for (const f of form.fields) items.push(fieldItem(form, f, 1))
-        if (row && pos === 'bottom') items.push(iconItem(form, part.icon))
+        if (mark && row && pos === 'bottom') items.push(iconItem(form, mark, part.icon))
         const st = stack(items, cx, cy, room, H * part.cap, part.air, H / 2)
         return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
       }

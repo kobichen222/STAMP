@@ -7,6 +7,7 @@ import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
 import { familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from '../families'
 import { minFont, readable, sheet, type Laid, type Shape } from './kit'
+import { ART_LOST, lostArt } from '../art'
 import { RECT } from './rect'
 import { ROUND } from './seal'
 import { SQUARE, STATUS } from './plain'
@@ -91,7 +92,17 @@ function looksOf(form: Form) {
   return [asked, ...shape.looks.map((l) => l.id).filter((id) => id !== asked)]
 }
 
+// a form whose attached drawing is not loaded (art.ts) is drawn without it, and is never ok: a stamp never goes out
+// silently without its logo. every drawing that may be ordered passes through here
+function held(form: Form, d: Drawn): Drawn {
+  return lostArt(form) ? { ...d, ok: false, warn: ART_LOST } : d
+}
+
 export function drawForm(form: Form): Drawn {
+  return held(form, drawAny(form))
+}
+
+function drawAny(form: Form): Drawn {
   const surfaces = surfacesOf(form)
   if (surfaces) return drawOn(form, surfaces)
   const blocks = structure(form)
@@ -184,7 +195,7 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
 // pinned to the surface draws ok. [] = none; null = no product chosen
 export function fitSurfaces(form: Form): Surface[] | null {
   const all = surfacesOf({ ...form, size: 'auto' })
-  return all && all.filter((s) => drawOn(form, [s]).ok)
+  return all && all.filter((s) => held(form, drawOn(form, [s])).ok)
 }
 
 // every size of the form's kind the text fits in by the hard rule (rows <= lines, every letter readable), small to
@@ -201,11 +212,11 @@ export function fitSizes(form: Form): string[] {
 // draws ok at all. null = the asked look draws it nowhere. when it draws ok, drawForm draws the very same stamp
 export function firstLook(form: Form): Drawn | null {
   const surfaces = surfacesOf(form)
-  if (surfaces) return drawOn(form, surfaces, 1)
+  if (surfaces) return held(form, drawOn(form, surfaces, 1))
   const blocks = structure(form)
   const look = looksOf(form)[0]
   const p = inLook(form, blocks, look)
-  return p && drawn(form, blocks, look, p)
+  return p && held(form, drawn(form, blocks, look, p))
 }
 
 // what the screen gets: the stamp, every look of its kind drawn with the same text, and the numbers to ask about

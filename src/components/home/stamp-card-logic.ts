@@ -65,5 +65,18 @@ export function fixPlaceholder(question: boolean, remedy: Remedy | undefined): s
   return undefined;
 }
 
+/** The button that attaches a file to a stamp, in the box and on a card. Everywhere else the drawing is "לוגו". */
+export const ATTACH_LABEL = 'צירוף לוגו או חתימה';
+
+/** The files the attach button offers: those the editor's pipeline reads and its own sentence names. */
+export const ART_ACCEPT = 'image/png,image/jpeg,image/svg+xml,application/pdf,.png,.jpg,.jpeg,.svg,.pdf';
+
+/** The sizes of the attached logo, small to big (form.iconSize). */
+export const MARK_SIZES = [
+  { key: 's', label: 'קטן' },
+  { key: 'm', label: 'בינוני' },
+  { key: 'l', label: 'גדול' },
+] as const;
+
 /** The button that confirms the number(s) the card asks about. */
 export const confirmLabel = (numbers: string[]) => (numbers.length > 1 ? 'המספרים נכונים' : 'המספר נכון');

@@ -5,6 +5,7 @@
 import { ensureSettings } from '@/server/settings'
 import type { CardResult } from './card-types'
 import { toStamp } from './card'
+import { loadArt } from './art-store'
 import { SHAPES } from './draw'
 import { KIND_NAMES } from './kinds'
 import { templatesFor, type Msg } from './form'
@@ -74,7 +75,7 @@ export async function stampTurn(msgs: unknown, signal?: AbortSignal, on?: unknow
     }
     if ('err' in t) return { err: true, msg: UNAVAILABLE }
     if (!t.form) return { err: false, text: t.say, stamp: null }
-    await ready
+    await Promise.all([ready, loadArt(t.form)]) // the stamp's attached drawing, carried by the turn (art-store.ts)
     return { err: false, text: t.say, stamp: toStamp(t.form) }
   }
   // the claude cli is missing or logged out on this machine - true on any host that is not the owner's computer

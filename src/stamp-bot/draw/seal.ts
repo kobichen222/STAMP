@@ -7,7 +7,7 @@ import { linePath, setLine, type Line } from '../glyphs'
 import { star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_STROKE, U, breakLine, breakToFit, curve, floorFont, iconInkH, iconSvg, ink, minFont, n, readable, splitLine, type Laid, type Shape } from './kit'
+import { MIN_STROKE, U, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { STYLES } from './styles'
 
 export type Weight = Parameters<typeof setLine>[2]
@@ -99,8 +99,23 @@ export function fieldItem(form: Form, label: string, rel: number): Item {
   }
 }
 
-export function iconItem(form: Form, rel = ICON_REL): Item {
-  return { w: 1, cap: iconInkH(form, 1), up: 0, down: 0, rel: rel * ISIZE[form.iconSize], lead: 0.4, text: false, narrow: false, draw: (x, top, s) => iconSvg(form, x, top, s) }
+// a mark in a stack: the stack sizes it by the side s of an icon's box, and it fits itself into a box MARK_WIDE times as
+// wide as that and as high (a library icon: the square itself)
+const MARK_WIDE = 2
+
+export function iconItem(form: Form, m: Mark, rel = ICON_REL): Item {
+  const u = m.fit(MARK_WIDE, 1)
+  return {
+    w: m.w * u,
+    cap: m.inkH(u),
+    up: 0,
+    down: 0,
+    rel: rel * ISIZE[form.iconSize],
+    lead: 0.4,
+    text: false,
+    narrow: false,
+    draw: (x, top, s) => m.svg(x, top, m.fit(MARK_WIDE * s, s)),
+  }
 }
 
 // the items stacked, centered by their ink on cx, cy, as big as the area lets them be.
@@ -280,7 +295,7 @@ function spread(l: Line | null, want: number, most: number): Line | null {
 
 // the ring: the head on the top arc, a detail on the bottom arc, ornaments (or the icons) between them.
 // a0, b0 = where the ring starts, the inner side of the border. returns the center area inside it
-function ring(form: Form, top: Block | null, bot: Block | null, sides: boolean, cx: number, cy: number, a0: number, b0: number) {
+function ring(form: Form, mark: Mark | null, top: Block | null, bot: Block | null, sides: boolean, cx: number, cy: number, a0: number, b0: number) {
   const capRatio = setLine('ה', form.font, 'bold', 1).cap
   const both = !!top && !!bot
   let cap = Math.min(a0, b0) * ARC_CAP
@@ -337,7 +352,10 @@ function ring(form: Form, top: Block | null, bot: Block | null, sides: boolean, 
   const bw = bl?.w || 0
   const at = (s: number, icon: boolean) => {
     const p = mid.at(s)
-    if (icon) return iconSvg(form, p.x, p.y - iconInkH(form, box) / 2, box)
+    if (icon && mark) {
+      const u = mark.fit(box, box)
+      return mark.svg(p.x, p.y - mark.inkH(u) / 2, u)
+    }
     return ornament(p.x, p.y, cap)
   }
   if (bl) {
@@ -366,14 +384,15 @@ const SMALL_CAP = 0.42 // the biggest letter of the stack, of the radius it is s
 function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: number, cy: number, a0: number, floor: number): Laid {
   const r = a0 - Math.max(MIN_STROKE, a0 * SMALL_PAD)
   const room = (y: number) => (y >= r ? 0 : 2 * Math.sqrt(r * r - y * y))
-  const pos = form.icon ? (form.iconPos === 'sides' ? 'center' : form.iconPos) : null
+  const mark = markOf(form)
+  const pos = mark ? (form.iconPos === 'sides' ? 'center' : form.iconPos) : null
   const lay = (texts: Text[]): Tried => {
     const items: Item[] = []
     for (const t of texts) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, SLOT))
-    if (pos === 'center') items.push(iconItem(form))
+    if (mark && pos === 'center') items.push(iconItem(form, mark))
     for (const t of texts) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, SLOT))
     for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
-    if (pos === 'bottom') items.push(iconItem(form))
+    if (mark && pos === 'bottom') items.push(iconItem(form, mark))
     const st = stack(items, cx, cy, room, r * SMALL_CAP)
     return { body: st.body, cap: st.cap, font: st.font, rows: texts.length + form.fields.length }
   }
@@ -392,7 +411,11 @@ function seal(): Shape {
       const A = w / 2 - MARGIN
       const B = h / 2 - MARGIN
       const color = ink(form)
-      const pos = form.icon ? form.iconPos : null
+      // the mark. a drawing the customer attached, with no text to stand by, is the stamp: in the center, inside the
+      // rings - never two copies of it on an empty ring
+      const mark = markOf(form)
+      const alone = !blocks.length && !form.fields.length
+      const pos = mark ? (mark.kind !== 'icon' && alone ? 'center' : form.iconPos) : null
       const sides = pos === 'sides'
 
       let body = ''
@@ -417,7 +440,7 @@ function seal(): Shape {
         let rows = 0
         let maxCap = Math.min(ai, bi) * 0.42
         if (top || bottom || sides) {
-          const r = ring(form, top, bottom, sides, cx, cy, a0, b0)
+          const r = ring(form, mark, top, bottom, sides, cx, cy, a0, b0)
           svg += r.svg
           ;({ ai, bi, rows } = r)
           ringCap = r.cap
@@ -436,10 +459,10 @@ function seal(): Shape {
           // the small lines over everything first, over the icon too
           const lead = texts.filter((t) => t.slot === 'top')
           for (const t of lead) items.push(textItem(form, t.text, t.slot, SLOT))
-          if (pos === 'center') items.push(iconItem(form))
+          if (mark && pos === 'center') items.push(iconItem(form, mark))
           for (const t of texts) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, SLOT))
           for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
-          if (pos === 'bottom') items.push(iconItem(form))
+          if (mark && pos === 'bottom') items.push(iconItem(form, mark))
           const st = stack(items, cx, cy, room, maxCap)
           return { body: st.body, cap: Math.min(st.cap, ringCap), font: Math.min(st.font, ringFont), rows: rows + texts.length + form.fields.length }
         }

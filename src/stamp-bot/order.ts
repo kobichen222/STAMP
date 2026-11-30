@@ -11,6 +11,7 @@ import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, drawnBodies, isInk, raw
 import { drawForm, type Drawn } from './draw'
 import { familyOf, layoutOfKind, markOf, productLayout } from './families'
 import { cleanForm, type Form } from './form'
+import { ART_LOST, lostArt } from './art'
 
 const MAX_QTY = 500
 
@@ -61,6 +62,8 @@ export function botLine(ask: LineAsk): CartLine | string {
   if (!isInk(ask.ink)) return 'צבע הדיו הזה לא זמין.'
   const form = cleanForm({ ...raw, color: ask.ink })
   if (form.color !== ask.ink) return 'צבע הדיו הזה לא זמין לחותמת הזו.' // a template that locks its colour
+  // its attached drawing is not on the server: said as it is, not as a drawing that changed
+  if (lostArt(form)) return ART_LOST
 
   // drawn as the card draws it. a drawing that is not the one the customer saw is not ordered (api.ts shows the new one)
   const d = cardDraw(form)
@@ -123,6 +126,7 @@ export function botDrawing(design: Design, model: StampModel, product?: Product)
   } catch {
     return { err: 'לא הצלחנו לקרוא את החותמת שבהזמנה. צרו אותה שוב.' }
   }
+  if (lostArt(form)) return { err: ART_LOST } // the caller did not load it, or it is not on the server
   const d = drawForm(form)
   const seen = design.bot?.hash
   if (typeof seen === 'string' && seen && seen !== drawingHash(d.svg)) return { err: LINE_CHANGED }

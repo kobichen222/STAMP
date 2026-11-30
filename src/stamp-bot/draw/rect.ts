@@ -6,7 +6,7 @@
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, U, breakLine, breakToFit, floorFont, iconInkH, iconSvg, ink, minFont, n, readable, splitLine, type Laid, type Shape } from './kit'
+import { MIN_CAP, MIN_STROKE, U, breakLine, breakToFit, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { RECT_STYLES, STYLES, type Pair, type RectStyle } from './styles'
 
 type Weight = 'regular' | 'bold' | 'black'
@@ -39,8 +39,9 @@ const GROW_STEPS = 4
 
 // a line measured at font size 1. sx = how narrow its letters are drawn
 type Row = { w: number; cap: number; seen: number; up: number; down: number; cls: Cls; text: boolean; draw: (x: number, top: number, size: number, sx: number) => string }
-// body = the row the details start at. k = how full the design is drawn, 0 = tight. s = the style's numbers
-type Opts = { body: number; k: number; s: RectStyle }
+// body = the row the details start at. k = how full the design is drawn, 0 = tight. s = the style's numbers.
+// mark = the form's mark (kit.ts markOf)
+type Opts = { body: number; k: number; s: RectStyle; mark: Mark | null }
 // a column at a unit: size and sx per row, gap under every row but the last, pre/post = ink over the first / under the last.
 // cap = its smallest letter, font = its smallest font size
 type Col = { size: number[]; sx: number[]; gap: number[]; pre: number; post: number; h: number; w: number; cap: number; font: number }
@@ -92,8 +93,9 @@ function fieldRow(form: Form, field: string): Row {
   }
 }
 
-function iconRow(form: Form): Row {
-  return { w: 1, cap: iconInkH(form, 1), seen: 1, up: 0, down: 0, cls: 'icon', text: false, draw: (x, top, s) => iconSvg(form, x, top, s) }
+// the mark on a row of its own: the row's size is the mark's unit (kit.ts Mark)
+function markRow(m: Mark): Row {
+  return { w: m.w, cap: m.inkH(1), seen: 1, up: 0, down: 0, cls: 'icon', text: false, draw: (x, top, s) => m.svg(x, top, s) }
 }
 
 // the rows of the stamp in groups: the small lines over everything, the head's lines (head, its second name,
@@ -133,7 +135,8 @@ function setCol(form: Form, list: Row[], W: number, u: number, o: Opts): Col {
   const detail = Math.min(u, room('detail'), top / at(s.over.detail, k), has('role') ? role : Infinity, has('sub') ? sub : Infinity)
   const small = Math.min(u * at(REL.top, k), room('top'), top / at(s.over.top, k))
   const font = (v: number, c: Cls) => (has(c) ? v / seen(c) : 0)
-  const icon = Math.min((has('head') ? font(head, 'head') : (u * at(s.head, k)) / 0.6) * at(ICON_ROW, k) * ISIZE[form.iconSize], W)
+  // a mark on a row of its own: a box as high as an icon's and as wide as the column
+  const icon = o.mark ? o.mark.fit(W, (has('head') ? font(head, 'head') : (u * at(s.head, k)) / 0.6) * at(ICON_ROW, k) * ISIZE[form.iconSize]) : 0
   const sizes: Record<Cls, number> = { head: font(head, 'head'), sub: font(sub, 'sub'), role: font(role, 'role'), detail: font(detail, 'detail'), top: font(small, 'top'), icon }
 
   const size = list.map((r) => sizes[r.cls])
@@ -212,12 +215,13 @@ type Out = { body: string; cap: number; font: number; rows: number; head: number
 
 // the lines one under another, as big as the area lets them be. the small lines over everything come first
 function stack(form: Form, s: RectStyle, tops: Row[], heads: Row[], dets: Row[], a: Area, floor: number): Out {
-  const iconOwn = !!form.icon && (form.iconPos === 'top' || form.iconPos === 'bottom')
-  const lead = iconOwn && form.iconPos === 'top' ? 1 : 0
-  const list = [...tops, ...(lead ? [iconRow(form)] : []), ...heads, ...dets, ...(iconOwn && !lead ? [iconRow(form)] : [])]
+  const mark = markOf(form)
+  const own = mark && (form.iconPos === 'top' || form.iconPos === 'bottom') ? markRow(mark) : null
+  const lead = own && form.iconPos === 'top' ? 1 : 0
+  const list = [...tops, ...(own && lead ? [own] : []), ...heads, ...dets, ...(own && !lead ? [own] : [])]
   const body = heads.length && dets.length ? tops.length + lead + heads.length : 0
   const full = (k: number) => {
-    const ok: Opts = { body, k, s }
+    const ok: Opts = { body, k, s, mark }
     return setCol(form, list, a.W, most(a.H * MAX_UNIT, (u) => setCol(form, list, a.W, u, ok).h <= a.H), ok)
   }
   const col = air(tight(full, floor, s.start), a.H, MAX_AIR)
@@ -256,22 +260,26 @@ function frameOf(form: Form, size: StampSize) {
 function layOnce(form: Form, blocks: Block[], size: StampSize, s: RectStyle, texts: string[][], floor: number): RectLay {
   const { body: frame, area } = frameOf(form, size)
   const { tops, heads, dets } = rowsOf(form, blocks, texts)
-  const side = !!form.icon && (form.iconPos === 'right' || form.iconPos === 'left')
+  const mark = markOf(form)
+  const side = !!mark && (form.iconPos === 'right' || form.iconPos === 'left')
   let body = frame
   let a = area
 
   if (!tops.length && !heads.length && !dets.length) {
-    // no text: the icon alone is the stamp
-    const sz = Math.min(a.H, a.W) * 0.8 * ISIZE[form.iconSize]
-    return { body: body + (form.icon ? iconSvg(form, a.cx, a.cy - iconInkH(form, sz) / 2, sz) : ''), cap: Infinity, font: Infinity, rows: 0, head: 0, detail: Infinity, texts }
+    // no text: the mark alone is the stamp
+    if (!mark) return { body, cap: Infinity, font: Infinity, rows: 0, head: 0, detail: Infinity, texts }
+    const sz = mark.fit(a.W * 0.8 * ISIZE[form.iconSize], a.H * 0.8 * ISIZE[form.iconSize])
+    return { body: body + mark.svg(a.cx, a.cy - mark.inkH(sz) / 2, sz), cap: Infinity, font: Infinity, rows: 0, head: 0, detail: Infinity, texts }
   }
 
-  if (side) {
-    const sz = Math.min(a.H, a.W * SIDE_ICON * ISIZE[form.iconSize])
+  if (mark && side) {
+    // beside the text: a box as high as the area and a part of its width
+    const sz = mark.fit(a.W * SIDE_ICON * ISIZE[form.iconSize], a.H)
+    const mw = mark.w * sz
     const gap = a.W * 0.04
     const right = form.iconPos === 'right'
-    body += iconSvg(form, right ? a.cx + a.W / 2 - sz / 2 : a.cx - a.W / 2 + sz / 2, a.cy - iconInkH(form, sz) / 2, sz)
-    a = { ...a, cx: a.cx + ((right ? -1 : 1) * (sz + gap)) / 2, W: a.W - sz - gap }
+    body += mark.svg(right ? a.cx + a.W / 2 - mw / 2 : a.cx - a.W / 2 + mw / 2, a.cy - mark.inkH(sz) / 2, sz)
+    a = { ...a, cx: a.cx + ((right ? -1 : 1) * (mw + gap)) / 2, W: a.W - mw - gap }
   }
 
   const out = stack(form, s, tops, heads, dets, a, floor)

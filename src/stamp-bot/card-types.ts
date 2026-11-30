@@ -16,6 +16,11 @@ export type StampType = { key: string; label: string; from: number; on: boolean 
 // same text drawn in it. svg = that drawing (the current one: the stamp's own), on = the stamp is drawn in it now
 export type StampStyle = { id: string; label: string; svg: string; on: boolean }
 
+// the drawing the customer attached to the stamp (a logo, a signature: stamp-bot/art.ts), as the card offers to move and
+// size it (card.ts markRow). places = where it may stand on this kind, with their Hebrew names, the current one on;
+// [] = it is the whole stamp (no text to stand by). size = 's' | 'm' | 'l'
+export type StampMark = { places: { key: string; label: string; on: boolean }[]; size: string }
+
 export type Stamp = {
   svg: string
   form: string // the clean form as JSON - sent back with the next correction and with an ink change
@@ -33,6 +38,9 @@ export type Stamp = {
   // the styles of the stamp's kind that draw this text ok, each a drawing not already in the row, the current one among
   // them (card.ts stylesOf). missing = no style row (a kind with one style, or every style draws the same stamp)
   styles?: StampStyle[]
+  // the attached drawing, when the stamp has one and it is loaded. missing = none (or one that was not found: then the
+  // stamp is not orderable and its remedy says to attach it again)
+  mark?: StampMark
   hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise
@@ -44,7 +52,8 @@ export type Stamp = {
 //  confirm - the numbers to confirm as they stand: a button confirms them without the model
 //  dense   - the text is crowded in the size it is pinned to; bigger = a larger size with a product exists to redraw in
 //  other   - too much text for the kind, or nothing to print: only the correction box
-export type Remedy = { kind: 'missing'; items: string } | { kind: 'confirm'; numbers: string[] } | { kind: 'dense'; bigger: boolean } | { kind: 'other' }
+//  art     - the attached drawing was not found on the server: the card's attach button attaches it again
+export type Remedy = { kind: 'missing'; items: string } | { kind: 'confirm'; numbers: string[] } | { kind: 'dense'; bigger: boolean } | { kind: 'other' } | { kind: 'art' }
 
 // one turn of one stamp's conversation. stamp is null when the bot only answered in words
 export type CardResult = { err: true; msg: string } | { err: false; text: string; stamp: Stamp | null }

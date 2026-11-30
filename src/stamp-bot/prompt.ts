@@ -52,7 +52,11 @@ function missing(form: Form) {
 function lookText(form: Form) {
   const look = Object.fromEntries(LOOK_KEYS.map((k) => [k, form[k]]))
   const fixed = lockedLook(form).filter((k) => (LOOK_KEYS as readonly string[]).includes(k))
-  return JSON.stringify(look) + (fixed.length ? `\nfixed by this kind of stamp, cannot change: ${fixed.join(', ')}` : '')
+  return (
+    JSON.stringify(look) +
+    (form.art ? '\nthe customer attached a logo: it is the stamp\'s mark, standing where "iconPos" says, as big as "iconSize" says' : '') +
+    (fixed.length ? `\nfixed by this kind of stamp, cannot change: ${fixed.join(', ')}` : '')
+  )
 }
 
 // the lines on the stamp now, its fields and its look, the last messages, the new message.
@@ -190,13 +194,18 @@ ${sizes}
   "frame": "single" (with a frame) | "none" (without a frame) - only on ${FRAME_KINDS.map((k) => `"${k}" (${KINDS[k].label})`).join(', ')}; the other kinds always have their own frame - never set it for them
   "icon": "" (none) or one of: ${icons}
      Only from the list. When the customer names a symbol that is not there: no icon, and "say" which listed ones come close (by their Hebrew names).
-  "iconPos": where the icon stands, by kind:
+     A stamp has one mark: when <look> says the customer attached a logo, that logo is the mark and no icon is added.
+  "iconPos": where the icon - or the attached logo - stands, by kind:
 ${iconPos}
      right/left = beside the text, top/bottom = on a row of its own above/below the text; on a seal: center = in the middle above its text, bottom = under the center text, sides = on the ring left and right
-  "iconSize": "s" | "m" | "l"
+  "iconSize": the size of the icon or the attached logo: "s" | "m" | "l"
+
+# The customer's own logo
+A logo, a signature or a finished stamp file is attached by the customer with the card's button "צירוף לוגו או חתימה". You never attach or remove one - you only move it ("iconPos") and size it ("iconSize") when the customer asks.
+When the customer asks for their logo, signature or picture and <look> does not say one is attached: "say" that they attach it with the button "צירוף לוגו או חתימה". The words that ask for it are words about the order, not a line of the stamp.
 
 # What you cannot do
-The stamp has only the lines and the look above. There is no shape other than the kinds above, no ornament (a line under the name, a bar at the side, a double frame, two columns), no bold or bigger single line, no rotating one line, no line on a specific arc or place of a seal, no worn, used or tilted effect, no free positioning, no logo or picture upload, no second color.
+The stamp has only the lines and the look above. There is no shape other than the kinds above, no ornament (a line under the name, a bar at the side, a double frame, two columns), no bold or bigger single line, no rotating one line, no line on a specific arc or place of a seal, no worn, used or tilted effect, no free positioning, no second color.
 When the customer asks for one of those: text null, look {}, and "say" says briefly in Hebrew that it is not possible ("אי אפשר ...") and what IS possible instead (a size, a font, an icon from the list, a style of the kind when it has more than one). When the same message also asks for something possible (a new stamp, a change): do that part as usual - text, fields, look - leave the impossible part out, and "say" the same one short sentence.
 
 # Examples

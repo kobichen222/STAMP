@@ -81,6 +81,9 @@ const ODD_DIGITS = /יש \d+ ספרות ולא 9/
 const WRITTEN_MADE = /^הכנתי חותמת מהשורות שכתבת\./
 const ASK_KIND = /חסר: .*ע\.מ\. או ע\.פ\./
 const BAD_DIGIT = /ספרת הביקורת/
+// the key of an attached drawing (stamp-bot/art.ts), as the card's button puts it on the form. not in the store: the
+// evals read the form, not the drawing
+const LOGO = '0123456789abcdef0123456789abcdef'
 
 export const CASES: Case[] = [
   // ---- the owner's own case ----
@@ -412,6 +415,39 @@ export const CASES: Case[] = [
     turns: [
       { text: 'חותמת עגולה לעמותת גן שמש, ע.ר. 580311769, עם שמש, 04-8123456', want: { outcome: 'ok', tmpl: 'nonprofit', icon: 'sun' } },
       { text: 'בלי האייקון', want: { outcome: 'look', icon: '', lines: [/^(עמותת )?גן שמש$/, 'ע.ר. 580311769', 'טל. 04-8123456'] } },
+    ],
+  },
+  // ---- the customer's own logo (stamp-bot/art.ts): attached on the card, never by the model. the hand edit puts a
+  // drawing's key on the form as the card's button does; the model only moves and sizes it (iconPos, iconSize), and no
+  // icon is added beside it. code carries the key (the unit test checks it: tests/stamp-bot-art.test.ts) ----
+  {
+    name: 'logo: moved by words',
+    group: 'look',
+    turns: [
+      { text: 'חותמת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', kind: 'rect', lines: ['נועה בר', 'אדריכלית'] } },
+      { text: 'תזיז את הלוגו לצד שמאל', edit: (f) => void (f.art = LOGO), want: { outcome: 'look', icon: '', iconPos: 'left', lines: ['נועה בר', 'אדריכלית'], say: RELOOKED } },
+      { text: 'ותגדיל אותו', want: { outcome: 'look', icon: '', iconPos: 'left', iconSize: 'l', lines: ['נועה בר', 'אדריכלית'] } },
+    ],
+  },
+  {
+    // the logo cannot be made by the model: the stamp is made, and the customer is sent to the card's button
+    name: 'logo: asked for with none attached',
+    group: 'look',
+    turns: [{ text: 'חותמת לנועה בר, אדריכלית, עם הלוגו שלי', want: { outcome: 'ok', tmpl: 'licensed', icon: '', lines: ['נועה בר', 'אדריכלית'], say: /צירוף לוגו או חתימה/, mayLeave: ['הלוגו', 'שלי'] } }],
+  },
+  {
+    name: 'logo: a text change keeps it where it stands',
+    group: 'edit',
+    turns: [
+      { text: 'חותמת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית'] } },
+      {
+        text: 'תוסיף טלפון 054-1112233',
+        edit: (f) => {
+          f.art = LOGO
+          f.iconPos = 'top'
+        },
+        want: { outcome: 'ok', tmpl: 'licensed', icon: '', iconPos: 'top', lines: ['נועה בר', 'אדריכלית', 'טל. 054-1112233'] },
+      },
     ],
   },
   {

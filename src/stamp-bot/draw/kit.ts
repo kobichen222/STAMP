@@ -6,6 +6,7 @@ import { INKS, type Kind, type StampSize } from '../kinds'
 import { ICONS, type Icon } from '../icons'
 import type { Block, Form } from '../form'
 import type { StyleInfo } from './styles'
+import { artOf, type Art } from '../art'
 
 export const U = 10 // svg units per mm
 export const MIN_CAP = 1.5 * U // the height of a letter of a 7pt font - lower than that does not come out readable
@@ -83,6 +84,45 @@ export function iconSvg(form: Form, x: number, top: number, s: number) {
     (ic.stroke ? `<path d="${ic.stroke}" fill="none" stroke="${ink(form)}" stroke-width="${n(sw)}" stroke-linecap="round" stroke-linejoin="round"/>` : '') +
     '</g>'
   )
+}
+
+// ---- the stamp's mark ----
+// what the shapes draw in the places an icon stands (KINDS[kind].iconPos), or alone on the whole stamp when there is no
+// text: a library icon, or a drawing the customer attached (art.ts). the shapes give it a box and it fits itself in,
+// keeping its own proportions; they never ask which kind of mark it is, except where a kind places it otherwise.
+// a library icon's unit is the side of its square box, exactly as the shapes always laid it, so its svg stays the same
+export type Mark = {
+  kind: 'icon' | 'art'
+  w: number // its width at unit 1
+  inkH(s: number): number // the height of its ink at unit s
+  fit(bw: number, bh: number): number // the unit it is drawn at in a box bw wide and bh high: the biggest that fits
+  svg(x: number, top: number, s: number): string // drawn at unit s: x = its centre, top = where its ink starts
+}
+
+// the form's mark: its attached drawing when that is loaded, else its library icon. null = none (a drawing that is
+// not loaded draws nothing: the stamp is not orderable, art.ts lostArt)
+export function markOf(form: Form): Mark | null {
+  if (form.art) {
+    const a = artOf(form.art)
+    return a ? artMark(a) : null
+  }
+  if (!iconOf(form)) return null
+  return { kind: 'icon', w: 1, inkH: (s) => iconInkH(form, s), fit: (bw, bh) => Math.min(bw, bh), svg: (x, top, s) => iconSvg(form, x, top, s) }
+}
+
+// an attached drawing: its unit is its width. filled with the ink, its holes by even-odd as the editor fills a traced
+// logo (designer/render.ts)
+function artMark(a: Art): Mark {
+  return {
+    kind: 'art',
+    w: 1,
+    inkH: (s) => s * a.ratio,
+    fit: (bw, bh) => Math.min(bw, bh / a.ratio),
+    svg: (x, top, s) => {
+      const k = +n(s) // the scale exactly as the transform writes it
+      return `<g transform="translate(${n(x - k / 2)} ${n(top)}) scale(${k})"><path d="${a.d}" fill-rule="evenodd"/></g>`
+    },
+  }
 }
 
 // an ellipse walked by arc length: s = 0 at the top, growing clockwise. nx, ny = the outward normal
