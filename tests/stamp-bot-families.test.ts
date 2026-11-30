@@ -464,10 +464,47 @@ describe('the type row', () => {
       expect(keys(body)).toEqual(expect.arrayContaining(['rect*', 'round']));
     });
 
-    it('the mark lives only with a family', () => {
-      expect(cleanForm({ ...lines(['יוסי כהן']), named: true }).named).toBe(false);
+    it('the mark is a boolean, and goes with a family the form does not keep', () => {
       expect(cleanForm({ ...lines(['יוסי כהן']), family: 'cat-30', named: 'yes' }).named).toBe(false);
       expect(cleanForm({ ...lines(['יוסי כהן']), family: 'cat-30' }).named).toBe(false);
+      expect(cleanForm({ ...lines(['יוסי כהן']), family: 'no-such-family', named: true })).toMatchObject({ family: '', named: false });
+    });
+  });
+
+  // the owner's report (2026-11-30): "חותמת עגולה" gave a round stamp whose row offered rect and square stamps
+  describe('a shape the customer asked for in words', () => {
+    const keys = (s: Stamp) => (s.types ?? []).map((t) => `${t.key}${t.on ? '*' : ''}`);
+    const HILA = ['הילה ברומר', 'מעצבת שיער', 'טל. 050-8545745', 'נתן 19 רמת ישי'];
+    const layoutOf = (key: string) => (key.includes(':') ? key.split(':')[1] : (families().find((f) => f.key === key)?.surfaces[0].kind ?? key));
+
+    it('the row lists only the types of that shape', () => {
+      for (const kind of ['round', 'rect', 'square']) {
+        for (const text of [['יוסי כהן', 'רואה חשבון'], HILA]) {
+          const s = toStamp(lines(text, { kind, named: true }));
+          if (!s.orderable) continue;
+          expect(keys(s)).toContain(`${kind}*`);
+          for (const t of s.types ?? []) expect(layoutOf(t.key)).toBe(kind);
+          expect(s.bodies.every((b) => (b.kind ?? kind) === kind)).toBe(true);
+        }
+      }
+      // a rect stamp asked for keeps the families whose stamps are rect too (the taller rect stamps, the pens), never the daters
+      const rect = keys(toStamp(lines(['יוסי כהן', 'רואה חשבון'], { kind: 'rect', named: true })));
+      expect(rect).toEqual(expect.arrayContaining(['rect*', 'cat-25']));
+      expect(rect).not.toContain('cat-28');
+    });
+
+    it('a shape the bot chose, or one clicked on the row, keeps the whole row', () => {
+      const s = toStamp(lines(HILA));
+      expect(keys(s)).toEqual(expect.arrayContaining(['rect*', 'round']));
+      const round = retyped(s.form, 'round')!;
+      expect(JSON.parse(round.form).named).toBe(false);
+      expect(keys(round)).toEqual(expect.arrayContaining(['rect', 'round*']));
+    });
+
+    it('a text that does not fit the shape: the other types are listed as the way out', () => {
+      const s = toStamp(lines([...HILA, 'ימים א-ה 9:00-19:00', 'בתיאום מראש בלבד', 'hila.bromer.hair@example.co.il', 'www.hila-bromer-hair-design.co.il'], { kind: 'square', named: true }));
+      expect(s.orderable).toBe(false);
+      expect((s.types ?? []).some((t) => !t.on && layoutOf(t.key) !== 'square')).toBe(true);
     });
   });
 });

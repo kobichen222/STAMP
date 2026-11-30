@@ -101,9 +101,10 @@ export type Form = {
   // named in words: the stamp is drawn in that family's sizes. the model sets it (a look key). on wins over family
   on: string
   family: string
-  // the family is the customer's own words ("אני רוצה תאריכון"), not a chip of the card's row "חותמת" clicked: the row
-  // then lists that family alone (card.ts typesOf). the turn sets it when the model names a family, a click on a type
-  // of another family clears it, code carries it from turn to turn. false whenever the form has no family
+  // the stamp's type is the customer's own words - its family ("אני רוצה תאריכון"), or with no family its kind ("חותמת
+  // עגולה") - not the bot's choice and not a chip of the card's row "חותמת" clicked: the row then lists that family
+  // alone, or only the types of that shape (card.ts typesOf). the turn sets it when the model names a family or a
+  // kind, a click on another type clears it, code carries it from turn to turn. a family that is let go takes it along
   named: boolean
   // the key of a drawing the customer attached (a logo, a signature, a finished stamp file: art.ts), '' = none. the
   // drawing itself is kept on the server under this key, never in the form. code carries it from turn to turn, the model
@@ -358,7 +359,9 @@ export function cleanForm(raw: unknown): Form {
     path: '',
     on,
     family,
-    named: !!family && r.named === true,
+    // a family the form came with and does not keep (no longer sold, no size of this kind) takes the mark with it:
+    // it was about that family, not about the kind
+    named: r.named === true && (!!family || !str(r.family, 40)),
     art,
     qr,
   }

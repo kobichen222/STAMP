@@ -198,14 +198,20 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   // was checked against the customer's own messages before (runTurn)
   if (typeof r.qr === 'string') {
     raw.qr = r.qr
-    if (!r.qr && prev?.qr && raw.family === QR_FAMILY && r.family !== QR_FAMILY) raw.family = ''
+    if (!r.qr && prev?.qr && raw.family === QR_FAMILY && r.family !== QR_FAMILY) {
+      raw.family = ''
+      raw.named = false
+    }
   }
   // a family the customer named: one of the catalog's, or '' = none. naming another family than the chosen product's
   // lets the product go
   const named = r.family === '' || !!familyByKey(r.family)
   if (named) {
+    // the customer's own words: the card's row lists this family alone (card.ts typesOf). a family taken off takes
+    // the mark with it
+    if (r.family) raw.named = true
+    else if (raw.family) raw.named = false
     raw.family = r.family as string
-    raw.named = !!r.family // the customer's own words: the card's row lists this family alone (card.ts typesOf)
     if (raw.on && r.family && familyOf(raw.on)?.key !== r.family) raw.on = ''
   }
   if (KIND_NAMES.includes(r.kind as Kind)) {
@@ -223,6 +229,7 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
       if (fresh ? !has : prev?.kind !== asked) raw.family = ''
     }
     raw.kind = asked
+    raw.named = true // a shape asked for in words: the card's row lists only the types of that shape
   }
   const kind = lock ?? raw.kind
   const def = KINDS[kind]

@@ -360,4 +360,25 @@ describe('the turn names the daters', () => {
     expect(again.form).toMatchObject({ family: 'cat-28', named: true });
     expect((toStamp(again.form).types ?? []).map((x) => x.key)).toEqual(['cat-28']);
   });
+
+  // the owner's second report that day: "חותמת עגולה" gave a round stamp whose row offered rect and square stamps
+  it('a shape asked for in words: the row lists only stamps of that shape; a family taken off takes the mark along', async () => {
+    const WRITTEN = { tmpl: 'written', levels: [1, 2, 3, 3] };
+    const text = ['הילה ברומר', 'מעצבת שיער', '0508545745', 'נתן 19 רמת ישי'];
+    const t = await turn('חותמת עגולה הילה ברומר מעצבת שיער\n0508545745\nנתן 19 רמת ישי', { text, look: { kind: 'round' } }, WRITTEN);
+    expect(t.form).toMatchObject({ kind: 'round', family: '', named: true });
+    const s = toStamp(t.form);
+    expect(s.orderable).toBe(true);
+    expect((s.types ?? []).filter((x) => x.on).map((x) => x.key)).toEqual(['round']);
+    expect((s.types ?? []).filter((x) => ['rect', 'square', 'cat-25'].includes(x.key))).toEqual([]);
+
+    // "not a dater after all": the family goes, and the mark with it - the kind was never asked for
+    const dater = toStamp({ ...JSON.parse(s.form), kind: 'rect', family: 'cat-28', named: true });
+    const plain = await runTurn([{ role: 'user', text: 'בלי תאריכון, חותמת רגילה', form: dater.form }], {
+      extract: async () => JSON.stringify({ text: null, fields: null, look: { family: '' }, exact: false, confirm: false, say: '' }),
+      place: async () => JSON.stringify(WRITTEN),
+    });
+    if ('err' in plain) throw new Error(plain.err);
+    expect(plain.form).toMatchObject({ family: '', named: false });
+  });
 });

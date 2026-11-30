@@ -375,6 +375,20 @@ function ownFamily(form: Form): string {
   return form.on ? (familyOf(form.on)?.key ?? '') : form.named ? form.family : ''
 }
 
+// the shape the customer asked for in words ("חותמת עגולה") on a stamp of no family and no product chosen in advance.
+// '' = none
+function ownLayout(form: Form): KindLayout | '' {
+  return form.named && !form.on && !form.family ? layoutOfKind(form.kind) : ''
+}
+
+// the layout of a type of the row: a kind's own, the one a family's key names, or a one-layout family's
+function typeLayout(key: string, fams: ProductFamily[]): Layout | undefined {
+  if ((LAYOUTS as string[]).includes(key)) return key as Layout
+  const [fk, layout] = key.split(':')
+  const f = fams.find((x) => x.key === fk)
+  return (layout as Layout | undefined) ?? (f ? familyLayouts(f)[0] : undefined)
+}
+
 // the key of the type a stamp is of now: its chosen product's family (in the product's layout), or the product's layout
 // when it has no family; its family (in the layout it came out in); or its kind
 function typeKey(form: Form, d: Drawn): string {
@@ -413,7 +427,8 @@ function typeLabel(key: string, fams: ProductFamily[], b: Body | undefined): str
 // (docs/HOME_PAGE.md: the dater is offered in the row to the customer who asked for a place for a date). a family the
 // customer asked for themselves (ownFamily) is not the bot's guess: while the text draws ok in it the row lists that
 // family alone (its other layouts are types of it), and the other types come back only as the way out of a text that
-// does not fit it. [] = a template that locks the kind, or nothing to print
+// does not fit it. so is a shape asked for in words (ownLayout): the row lists only the types of that shape - its
+// bodies, and a family whose stamps are of it. [] = a template that locks the kind, or nothing to print
 export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   if (lockedLook(form).includes('kind')) return []
   if (!structure(form).length && !form.fields.length && !form.icon && !form.art && !form.qr) return []
@@ -435,12 +450,14 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   const fk = current.split(':')[0]
   const mine = keys.filter((k) => k !== current && k.split(':')[0] === fk && !(LAYOUTS as string[]).includes(k))
   const alone = d.ok && ownFamily(form) === fk // the family the customer asked for, and the text fits it
+  const shape = d.ok ? ownLayout(form) : '' // the shape the customer asked for, and the text fits it
   for (const key of [...mine, ...keys.filter((k) => !mine.includes(k))]) {
     if (key === current) {
       out.push(entry(key, bodies, d, true))
       continue
     }
     if (alone && !mine.includes(key)) continue
+    if (shape && typeLayout(key, fams) !== shape) continue
     // the QR stamps take only a stamp with a QR code: a stamp with none is not offered on them (its text alone could
     // not be ordered there)
     if (!form.qr && key.split(':')[0] === QR_FAMILY) continue
