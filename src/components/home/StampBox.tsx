@@ -9,7 +9,7 @@ import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
 import { artStamp, confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, markStamp, orderLines, sizeStamp, styleStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
-import type { CardResult, LineAsk, OrderAsk, Stamp } from '@/stamp-bot/card-types';
+import type { Body, CardResult, LineAsk, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
 import { cartUrl, EDIT_LINE_KEY, lineCard, openedCard, readCards, restoreBox, savedCards, writeCards, type OpenLine, type SavedCard, type Sent } from './stamp-box-store';
@@ -599,9 +599,10 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
     if (cur && b && !drawnHere(cur, b)) void redraw(card, (form) => sizeStamp(form, b.size, b.kind), REMEDY_FAILED, slug);
   }
 
-  // A type of the row "סוג החותמת": the same text redrawn in that kind or product family, no bot call.
-  function retype(card: StampCardData, key: string) {
-    void redraw(card, (form) => typeStamp(form, key), REMEDY_FAILED);
+  // A chip of another type of the row "חותמת": the same text redrawn in that kind or product family, no bot call.
+  // b = the model clicked, when the chip was a model of another kind: drawn in its size, then that model chosen.
+  function retype(card: StampCardData, key: string, b?: Body) {
+    void redraw(card, (form) => typeStamp(form, key, b?.size), REMEDY_FAILED, b?.slug);
   }
 
   // A style of the row "סגנון": the same text redrawn in that style of its kind, no bot call.
@@ -869,7 +870,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
                         onConfirm={() => confirmNumbers(c)}
                         onBigger={() => enlarge(c)}
                         onResize={(slug) => resize(c, slug)}
-                        onType={(key) => retype(c, key)}
+                        onType={(key, b) => retype(c, key, b)}
                         onStyle={(id) => restyle(c, id)}
                         onAttach={(f) => void attach(c, f)}
                         onMark={(pos, size) => remark(c, pos, size)}

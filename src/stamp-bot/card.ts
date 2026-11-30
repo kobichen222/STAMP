@@ -406,10 +406,12 @@ function typeLabel(key: string, fams: ProductFamily[], b: Body | undefined): str
   return layout && (LAYOUTS as string[]).includes(layout) ? `${name} ${KIND_LABEL(layout as KindLayout)}` : name
 }
 
-// the types of the row "חותמת", listed after the bodies of the current type: the kinds rect, round and square and every
-// family, each listed when the same text draws ok in it in its default look (so a click draws exactly what was weighed)
-// and its drawing is not one already listed; the current type always, first in its place. label and price are of the
-// product the card selects once the stamp is of the type (selected). a dater is a different product, offered only to a
+// the types of the row "חותמת", in the row's fixed order: the kinds rect, round and square and every family, each
+// listed when the same text draws ok in it in its default look (so a click draws exactly what was weighed) and its
+// drawing is not one already listed; the current type always, in its place. label and price are of the product the
+// card selects once the stamp is of the type (selected). a kind the stamp is not of carries the bodies the text is
+// offered on in it (StampType.bodies): the row shows them as when the stamp is of that kind, so the same chips stand
+// in the same places whichever is chosen. a dater is a different product, offered only to a
 // stamp that asks for a date: the daters' family is listed for a status stamp or one with a hand-fill line for a date
 // (docs/HOME_PAGE.md: the dater is offered in the row to the customer who asked for a place for a date). [] = a
 // template that locks the kind, or nothing to print
@@ -421,7 +423,9 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   const fams = families()
   const entry = (key: string, bs: Body[], at: Drawn, on: boolean): StampType => {
     const b = selected(bs, at)
-    return { key, label: typeLabel(key, fams, b), price: b?.price ?? 0, on }
+    // another kind's bodies say their layout: the stamp's own kind is not theirs
+    const own = !on && (LAYOUTS as string[]).includes(key) ? { bodies: bs.map((x) => ({ ...x, kind: key })) } : {}
+    return { key, label: typeLabel(key, fams, b), price: b?.price ?? 0, on, ...own }
   }
   const asksDate = form.kind === 'status' || form.fields.some((x) => x.includes('תאריך'))
   const seen = new Set([d.svg])
@@ -459,12 +463,17 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
 
 // a type of the row "חותמת" clicked: the same text redrawn in that kind or family, no model call - the chosen product let go,
 // the size automatic, the default look. null = a form that cannot be read, a template that locks the kind, an unknown key
-export function retyped(form: unknown, key: unknown): Stamp | null {
+// size = the size of the body clicked, when the chip was a body of another kind ("מלבן 20" on a round stamp): a size
+// the type does not draw in by itself is redrawn in as a click on that body there (resized); one the text is not
+// offered in leaves the type's own drawing
+export function retyped(form: unknown, key: unknown, size?: unknown): Stamp | null {
   const raw = rawForm(form)
   if (!raw || typeof key !== 'string' || key.length > 40) return null
   if (lockedLook(cleanForm(raw)).includes('kind')) return null
   const next = typeRaw(raw, key)
-  return next ? toStamp(next) : null
+  if (!next) return null
+  const s = toStamp(next)
+  return typeof size === 'string' && size !== s.size ? (resized(s.form, size) ?? s) : s
 }
 
 // the same text redrawn for a body of another size the card offers ("מלבן 20" on a stamp drawn on 47x18), no model

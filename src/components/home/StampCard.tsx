@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
-import type { Stamp } from '@/stamp-bot/card-types';
+import type { Body, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends } from './stamp-box-logic';
 import { ART_ACCEPT, ATTACH_LABEL, cardTotal, confirmLabel, drawnHere, fixPlaceholder, sampleDate } from './stamp-card-logic';
@@ -100,7 +100,9 @@ export function StampCard({
   onConfirm: () => void; // the number(s) the reason asks about are right as they are
   onBigger: () => void; // the same stamp in the next size up that has a product
   onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
-  onType: (key: string) => void; // a type chip of the row "חותמת" (or "חותמת אחרת"): the stamp is redrawn in that kind or family
+  // a chip of another type of the row "חותמת" (or "חותמת אחרת"): the stamp is redrawn in that kind or family; b = the
+  // model clicked, when the chip was a model of another kind
+  onType: (key: string, b?: Body) => void;
   onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in that style
   onAttach: (file: File) => void; // "צירוף לוגו או חתימה": the file is put on this stamp
   onMark: (pos: string, size: string) => void; // the logo's row: the attached logo moved or sized

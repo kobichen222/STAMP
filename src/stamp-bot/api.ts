@@ -65,9 +65,10 @@ export async function sizeStamp(form: string, size: string, kind?: string): Prom
 
 // a type chip of the row "חותמת": the same text redrawn in that kind or product family, no model call (card.ts
 // retyped). null = the form cannot be read, the kind is locked by the template, or no such type
-export async function typeStamp(form: string, key: string): Promise<Stamp | null> {
+// size = the size of the body clicked, when the chip was a body of another kind: the stamp is redrawn in that size
+export async function typeStamp(form: string, key: string, size?: string): Promise<Stamp | null> {
   await ready(form)
-  return retyped(form, key)
+  return retyped(form, key, size)
 }
 
 // a drawing of the row "סגנון": the same text redrawn in that style of its kind, no model call (card.ts restyled).

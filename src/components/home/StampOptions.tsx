@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { INK_COLORS, type InkColor } from '@/designer/types';
 import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
-import type { Stamp, StampType } from '@/stamp-bot/card-types';
+import type { Body, Stamp, StampType } from '@/stamp-bot/card-types';
 import { discountLine, inkExtra, lineQuote, linePrice, MARK_SIZES } from './stamp-card-logic';
 
 export const MAX_QTY = 500;
@@ -217,9 +217,10 @@ export function StampTypes({
 }
 
 /**
- * The card's choices, always open beside a ready, orderable stamp (under it on phones), one row each: the stamp (its
- * models, then the other types the text draws in), the style and the frame, the logo, the QR code, the ink and the
- * quantity. Picking a chip redraws the stamp or changes the line, no bot call.
+ * The card's choices, always open beside a ready, orderable stamp (under it on phones), one row each: the stamp (the
+ * models of every kind the text draws in and one chip per product family, in one fixed order: choosing one moves the
+ * mark only, no chip moves or folds), the style and the frame, the logo, the QR code, the ink and the quantity.
+ * Picking a chip redraws the stamp or changes the line, no bot call.
  */
 export function StampOptions({
   stamp,
@@ -249,7 +250,8 @@ export function StampOptions({
   onQty: (n: number) => void;
   onInk: (ink: string) => void;
   onFrame: (on: boolean) => void;
-  onType: (key: string) => void; // a type chip of the row "חותמת": the stamp is redrawn in it
+  // a chip of another type of the row "חותמת": the stamp is redrawn in it; b = the model clicked, when the chip was one
+  onType: (key: string, b?: Body) => void;
   onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in it
   onMark: (pos: string, size: string) => void; // a chip of the row "לוגו" or "קוד QR": the logo or the code moved or sized
 }) {
@@ -262,7 +264,29 @@ export function StampOptions({
   const extra = inkExtra(ink, rules);
   // the unit price the card's price line uses, at this quantity
   const discount = sel && !fixedQty ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
-  const types = (stamp.types ?? []).filter((t) => !t.on);
+  // the row "חותמת" in its fixed order: every type in its place, the current one as the stamp's own models. With no
+  // current type among them (or no types at all) the models come first
+  const types = stamp.types ?? [];
+  const row: (StampType | null)[] = types.some((t) => t.on) ? types : [null, ...types];
+  // one model of the row; `group` = the models of its type (two of one name tell themselves apart by their size)
+  const modelChip = (b: Body, group: Body[], disabled: boolean, onPick: () => void) => {
+    const on = b.slug === body;
+    const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
+    const size = !on && group.some((o) => o !== b && o.short === b.short) ? chipSize(b.kind ?? stamp.kind, b.size) : '';
+    return (
+      <RadioChip
+        key={b.slug}
+        group={`${id}-stamp-radio`}
+        value={b.slug}
+        on={on}
+        disabled={disabled}
+        label={[b.title, size, diff].filter(Boolean).join(' ')}
+        onPick={onPick}
+      >
+        <ChipFace on={on} name={b.short} size={size} diff={diff} />
+      </RadioChip>
+    );
+  };
   const styles = stamp.styles ?? [];
   const styled = styles.length >= 2;
   const mark = stamp.mark;
@@ -271,38 +295,27 @@ export function StampOptions({
 
   return (
     <div className="mt-3 lg:mt-0">
-      {bodies.length + types.length > 0 && (
+      {(bodies.length > 0 || types.some((t) => !t.on)) && (
         <Row label="חותמת" labelId={`${id}-stamp`}>
           <div role="radiogroup" aria-labelledby={`${id}-stamp`} className={CHIPS}>
-            {bodies.map((b) => {
-              const on = b.slug === body;
-              const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
-              // two models of one name tell themselves apart by their size
-              const size = !on && bodies.some((o) => o !== b && o.short === b.short) ? chipSize(b.kind ?? stamp.kind, b.size) : '';
+            {row.map((t) => {
+              // the current type: the stamp's own models
+              if (!t || t.on) return bodies.map((b) => modelChip(b, bodies, busy, () => onBody(b.slug)));
+              // another kind: its models, as they stand once the stamp is of it
+              const own = t.bodies;
+              if (own?.length) return own.map((b) => modelChip(b, own, still, () => onType(t.key, b)));
+              // a product family: one chip until it is chosen
               return (
-                <RadioChip
-                  key={b.slug}
+                <TypeChip
+                  key={t.key}
+                  t={t}
                   group={`${id}-stamp-radio`}
-                  value={b.slug}
-                  on={on}
-                  disabled={busy}
-                  label={[b.title, size, diff].filter(Boolean).join(' ')}
-                  onPick={() => onBody(b.slug)}
-                >
-                  <ChipFace on={on} name={b.short} size={size} diff={diff} />
-                </RadioChip>
+                  diff={sel && t.price > 0 ? diffText(unit(t.price) - unit(sel.price)) : ''}
+                  disabled={still}
+                  onType={onType}
+                />
               );
             })}
-            {types.map((t) => (
-              <TypeChip
-                key={t.key}
-                t={t}
-                group={`${id}-stamp-radio`}
-                diff={sel && t.price > 0 ? diffText(unit(t.price) - unit(sel.price)) : ''}
-                disabled={still}
-                onType={onType}
-              />
-            ))}
           </div>
         </Row>
       )}

@@ -345,6 +345,30 @@ describe('the type row', () => {
     expect(rect.label).toBe(selectedBody(s).short);
   });
 
+  it('the row keeps the same chips in the same places whichever kind or model is chosen', () => {
+    // the row as the card lists it: the current type as the stamp's models, another kind as its models, a family as one chip
+    const row = (s: Stamp) => (s.types ?? []).flatMap((t) => (t.on ? s.bodies.map((b) => b.slug) : (t.bodies?.map((b) => b.slug) ?? [t.key])));
+    for (const text of [['יוסי כהן', 'רואה חשבון'], ['הילה ברומר', 'מעצבת שיער', 'נתן 19 רמת ישי', 'טל. 050-8545745']]) {
+      const s = toStamp(lines(text));
+      const first = row(s);
+      // a kind the stamp is not of lists more than a name: its models, each with its layout
+      const rect = s.bodies.map((b) => b.slug);
+      expect(first.slice(0, rect.length)).toEqual(rect);
+      for (const key of ['round', 'square']) {
+        const next = retyped(s.form, key);
+        if (!next) continue;
+        expect(row(next)).toEqual(first);
+        expect((next.types ?? []).find((t) => t.key === 'rect')!.bodies!.every((b) => b.kind === 'rect')).toBe(true);
+        // a model of another kind clicked: back in rect, drawn in that model's size, the row as it was
+        for (const b of (next.types ?? []).find((t) => t.key === 'rect')!.bodies!) {
+          const back = retyped(next.form, 'rect', b.size)!;
+          expect([back.kind, back.size]).toEqual(['rect', b.size]);
+          expect(row(back)).toEqual(first);
+        }
+      }
+    }
+  });
+
   it('PRINT S is "מלבן גבוה" on the card, its label in the prompt stays PRINT S', () => {
     const s = toStamp(lines(['יוסי כהן', 'רואה חשבון']));
     const ps = (s.types ?? []).find((t) => t.key === 'cat-25')!;
