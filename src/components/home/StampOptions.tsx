@@ -303,10 +303,13 @@ export function StampOptions({
   onType,
   onStyle,
   onMark,
+  fixedQty = false,
 }: {
   stamp: Stamp;
   body: string;
   qty: number;
+  // the quantity is not chosen here (an order line's box: the line keeps its own): no stepper and no discount ladder
+  fixedQty?: boolean;
   rules: PricingRules; // the live rules from the page: every price here is computed with them
   busy: boolean; // a bot turn is waiting or running
   inking: boolean; // an ink or frame redraw is in flight
@@ -325,7 +328,7 @@ export function StampOptions({
   const inkName = INK_COLORS[ink as InkColor]?.label ?? '';
   const extra = inkExtra(ink, rules);
   // the unit price the card's price line uses, at this quantity
-  const discount = sel ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
+  const discount = sel && !fixedQty ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
   const typed = (stamp.types?.length ?? 0) >= 2;
   const styled = (stamp.styles?.length ?? 0) >= 2;
   const marked = (stamp.mark?.places.length ?? 0) > 0;
@@ -453,7 +456,7 @@ export function StampOptions({
           </button>
         )}
 
-        {bodies.length > 0 && (
+        {bodies.length > 0 && !fixedQty && (
           <div className="ms-auto">
             <QuantityStepper value={qty} onChange={(n) => onQty(Math.min(MAX_QTY, n))} />
           </div>

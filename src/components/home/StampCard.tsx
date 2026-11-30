@@ -85,8 +85,10 @@ export function StampCard({
   onMark,
   onUnattach,
   onRemove,
+  fixedQty = false,
 }: {
   card: StampCardData;
+  fixedQty?: boolean; // the quantity is the order line's own (StampBox's edit mode): the options show no stepper
   domId: string;
   inputId: string;
   rules: PricingRules; // the page's live rules: the card's prices are computed with them
@@ -354,6 +356,7 @@ export function StampCard({
           onType={onType}
           onStyle={onStyle}
           onMark={onMark}
+          fixedQty={fixedQty}
         />
       )}
       {skeleton && <StampOptionsSkeleton pulse={card.running} ladder={rules.quantityTiers.length > 0} />}

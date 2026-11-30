@@ -188,21 +188,22 @@ export function savedCards(cards: StampCardData[], sent: Sent[], now: number, pr
   });
 }
 
+/** A line of the bot to open as a card: its pinned form and ink, its model (slug) and quantity. */
+export type OpenLine = { form: string; ink: string; body: string; qty: number };
+
 /**
- * A cart line of the bot opened as a card, or null when the line is not the bot's. No messages: a correction carries
- * the form on screen (fix() puts it on the customer's message), and a turn reads the stamp from there, as on a card
- * the bot drew. The stamp itself comes from lineStamp, which loosens the size and look the line pinned.
+ * A line of the bot (a cart line, or an order line on the admin's page) opened as a card. No messages: a correction
+ * carries the form on screen (fix() puts it on the customer's message), and a turn reads the stamp from there, as on a
+ * card the bot drew. The stamp itself comes from lineStamp, which loosens the size and look the line pinned.
  */
-export function lineCard(item: CartItem, id: string, group: string): StampCardData | null {
-  const form = item.design?.bot?.form;
-  if (typeof form !== 'string' || !form) return null;
+export function openedCard(open: OpenLine, id: string, group: string): StampCardData {
   return {
     id,
     group,
     msgs: [],
     stamp: null,
-    body: item.productSlug ?? item.modelId,
-    qty: item.quantity,
+    body: open.body,
+    qty: open.qty,
     reply: '',
     err: '',
     retry: false,
@@ -211,9 +212,15 @@ export function lineCard(item: CartItem, id: string, group: string): StampCardDa
     running: false,
     inking: false,
     panel: null,
-    line: item.id,
-    restore: { form, ink: item.design.inkColor ?? item.ink, unpin: true },
+    restore: { form: open.form, ink: open.ink, unpin: true },
   };
+}
+
+/** A cart line of the bot opened as a card that replaces that line, or null when the line is not the bot's. */
+export function lineCard(item: CartItem, id: string, group: string): StampCardData | null {
+  const form = item.design?.bot?.form;
+  if (typeof form !== 'string' || !form) return null;
+  return { ...openedCard({ form, ink: item.design.inkColor ?? item.ink, body: item.productSlug ?? item.modelId, qty: item.quantity }, id, group), line: item.id };
 }
 
 /** The cart page after ordering: how many lines were added and how many replaced; a count of 0 is left out. */

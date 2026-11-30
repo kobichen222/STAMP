@@ -2,7 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import type { Design } from '@/designer/types';
-import { applyOrderEdit, editOrderSchema, loadOrder, replaceItemDesign, saveOrder } from '@/server/orders/service';
+import type { LineAsk } from '@/stamp-bot/card-types';
+import { applyOrderEdit, editOrderSchema, loadOrder, replaceItemBot, replaceItemDesign, saveOrder } from '@/server/orders/service';
 import { requireStaff } from '@/server/staff';
 
 export type EditResult = { ok: true; changes: string[]; total: number } | { ok: false; error: string };
@@ -37,6 +38,24 @@ export async function saveOrderItemDesign(id: string, index: number, productSlug
   if (!o) return { ok: false, error: 'ההזמנה לא נמצאה' };
   try {
     await replaceItemDesign(o, index, productSlug, design, role);
+    await saveOrder(o);
+    refresh(id);
+    return { ok: true, changes: ['עיצוב'], total: o.total };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'השמירה נכשלה' };
+  }
+}
+
+/**
+ * Admin: replace one item with the stamp on the bot's card (/admin/orders/[id]/edit/stamp/[index]/). Only the card's
+ * ask comes from the browser; the product, price, size and drawing are the server's (replaceItemBot).
+ */
+export async function saveOrderItemBot(id: string, index: number, ask: LineAsk): Promise<EditResult> {
+  const role = await requireStaff(['admin']);
+  const o = await loadOrder(id);
+  if (!o) return { ok: false, error: 'ההזמנה לא נמצאה' };
+  try {
+    await replaceItemBot(o, index, ask, role);
     await saveOrder(o);
     refresh(id);
     return { ok: true, changes: ['עיצוב'], total: o.total };

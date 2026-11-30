@@ -11,7 +11,8 @@ import { notify } from '../notifications';
 import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
 import { logoFiles, runProductionEngine } from '../production-engine';
-import { botDrawing } from '@/stamp-bot/order';
+import { botDrawing, botLine } from '@/stamp-bot/order';
+import type { LineAsk } from '@/stamp-bot/card-types';
 import { loadArt } from '@/stamp-bot/art-store';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
 import { carrierCardFor, createShipment, datalogicsConfigured } from '../shipping/datalogics';
@@ -179,16 +180,22 @@ export class CheckoutError extends Error {
  * a line that cannot be produced is refused now, never discovered after the customer paid. Returns the design to
  * store: the drawing made now is frozen into it (bot.svg, never taken from the browser), and the production files are
  * built from that drawing from here on (stamp-bot/production.ts renderBot), whatever the engine draws later.
+ * The one freeze of a bot line: the checkout (createOrder) and staff replacing a line through the bot (replaceItemBot)
+ * both call it. A dater's line is marked here from the product, never from the browser, before its preflight and its
+ * profile. line = the index of the order line the checkout's message belongs to.
  */
-function assertBotLine(design: Design, model: StampModel, product: Product, line: number): Design {
+export function assertBotLine(design: Design, model: StampModel, product: Product, line?: number): Design {
   const slug = product.slug;
-  if (design.elements.length !== 0 || design.border.style !== 'none') throw new CheckoutError('חותמת מהבוט לא יכולה לכלול גם רכיבים מהעורך', 400, undefined, line);
+  const marked: Design = { ...design };
+  delete marked.dateBand;
+  if (model.dateBand) marked.dateBand = true;
+  if (marked.elements.length !== 0 || marked.border.style !== 'none') throw new CheckoutError('חותמת מהבוט לא יכולה לכלול גם רכיבים מהעורך', 400, undefined, line);
   // the drawing is checked against the product itself (stamp-bot/order.ts orderableOn): a dater, a QR product or a
   // product of another family of the same size never takes it
-  const got = botDrawing(design, model, product);
+  const got = botDrawing(marked, model, product);
   if ('err' in got) throw new CheckoutError(got.err, 400, undefined, line);
-  const bot = design.bot!;
-  const frozen: Design = { ...design, bot: { form: bot.form, ...(bot.hash ? { hash: bot.hash } : {}), svg: got.svg } };
+  const bot = marked.bot!;
+  const frozen: Design = { ...marked, bot: { form: bot.form, ...(bot.hash ? { hash: bot.hash } : {}), svg: got.svg } };
   if (botProductionError(frozen, slug)) throw new CheckoutError('לא הצלחנו להכין את קובץ הייצור של החותמת. תקנו אותה או פנו אלינו', 400, undefined, line);
   return frozen;
 }
@@ -227,13 +234,7 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     if (Math.abs(design.width - model.width) > 0.01 || Math.abs(design.height - model.height) > 0.01 || design.shape !== model.shape) {
       throw new CheckoutError(`מידות העיצוב אינן תואמות למוצר ${product.title}`);
     }
-    if (design.bot) {
-      // a dater's line is marked from the product, never from the browser, before its preflight and its profile
-      const marked: Design = { ...design };
-      delete marked.dateBand;
-      if (model.dateBand) marked.dateBand = true;
-      design = assertBotLine(marked, model, product, i);
-    }
+    if (design.bot) design = assertBotLine(design, model, product, i);
     // Prices are always recomputed on the server – never trusted from the client.
     const addons = it.addons ? Object.fromEntries(Object.entries(it.addons).filter(([k]) => ADDONS.some((a) => a.id === k))) : undefined;
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design, ink: design.inkColor, body: it.bodyColor, addons }), rules);
@@ -621,4 +622,81 @@ export async function replaceItemDesign(o: Order, index: number, productSlug: st
   await recalcOrder(o);
   if (it.files.length || ['READY_FOR_PRODUCTION', 'IN_PRODUCTION', 'QUALITY_CHECK', 'AWAITING_APPROVAL', 'PRODUCTION_FILE_ERROR'].includes(o.status)) await generateProductionFiles(o);
   audit(o, actor, 'design_edited', { note: `פריט ${index + 1}${moved ? ` · מוצר: ${product.title}` : ''}${o.total !== before ? ` · סה״כ ₪${before} → ₪${o.total}` : ''}` });
+}
+
+// What a line replaced through the bot does to the order's production side, by status - the state a new order with
+// this line would be in, as far as the status machine allows:
+//  - not produced yet, on the preflight's own path (it may go to PREFLIGHT): the full preflight again (runPreflight):
+//    files rebuilt, then ready / waiting for approval (a dater) / file error, exactly as after a payment
+const PREFLIGHT_AGAIN: OrderStatus[] = ['PAID', 'PREFLIGHT', 'PRODUCTION_FILE_ERROR', 'CHANGE_REQUESTED'];
+//  - not produced yet, past the preflight: files rebuilt; a file that cannot be built -> file error; a dater line on an
+//    order that was ready goes back to wait for the customer's approval. An order already waiting keeps waiting
+const PAST_PREFLIGHT: OrderStatus[] = ['AWAITING_APPROVAL', 'READY_FOR_PRODUCTION'];
+//  - being made: files rebuilt; a file that cannot be built -> file error (never produced from the old files). No new
+//    approval: the stamp is already on the machine
+const BEING_MADE: OrderStatus[] = ['IN_PRODUCTION', 'QUALITY_CHECK'];
+//  - everything else (not paid yet: the payment runs the preflight; made, shipped or closed): the files follow the new
+//    drawing when the order had files, the status stays
+const REPLACED_NOTE = 'החותמת הוחלפה דרך הצ׳אט';
+
+async function afterLineReplaced(o: Order, it: OrderItem, hadFiles: boolean, actor: string) {
+  if (PREFLIGHT_AGAIN.includes(o.status)) return runPreflight(o, actor);
+  if (PAST_PREFLIGHT.includes(o.status) || BEING_MADE.includes(o.status)) {
+    const { ok } = await generateProductionFiles(o);
+    if (!ok) {
+      // off the allowed paths (TRANSITIONS), so forced; staff are told as runPreflight tells them
+      transition(o, 'PRODUCTION_FILE_ERROR', actor, REPLACED_NOTE, true);
+      o.notificationsSent.push(...(await notify(o, 'order.production_error')));
+    } else if (o.status === 'READY_FOR_PRODUCTION' && it.profileId === 'dater') {
+      transition(o, 'AWAITING_APPROVAL', actor, REPLACED_NOTE, true);
+    }
+    return;
+  }
+  if (hadFiles) await generateProductionFiles(o);
+}
+
+/**
+ * Admin: replace one item with a stamp drawn on the bot's card (/admin/orders/[id]/edit/stamp/[index]/). The caller
+ * checks the role. Only the card's ask is taken (its form, product slug, ink and the hash of the drawing staff saw): the
+ * line is built by the cart's own builder (stamp-bot/order.ts botLine) and frozen by the checkout's (assertBotLine), so
+ * the product, the size, the date window and the drawing are the server's. ask.quantity is ignored: the item keeps its
+ * quantity and extras. Works on a bot line and on a line designed in the old editor (its design is replaced; no history
+ * of it is kept). Throws the reason in Hebrew when the stamp cannot go on that product; nothing on the order changes then.
+ */
+export async function replaceItemBot(o: Order, index: number, ask: LineAsk, actor: string) {
+  const it = Number.isInteger(index) ? o.items[index] : undefined;
+  if (!it) throw new Error('פריט לא נמצא');
+  // staff save the drawing they saw: an ask without its hash is not taken
+  if (typeof ask?.hash !== 'string' || !ask.hash) throw new Error('לא הצלחנו לקרוא את החותמת. נסו ליצור אותה שוב.');
+  // the live catalog (hidden products, prices) and the stamp's attached drawing, before anything is drawn
+  await ensureSettings();
+  await loadArt(ask.form);
+  const line = botLine(ask);
+  if (typeof line === 'string') throw new Error(line);
+  const product = getProduct(line.productSlug);
+  const model = product && designerModelForProduct(product);
+  if (!product || !model || product.hidden) throw new Error('מוצר לא זמין');
+  const design = assertBotLine(line.design, model, product);
+
+  const fromEditor = !it.design.bot;
+  const moved = product.slug !== it.productSlug;
+  const hadFiles = o.items.some((x) => x.files.length > 0);
+  Object.assign(it, {
+    productSlug: product.slug,
+    productName: product.title,
+    size: formatSize(model),
+    width: model.width,
+    height: model.height,
+    ink: design.inkColor,
+    design,
+    designVersionId: `DV-${crypto.createHash('sha1').update(JSON.stringify(design)).digest('hex').slice(0, 12)}`,
+    // the old design's files never stay on the line: rebuilt below, or none until the preflight runs
+    files: [],
+  });
+  const before = o.total;
+  await recalcOrder(o);
+  audit(o, actor, 'design_edited', {
+    note: `פריט ${index + 1} · הוחלף דרך הצ׳אט${fromEditor ? ' · עוצב קודם בעורך' : ''}${moved ? ` · מוצר: ${product.title}` : ''}${o.total !== before ? ` · סה״כ ₪${before} → ₪${o.total}` : ''}`,
+  });
+  await afterLineReplaced(o, it, hadFiles, actor);
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import { Icon } from '@/components/ui/Icon';
@@ -108,6 +109,12 @@ export function OrderEditor({ order: o, rules, basePrices }: { order: Order; rul
                           <button type="button" onClick={() => editDesign(i)} disabled={!it.productSlug || d.removed} className="btn-outline btn-sm">
                             <Icon name="edit" size={15} /> עריכת העיצוב
                           </button>
+                        )}
+                        {/* The bot's card for this line: a bot stamp opens as it is, an editor design is replaced. */}
+                        {!d.removed && (
+                          <Link href={`/admin/orders/${encodeURIComponent(o.id)}/edit/stamp/${i}/`} className="btn-outline btn-sm">
+                            <Icon name="edit" size={15} /> {it.design.bot ? 'עריכת החותמת' : 'החלפה בחותמת מהצ׳אט'}
+                          </Link>
                         )}
                         {(liveCount > 1 || d.removed) && (
                           <button type="button" onClick={() => setItem(it.id, { removed: !d.removed })} className="btn-ghost btn-sm text-bad">

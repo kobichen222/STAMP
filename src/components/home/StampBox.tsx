@@ -9,10 +9,10 @@ import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
 import { artStamp, confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, markStamp, orderLines, sizeStamp, styleStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
-import type { CardResult, OrderAsk, Stamp } from '@/stamp-bot/card-types';
+import type { CardResult, LineAsk, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
-import { cartUrl, EDIT_LINE_KEY, lineCard, readCards, restoreBox, savedCards, writeCards, type SavedCard, type Sent } from './stamp-box-store';
+import { cartUrl, EDIT_LINE_KEY, lineCard, openedCard, readCards, restoreBox, savedCards, writeCards, type OpenLine, type SavedCard, type Sent } from './stamp-box-store';
 import { ART_ACCEPT, ATTACH_LABEL, cardTotal, drawnHere, pickBody } from './stamp-card-logic';
 import { StampCard, type Restore, type StampCardData } from './StampCard';
 
@@ -24,6 +24,7 @@ const INK_FAILED = 'לא הצלחנו להחליף צבע, נסו שוב';
 const FRAME_FAILED = 'לא הצלחנו לשנות את המסגרת, נסו שוב';
 const REMEDY_FAILED = 'לא הצלחנו לעדכן את החותמת, נסו שוב';
 const ORDER_FAILED = 'לא הצלחנו להעביר לסל, נסו שוב';
+const SAVE_FAILED = 'השמירה נכשלה, נסו שוב'; // an order line's box (LineEdit)
 const ART_UNREADABLE = 'לא הצלחנו לקרוא את הקובץ. נסו קובץ אחר.';
 const ATTACH_FAILED = 'לא הצלחנו לצרף את הקובץ, נסו שוב';
 const ART_ROUTE = '/api/stamp-bot/art/';
@@ -126,13 +127,36 @@ function SentText({ text }: { text: string }) {
 }
 
 /**
+ * The box fixed to one order line instead of the cart (the admin's /admin/orders/[id]/edit/stamp/[index]/): one card
+ * only, a message is never split, nothing is kept in or read from the browser's storage (no saved cards, no line handed
+ * over by the cart), and the bar's button saves the card through `save` instead of building cart lines.
+ */
+export type LineEdit = {
+  open: Omit<OpenLine, 'body' | 'qty'> | null; // a bot line: its form and ink, opened as the cart's "עריכה" opens one. null = an empty box
+  on: string; // the product a new stamp is drawn on, '' = none
+  body: string; // the line's product: the card's model when the stamp offers it
+  qty: number; // the line's quantity: the card is priced for it and shows no stepper (the save keeps the line's own)
+  label: string; // the bar's button
+  busyLabel: string; // ...while saving
+  save: (ask: LineAsk) => Promise<string | null>; // null = saved (the caller leaves the page); else why not, under the bar
+};
+
+/**
  * The home page's single action, styled like a chat input: a growing box and a round send arrow.
  * Every message becomes one or more new stamp cards under it; each card is corrected inside itself.
  * Rendered twice (first screen and closing section), so every id is built from `idPrefix`; each box keeps its own
  * cards in browser storage under its own key, so a refresh or a visit to the cart does not lose them.
  * `rules` are the live pricing rules the page read (publicRules): every price on the cards and the bar uses them.
+ * `edit`: the box of one order line (LineEdit) - unset on the home page.
  */
-export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: string; focusOnLoad?: boolean; rules: PricingRules }) {
+export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPrefix: string; focusOnLoad?: boolean; rules: PricingRules; edit?: LineEdit }) {
+  // The order line's values the effects read, as primitives: the caller may hand a new `edit` object every render.
+  const editing = !!edit;
+  const fixedOn = edit?.on;
+  const openForm = edit?.open?.form ?? '';
+  const openInk = edit?.open?.ink ?? '';
+  const lineBody = edit?.body ?? '';
+  const startQty = edit?.qty ?? 1;
   const [text, setText] = useState('');
   const [cards, setCards] = useState<StampCardData[]>([]);
   const [sent, setSent] = useState<Sent[]>([]);
@@ -156,14 +180,19 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   const lastSaved = useRef<SavedCard[]>([]);
   // The product the visitor came from (the page opened with ?on=<slug>, a catalog slug): sent with every turn, and the
   // server draws a NEW stamp on it when the bot can draw that product. A stamp that exists carries its own.
+  // On an order line it is the line's product, handed in.
   const onSlug = useRef('');
   useEffect(() => {
+    if (fixedOn !== undefined) {
+      onSlug.current = fixedOn;
+      return;
+    }
     try {
       onSlug.current = (new URLSearchParams(window.location.search).get('on') ?? '').trim().slice(0, 200);
     } catch {
       onSlug.current = '';
     }
-  }, []);
+  }, [fixedOn]);
 
   // The order so far: only orderable cards that have a body and so a price. Exactly these go to the cart.
   const priced = cards.flatMap((c) => {
@@ -176,6 +205,9 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   const left = cards.filter((c) => c.stamp && cardTotal(c, rules) == null).length;
   // A card still changing could send an outdated drawing or price.
   const settling = cards.some((c) => c.busy || c.inking);
+  // The box takes a new stamp. An order line's has one card only: the box is there while it has none (not even one
+  // waiting for its undo), from the moment its line's stamp would have been opened.
+  const boxOpen = !editing || (loaded && !cards.length && !undo.waiting.length && !splitting);
 
   // The turn queue: at most MAX_RUNNING bot calls at once for this box, the rest wait in order.
   const queue = useRef<Job[]>([]);
@@ -345,14 +377,19 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
 
   // After mount (so the server and the first client frame match): the saved cards come back in their order, and the
   // top box opens the cart line the cart sent back for editing. In a timeout, so React's development double run of
-  // effects starts it once.
+  // effects starts it once. The box of an order line reads no storage: it opens that line's stamp, or nothing.
   useEffect(() => {
     const t = window.setTimeout(() => {
-      const saved = readCards(localStore(), idPrefix, Date.now());
+      const saved = editing ? [] : readCards(localStore(), idPrefix, Date.now());
       lastSaved.current = saved;
       let { cards: back, sent: backSent } = restoreBox(saved);
       let scroll = '';
-      const lineId = idPrefix === EDIT_BOX ? takeEditLine() : '';
+      if (openForm) {
+        const group = `m${newId()}`;
+        back = [openedCard({ form: openForm, ink: openInk, body: lineBody, qty: startQty }, newId(), group)];
+        backSent = [{ id: group, text: '' }];
+      }
+      const lineId = !editing && idPrefix === EDIT_BOX ? takeEditLine() : '';
       if (lineId) {
         const open = back.find((c) => c.line === lineId);
         const item = open ? undefined : cartStore.get().find((i) => i.id === lineId);
@@ -376,15 +413,15 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
       }
     }, 0);
     return () => window.clearTimeout(t);
-  }, [idPrefix, enqueue, bringBack]);
+  }, [idPrefix, enqueue, bringBack, editing, openForm, openInk, lineBody, startQty]);
 
-  // Every change of the cards is saved (added, a result, an option, removed, ordered).
+  // Every change of the cards is saved (added, a result, an option, removed, ordered) - not on an order line.
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || editing) return;
     const recs = savedCards(cards, sent, Date.now(), lastSaved.current);
     lastSaved.current = recs;
     writeCards(localStore(), idPrefix, recs);
-  }, [loaded, cards, sent, idPrefix]);
+  }, [loaded, cards, sent, idPrefix, editing]);
 
   // Grow with the text (the CSS max height caps it at about five lines, then it scrolls).
   // While empty, size to the placeholder so it is never cut off on narrow screens; rows={2} keeps two lines.
@@ -428,7 +465,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   // Everything typed in the main box is a new stamp; it never corrects a card.
   async function send() {
     const t = text.trim();
-    if (!t || splitRunning.current) return;
+    if (!t || splitRunning.current || !boxOpen) return;
     splitRunning.current = true;
     const group = `m${newId()}`;
     setText('');
@@ -446,7 +483,8 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     // null = the split failed; [] = no usable piece, the whole message is one stamp
     let pieces: string[] | null = null;
     try {
-      const got = await post<unknown>('/api/stamp-bot/split/', { text: t }, call.signal);
+      // an order line's box makes one stamp: the message is not split
+      const got = editing ? [] : await post<unknown>('/api/stamp-bot/split/', { text: t }, call.signal);
       pieces = (Array.isArray(got) ? got : [])
         .filter((p): p is string => typeof p === 'string')
         .map((p) => p.trim())
@@ -480,7 +518,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
           msgs: j.msgs,
           stamp: null,
           body: '',
-          qty: 1,
+          qty: startQty,
           reply: '',
           err: '',
           retry: false,
@@ -576,6 +614,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   // waiting in the box becomes that card's first message, so the logo and the words make one stamp.
   async function attach(card: StampCardData | null, f: File) {
     if (card && (card.busy || inking.current.has(card.id) || !card.stamp)) return;
+    if (!card && !boxOpen) return;
     const id = card?.id ?? newId();
     const group = `m${newId()}`;
     const words = card ? '' : text.trim();
@@ -586,7 +625,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
       setSent((ss) => [...ss, { id: group, text: '' }]);
       setCards((cs) => [
         ...cs,
-        { id, group, msgs: [], stamp: null, body: '', qty: 1, reply: '', err: '', retry: false, orderErr: '', busy: false, running: false, inking: true, panel: null },
+        { id, group, msgs: [], stamp: null, body: '', qty: startQty, reply: '', err: '', retry: false, orderErr: '', busy: false, running: false, inking: true, panel: null },
       ]);
     }
     inking.current.add(id);
@@ -702,6 +741,23 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     setOrdering(false);
   }
 
+  // An order line's box: its one card saved into the order by the caller (the server builds and freezes the line).
+  // Saved: the caller leaves the page, and the button stays disabled meanwhile. Refused: the reason under the bar.
+  async function saveLine() {
+    const p = priced[0];
+    if (!edit || !p || orderRunning.current || settling) return;
+    orderRunning.current = true;
+    setOrdering(true);
+    setOrderErr('');
+    const why = await edit
+      .save({ form: p.stamp.form, slug: p.card.body, ink: p.stamp.ink, quantity: p.card.qty, hash: p.stamp.hash })
+      .catch(() => SAVE_FAILED);
+    if (!why) return;
+    setOrderErr(why);
+    orderRunning.current = false;
+    setOrdering(false);
+  }
+
   // The messages that still have cards (on screen or waiting for their undo), or are being split now, each with its
   // cards under it; a removed card's strip sits where the card was.
   const shown = withHeld(cards, undo.waiting);
@@ -713,6 +769,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     <div>
       <form
         data-stamp-box
+        hidden={!boxOpen}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -802,6 +859,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
                         inputId={`${idPrefix}-fix-${c.id}`}
                         rules={rules}
                         onChange={(p) => patch(c.id, 'body' in p || 'qty' in p ? { ...p, orderErr: '' } : p)}
+                        fixedQty={editing}
                         onFix={(t) => fix(c, t)}
                         onRetry={() => retry(c)}
                         onInk={(ink) => changeInk(c, ink)}
@@ -832,8 +890,8 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
               <span className="font-bold">{count === 1 ? 'חותמת אחת' : `${count} חותמות`}</span> ·{' '}
               <span className="tabular-nums">{formatPrice(sum)}</span>
             </p>
-            <button type="button" disabled={ordering || settling} onClick={() => void order()} className="btn-primary shrink-0">
-              {ordering ? 'מעבירים לסל…' : 'המשך להזמנה'}
+            <button type="button" disabled={ordering || settling} onClick={() => void (edit ? saveLine() : order())} className="btn-primary shrink-0">
+              {edit ? (ordering ? edit.busyLabel : edit.label) : ordering ? 'מעבירים לסל…' : 'המשך להזמנה'}
             </button>
           </div>
           {left > 0 && <p className="mt-2 text-center text-sm text-muted">{left === 1 ? 'חותמת אחת לא נכנסת להזמנה' : `${left} חותמות לא נכנסות להזמנה`}</p>}
