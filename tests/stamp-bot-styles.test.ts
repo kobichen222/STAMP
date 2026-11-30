@@ -116,10 +116,12 @@ describe('the row "סגנון" of the card', () => {
       ['classic', 'רגיל', true],
       ['even', 'מאוזן', false],
     ]);
-    expect(s.styles![0].svg).toBe(s.svg);
-    expect(s.styles![1].svg).not.toBe(s.svg);
-    // the drawing a click makes is the one shown
-    expect(restyled(s.form, 'even')!.svg).toBe(s.styles![1].svg);
+    // the styles travel as names only: the card writes them as words
+    for (const x of s.styles!) expect(Object.keys(x).sort()).toEqual(['id', 'label', 'on']);
+    // a click draws another stamp, in the style clicked
+    const even = restyled(s.form, 'even')!;
+    expect(even.svg).not.toBe(s.svg);
+    expect(even.styles?.find((x) => x.on)?.id).toBe('even');
   });
 
   it('no row for a kind with one style, nor when the styles draw the same stamp', () => {

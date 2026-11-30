@@ -253,7 +253,8 @@ function bandOf(size: string): Stamp['band'] | null {
 
 // the row "סגנון": the styles of the stamp's kind (draw/styles.ts), each drawn as a click draws it (cardDraw of the form
 // in that style: the same product, family, size choice and frame); listed when it draws ok in that very style and its
-// drawing is not one already listed. the current style always, with the stamp's own drawing. [] = fewer than two: a
+// drawing is not one already listed. the drawings only decide the list: the card names the styles in words, so none
+// is sent. the current style always. [] = fewer than two: a
 // kind with one style, a stamp that does not draw ok, a template that locks the look, or a form laid in another kind
 // than its own (a family walked into another layout: the style would be cleaned by the form's kind)
 export function stylesOf(form: Form, d: Drawn): StampStyle[] {
@@ -263,13 +264,13 @@ export function stylesOf(form: Form, d: Drawn): StampStyle[] {
   const out: StampStyle[] = []
   for (const l of looks) {
     if (l.id === d.look) {
-      out.push({ id: l.id, label: l.label, svg: d.svg, on: true })
+      out.push({ id: l.id, label: l.label, on: true })
       continue
     }
     const c = cardDraw(cleanForm({ ...form, look: l.id }))
     if (!c.ok || c.look !== l.id || seen.has(c.svg)) continue
     seen.add(c.svg)
-    out.push({ id: l.id, label: l.label, svg: c.svg, on: false })
+    out.push({ id: l.id, label: l.label, on: false })
   }
   return out.length >= 2 ? out : []
 }

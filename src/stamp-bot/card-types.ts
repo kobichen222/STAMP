@@ -19,9 +19,10 @@ export type Body = { slug: string; title: string; short: string; price: number; 
 // chips. missing = the current type (its bodies are Stamp.bodies) or a family (one chip until it is chosen)
 export type StampType = { key: string; label: string; price: number; on: boolean; bodies?: Body[] }
 
-// one entry of the card's row "סגנון" (card.ts stylesOf): a style of the stamp's kind (stamp-bot/draw/styles.ts), the
-// same text drawn in it. svg = that drawing (the current one: the stamp's own), on = the stamp is drawn in it now
-export type StampStyle = { id: string; label: string; svg: string; on: boolean }
+// one entry of the card's row "סגנון" (card.ts stylesOf): a style of the stamp's kind (stamp-bot/draw/styles.ts) that
+// draws the same text differently, by its name - the card writes the styles as words, so no drawing travels with them.
+// on = the stamp is drawn in it now
+export type StampStyle = { id: string; label: string; on: boolean }
 
 // the drawing the customer attached to the stamp (a logo, a signature: stamp-bot/art.ts), as the card offers to move and
 // size it (card.ts markRow). places = where it may stand on this kind, with their Hebrew names, the current one on;
