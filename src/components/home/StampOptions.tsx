@@ -1,12 +1,12 @@
 'use client';
 
-import { Fragment, useId, useState, type ReactNode } from 'react';
+import { useId } from 'react';
 import { QuantityStepper } from '@/components/catalog/ProductConfigurator';
 import { Icon } from '@/components/ui/Icon';
 import { INK_COLORS, type InkColor } from '@/designer/types';
 import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
-import type { Body, Stamp } from '@/stamp-bot/card-types';
+import type { Stamp } from '@/stamp-bot/card-types';
 import { discountLine, drawnHere, inkExtra, lineQuote, linePrice, MARK_SIZES } from './stamp-card-logic';
 
 export const MAX_QTY = 500;
@@ -18,44 +18,59 @@ const CHIP_ON = 'border-blue bg-blue/10 font-medium text-blue';
 const CHIP_OFF = 'border-line text-muted';
 
 const BONE = 'rounded-full bg-line/40';
-
-// a model tile: the model's outline to scale, its name, its size and its price difference
-const TILE =
-  'flex h-full flex-col items-center gap-0.5 rounded-xl border border-line px-2 py-2 text-center text-ink transition peer-checked:border-blue peer-checked:bg-blue/10 peer-checked:text-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60';
-const TILE_ON = 'flex h-full flex-col items-center gap-0.5 rounded-xl border border-blue bg-blue/10 px-2 py-2 text-center text-blue';
-const TILES = 'grid grid-cols-[repeat(auto-fill,minmax(6.75rem,1fr))] gap-1.5';
-// the largest outline a tile draws: the biggest model fills it, every other one is drawn to the same scale
-const OUTLINE_W = 48;
-const OUTLINE_H = 28;
+// the box of one small drawing in the style row
+const STYLE_BOX = 'h-12 w-24';
 
 /**
- * The options' place while the stamp is being made: the same rows at about the same heights as the ready options, so
- * the card does not jump when the stamp arrives. Pulses while the card's turn runs, still while it waits its turn.
+ * The options' place while the stamp is being made: the same rows at the same heights as one row of model chips,
+ * so the card does not jump when the stamp arrives. Pulses while the card's turn runs, still while it waits its turn.
  */
 export function StampOptionsSkeleton({ pulse, ladder }: { pulse: boolean; ladder: boolean }) {
   return (
-    <div aria-hidden="true" className={`mt-3 sm:mt-0 sm:flex sm:flex-col ${pulse ? 'motion-safe:animate-pulse' : ''}`}>
+    <div aria-hidden="true" className={`mt-3 sm:mt-0 ${pulse ? 'motion-safe:animate-pulse' : ''}`}>
+      {/* the type row, the style row, then the model row: almost every stamp draws in more than one type, and the
+          everyday (rect) one in two styles */}
       <div className="mb-1.5 flex h-[18px] items-center">
-        <div className={`h-2.5 w-24 ${BONE}`} />
+        <div className={`h-2.5 w-16 ${BONE}`} />
       </div>
-      <div className={TILES}>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="h-[84px] rounded-xl bg-line/40" />
+      <div className="flex gap-1.5">
+        {[72, 64, 80].map((w) => (
+          <div key={w} className={`h-[34px] ${BONE}`} style={{ width: w }} />
         ))}
       </div>
-      <div className="mt-4 mb-1.5 flex h-[18px] items-center">
-        <div className={`h-2.5 w-14 ${BONE}`} />
+      <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
+        <div className={`h-2.5 w-10 ${BONE}`} />
       </div>
-      <div className="-ms-[7px] flex">
-        {INKS.map((k) => (
-          <div key={k} className="grid h-10 w-10 place-items-center">
-            <div className={`h-[26px] w-[26px] ${BONE}`} />
+      <div className="flex gap-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex flex-col items-center gap-1">
+            <div className={`${STYLE_BOX} rounded-lg bg-line/40`} />
+            <div className="flex h-[18px] items-center">
+              <div className={`h-2 w-10 ${BONE}`} />
+            </div>
           </div>
         ))}
       </div>
-      <div className="mt-4 flex items-center justify-between sm:mt-auto sm:pt-4">
-        <div className={`h-[42px] w-[122px] ${BONE}`} />
-        <div className={`h-5 w-20 ${BONE}`} />
+      <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
+        <div className={`h-2.5 w-8 ${BONE}`} />
+      </div>
+      <div className="flex gap-1.5">
+        {[64, 56, 72].map((w) => (
+          <div key={w} className={`h-[34px] ${BONE}`} style={{ width: w }} />
+        ))}
+      </div>
+      <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
+        <div className={`h-2.5 w-14 ${BONE}`} />
+      </div>
+      <div className="flex items-center">
+        <div className="-ms-[7px] flex">
+          {INKS.map((k) => (
+            <div key={k} className="grid h-10 w-10 place-items-center">
+              <div className={`h-[26px] w-[26px] ${BONE}`} />
+            </div>
+          ))}
+        </div>
+        <div className={`ms-auto h-[42px] w-[122px] ${BONE}`} />
       </div>
       {ladder && (
         <div className="mt-1.5 flex h-[18px] items-center">
@@ -66,8 +81,8 @@ export function StampOptionsSkeleton({ pulse, ladder }: { pulse: boolean; ladder
   );
 }
 
-/** The size written on a model tile: "38×14", a round one "30 מ״מ". */
-function tileSize(kind: string, size: string) {
+/** The size on the chip of a model of another size than the stamp is drawn in: "38×14", a round one "30 מ״מ". */
+function chipSize(kind: string, size: string) {
   const [w, h] = size.split('x');
   return kind === 'round' ? `${w} מ״מ` : `${w}×${h}`;
 }
@@ -78,7 +93,7 @@ function diffText(d: number) {
   return r > 0 ? `+${formatPrice(r)}` : r < 0 ? `−${formatPrice(-r)}` : '';
 }
 
-/** The chip of a choice in a wrapping row of radios (the type chips). */
+/** The chip of a choice in a wrapping row of radios: the model chips and the type chips look the same. */
 const RADIO_CHIP = `${CHIP} border-line text-ink transition peer-checked:border-blue peer-checked:bg-blue/10 peer-checked:font-medium peer-checked:text-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`;
 
 /**
@@ -134,139 +149,147 @@ export function StampTypes({
   );
 }
 
-type Pick = { key: string; label: string; on: boolean };
-
-/** Choices written as words in a line, "a · b · c", the current one in blue: quiet, since the stamp above shows them. */
-function Words({ name, label, picks, busy, onPick }: { name: string; label: string; picks: Pick[]; busy: boolean; onPick: (key: string) => void }) {
+/**
+ * The row "סגנון": the same text in each style of its kind, as a small drawing on white with the style's name under it;
+ * the current one has the site's blue border, as the chosen model chip has. Picking one redraws the stamp in it, no bot
+ * call. Not shown when it would hold fewer than two styles.
+ */
+function StampStyles({ stamp, busy, onStyle }: { stamp: Stamp; busy: boolean; onStyle: (id: string) => void }) {
+  const id = useId();
+  const styles = stamp.styles ?? [];
+  if (styles.length < 2) return null;
   return (
-    <span role="radiogroup" aria-label={label} className="inline-flex flex-wrap items-center gap-x-1.5">
-      {picks.map((p, i) => (
-        <Fragment key={p.key}>
-          {i > 0 && (
-            <span aria-hidden="true" className="text-muted/60">
-              ·
-            </span>
-          )}
-          <label className="cursor-pointer has-[:disabled]:cursor-default">
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>סגנון</legend>
+      <div className="flex flex-wrap gap-2">
+        {styles.map((s) => (
+          <label key={s.id} className="flex cursor-pointer flex-col items-center gap-1 has-[:disabled]:cursor-default">
             <input
               type="radio"
-              name={name}
-              value={p.key}
-              checked={p.on}
-              disabled={busy}
+              name={`${id}-style`}
+              value={s.id}
+              checked={s.on}
               onChange={() => {
-                if (!p.on) onPick(p.key);
+                if (!s.on) onStyle(s.id);
               }}
+              aria-label={s.label}
               className="peer sr-only"
             />
-            <span className="inline-flex min-h-10 items-center rounded text-muted hover:underline peer-checked:font-medium peer-checked:text-blue peer-checked:hover:no-underline peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-disabled:opacity-60 sm:min-h-0">
+            {/* Flex, not grid: the drawing has a viewBox but no width or height, and a grid row would size itself from
+                the browser's default 300x150 image and let the drawing spill past the frame. */}
+            <span
+              aria-hidden="true"
+              className={`${STYLE_BOX} flex items-center justify-center rounded-lg border border-line bg-white p-1.5 transition peer-checked:border-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
+            >
+              <img src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.svg)} alt="" className="h-full w-full object-contain" />
+            </span>
+            <span aria-hidden="true" className="text-xs leading-[18px] text-muted peer-checked:font-medium peer-checked:text-blue">
+              {s.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * The row "לוגו": where the attached logo stands on this kind and how big it is, as chips like the other rows. Picking
+ * one redraws the stamp, no bot call. Not shown when the logo is the whole stamp (no text to stand by): then it fills it.
+ */
+function StampMarkRow({ stamp, busy, onMark }: { stamp: Stamp; busy: boolean; onMark: (pos: string, size: string) => void }) {
+  const id = useId();
+  const mark = stamp.mark;
+  if (!mark?.places.length) return null;
+  const pos = mark.places.find((p) => p.on)?.key ?? mark.places[0].key;
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>לוגו</legend>
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+        <div role="radiogroup" aria-label="מיקום הלוגו" className="flex flex-wrap gap-1.5">
+          {mark.places.map((p) => (
+            <label key={p.key} className="cursor-pointer has-[:disabled]:cursor-default">
+              <input
+                type="radio"
+                name={`${id}-pos`}
+                value={p.key}
+                checked={p.on}
+                onChange={() => {
+                  if (!p.on) onMark(p.key, mark.size);
+                }}
+                aria-label={p.label}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={RADIO_CHIP}>
+                {p.label}
+              </span>
+            </label>
+          ))}
+        </div>
+        <div role="radiogroup" aria-label="גודל הלוגו" className="flex flex-wrap gap-1.5">
+          {MARK_SIZES.map((s) => (
+            <label key={s.key} className="cursor-pointer has-[:disabled]:cursor-default">
+              <input
+                type="radio"
+                name={`${id}-size`}
+                value={s.key}
+                checked={s.key === mark.size}
+                onChange={() => {
+                  if (s.key !== mark.size) onMark(pos, s.key);
+                }}
+                aria-label={s.label}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={RADIO_CHIP}>
+                {s.label}
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * The row "קוד QR": where the code stands on this kind (beside the text, over it or under it), as chips like the other
+ * rows. Its size is not a choice: the code is always as big as its place lets it be. Picking one redraws the stamp, no
+ * bot call. Not shown when the kind has one place for it.
+ */
+function StampQrRow({ stamp, busy, onMark }: { stamp: Stamp; busy: boolean; onMark: (pos: string, size: string) => void }) {
+  const id = useId();
+  const places = stamp.qr?.places ?? [];
+  if (places.length < 2) return null;
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>קוד QR</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {places.map((p) => (
+          <label key={p.key} className="cursor-pointer has-[:disabled]:cursor-default">
+            <input
+              type="radio"
+              name={`${id}-qr`}
+              value={p.key}
+              checked={p.on}
+              onChange={() => {
+                if (!p.on) onMark(p.key, '');
+              }}
+              aria-label={p.label}
+              className="peer sr-only"
+            />
+            <span aria-hidden="true" className={RADIO_CHIP}>
               {p.label}
             </span>
           </label>
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
-function LookRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-2">
-      <span className="text-muted">{label}:</span>
-      {children}
-    </div>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 /**
- * What changes the drawing and not the product, under the stamp: its style, where the attached logo stands and how big
- * it is, where the QR code stands - each a line of words, the current one in blue. Picking one redraws the stamp, no bot
- * call. A line with fewer than two choices is not shown (the logo's line: not when the logo is the whole stamp).
- */
-export function StampLooks({
-  stamp,
-  busy,
-  onStyle,
-  onMark,
-}: {
-  stamp: Stamp;
-  busy: boolean;
-  onStyle: (id: string) => void;
-  onMark: (pos: string, size: string) => void;
-}) {
-  const id = useId();
-  const styles = stamp.styles ?? [];
-  const mark = stamp.mark;
-  const qrPlaces = stamp.qr?.places ?? [];
-  const pos = mark?.places.find((p) => p.on)?.key ?? mark?.places[0]?.key ?? '';
-  if (styles.length < 2 && !mark?.places.length && qrPlaces.length < 2 && !stamp.qr) return null;
-  return (
-    <div className="mt-2 flex flex-col text-[13px] leading-5 sm:gap-y-1">
-      {styles.length >= 2 && (
-        <LookRow label="סגנון">
-          <Words name={`${id}-style`} label="סגנון" picks={styles.map((s) => ({ key: s.id, label: s.label, on: s.on }))} busy={busy} onPick={onStyle} />
-        </LookRow>
-      )}
-      {mark && mark.places.length > 0 && (
-        <LookRow label="לוגו">
-          <Words name={`${id}-pos`} label="מיקום הלוגו" picks={mark.places} busy={busy} onPick={(k) => onMark(k, mark.size)} />
-          <Words
-            name={`${id}-size`}
-            label="גודל הלוגו"
-            picks={MARK_SIZES.map((s) => ({ key: s.key, label: s.label, on: s.key === mark.size }))}
-            busy={busy}
-            onPick={(k) => onMark(pos, k)}
-          />
-        </LookRow>
-      )}
-      {qrPlaces.length >= 2 && (
-        <LookRow label="מיקום הקוד">
-          <Words name={`${id}-qr`} label="מיקום קוד ה-QR" picks={qrPlaces} busy={busy} onPick={(k) => onMark(k, '')} />
-        </LookRow>
-      )}
-      {/* What the QR code holds, as the customer wrote it: the one thing on the stamp that cannot be checked by looking
-          at the drawing. A long link breaks anywhere rather than widen the card. */}
-      {stamp.qr && (
-        <p className="text-muted [overflow-wrap:anywhere]">
-          קוד QR: <bdi dir="ltr">{stamp.qr.text}</bdi>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** A model's stamp area as an outline, `px` pixels to the millimetre (one scale for all the tiles of a card). */
-function Outline({ kind, size, px }: { kind: string; size: string; px: number }) {
-  const [w, h] = size.split('x').map(Number);
-  const round = kind === 'round';
-  return (
-    <span
-      aria-hidden="true"
-      className={`block border-[1.5px] border-current opacity-60 ${round ? 'rounded-full' : 'rounded-[2px]'}`}
-      style={{ width: Math.max(6, w * px), height: Math.max(6, (round ? w : h) * px) }}
-    />
-  );
-}
-
-function TileBody({ b, kind, px, diff }: { b: Body; kind: string; px: number; diff: string }) {
-  return (
-    <>
-      <span className="flex h-8 items-center justify-center">
-        <Outline kind={kind} size={b.size} px={px} />
-      </span>
-      <span className="text-[13px] leading-5">{b.short}</span>
-      <span className="text-xs leading-[18px] text-muted tabular-nums">
-        {tileSize(kind, b.size)}
-        {diff && ` · ${diff}`}
-      </span>
-    </>
-  );
-}
-
-/**
- * The product side of the card, beside a ready, orderable stamp (under it on phones): the type as a title with "סוג
- * אחר" opening the other types, the models as tiles with their outlines to one scale, the ink, and at the bottom the
- * quantity and the price. What changes only the drawing (style, logo, QR place) is under the stamp: StampLooks.
+ * The card's type, style, model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
+ * Low and wide: every model is a chip in one wrapping row, then the ink swatches, the frame toggle and the quantity share one row.
  */
 export function StampOptions({
   stamp,
@@ -280,6 +303,8 @@ export function StampOptions({
   onInk,
   onFrame,
   onType,
+  onStyle,
+  onMark,
   fixedQty = false,
 }: {
   stamp: Stamp;
@@ -295,82 +320,60 @@ export function StampOptions({
   onInk: (ink: string) => void;
   onFrame: (on: boolean) => void;
   onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in it
+  onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in it
+  onMark: (pos: string, size: string) => void; // a chip of the row "לוגו": the attached logo moved or sized
 }) {
   const id = useId(); // names the body radios and labels the ink group
-  const [typesOpen, setTypesOpen] = useState(false);
   const { bodies, ink, frame } = stamp;
   const unit = (price: number) => linePrice(price, 1, ink, rules);
   const sel = bodies.find((b) => b.slug === body);
   const inkName = INK_COLORS[ink as InkColor]?.label ?? '';
   const extra = inkExtra(ink, rules);
-  const total = sel ? linePrice(sel.price, qty, ink, rules) : null;
   // the unit price the card's price line uses, at this quantity
   const discount = sel && !fixedQty ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
   const typed = (stamp.types?.length ?? 0) >= 2;
-  const current = stamp.types?.find((t) => t.on);
-  // a body's layout: a dater's body draws as a rectangle, a status stamp too
-  const kindOf = (b: Body) => {
-    const k = b.kind ?? stamp.kind;
-    return k === 'round' ? 'round' : 'rect';
-  };
-  const dims = bodies.map((b) => b.size.split('x').map(Number));
-  const px = Math.min(OUTLINE_W / Math.max(1, ...dims.map(([w]) => w || 0)), OUTLINE_H / Math.max(1, ...dims.map(([w, h]) => h || w || 0)));
+  const styled = (stamp.styles?.length ?? 0) >= 2;
+  const marked = (stamp.mark?.places.length ?? 0) > 0;
+  const placed = (stamp.qr?.places.length ?? 0) >= 2;
+  const above = typed || styled || marked || placed; // a row stands over the model row
 
   return (
-    <div className="mt-3 sm:mt-0 sm:flex sm:flex-col">
-      <p className="mb-1.5 flex flex-wrap items-center gap-x-1.5 text-[13px] leading-5">
-        <span className="font-medium text-ink">{current?.label ?? 'דגם'}</span>
-        {typed && (
-          <>
-            <span aria-hidden="true" className="text-muted/60">
-              ·
-            </span>
-            <button
-              type="button"
-              aria-expanded={typesOpen}
-              disabled={busy || inking}
-              onClick={() => setTypesOpen(!typesOpen)}
-              className="min-h-10 font-medium text-blue hover:underline disabled:opacity-60 sm:min-h-0"
-            >
-              {typesOpen ? 'סגירה' : 'סוג אחר'}
-            </button>
-          </>
-        )}
-      </p>
-      {typed && typesOpen && (
-        <div className="mb-3">
-          <StampTypes
-            stamp={stamp}
-            base={sel?.price ?? null}
-            rules={rules}
-            busy={busy || inking}
-            onType={(k) => {
-              setTypesOpen(false);
-              onType(k);
-            }}
-          />
+    <div className="mt-3 sm:mt-0">
+      <StampTypes stamp={stamp} base={sel?.price ?? null} rules={rules} busy={busy || inking} onType={onType} />
+      {styled && (
+        <div className={typed ? 'mt-3.5' : ''}>
+          <StampStyles stamp={stamp} busy={busy || inking} onStyle={onStyle} />
         </div>
       )}
-
-      {/* One model, of the size drawn: a plain tile. A model of another size is always a choice. */}
+      {marked && (
+        <div className={typed || styled ? 'mt-3.5' : ''}>
+          <StampMarkRow stamp={stamp} busy={busy || inking} onMark={onMark} />
+        </div>
+      )}
+      {placed && (
+        <div className={typed || styled || marked ? 'mt-3.5' : ''}>
+          <StampQrRow stamp={stamp} busy={busy || inking} onMark={onMark} />
+        </div>
+      )}
+      {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}
       {bodies.length === 1 && drawnHere(stamp, bodies[0]) ? (
-        <div className={TILES}>
-          <span className={TILE_ON}>
+        <div className={above ? 'mt-3.5' : ''}>
+          <p className={LABEL}>דגם</p>
+          <span className={`${CHIP} ${CHIP_ON}`}>
+            <span aria-hidden="true">{bodies[0].short}</span>
             <span className="sr-only">{bodies[0].title}</span>
-            <span aria-hidden="true" className="contents">
-              <TileBody b={bodies[0]} kind={kindOf(bodies[0])} px={px} diff="" />
-            </span>
           </span>
         </div>
       ) : (
         bodies.length > 0 && (
-          <fieldset disabled={busy}>
-            <legend className="sr-only">דגם</legend>
-            <div className={TILES}>
+          <fieldset disabled={busy} className={above ? 'mt-3.5' : ''}>
+            <legend className={LABEL}>דגם</legend>
+            <div className="flex flex-wrap gap-1.5">
               {bodies.map((b) => {
                 const on = b.slug === body;
                 const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
-                const kind = kindOf(b);
+                // a model of another size: picking it redraws the stamp in that size, so the chip says the size
+                const other = drawnHere(stamp, b) ? '' : chipSize(b.kind ?? stamp.kind, b.size);
                 return (
                   <label key={b.slug} className="cursor-pointer has-[:disabled]:cursor-default">
                     <input
@@ -379,11 +382,13 @@ export function StampOptions({
                       value={b.slug}
                       checked={on}
                       onChange={() => onBody(b.slug)}
-                      aria-label={[b.title, tileSize(kind, b.size), diff].filter(Boolean).join(' ')}
+                      aria-label={[b.title, other, diff].filter(Boolean).join(' ')}
                       className="peer sr-only"
                     />
-                    <span aria-hidden="true" className={TILE}>
-                      <TileBody b={b} kind={kind} px={px} diff={diff} />
+                    <span aria-hidden="true" className={RADIO_CHIP}>
+                      {b.short}
+                      {other && <span className="tabular-nums text-muted">{other}</span>}
+                      {diff && <span className="tabular-nums text-muted">{diff}</span>}
                     </span>
                   </label>
                 );
@@ -393,7 +398,7 @@ export function StampOptions({
         )
       )}
 
-      <p id={`${id}-ink`} className={`${LABEL} mt-4`}>
+      <p id={`${id}-ink`} className={`${LABEL} mt-3.5`}>
         צבע דיו
         {inkName && (
           <>
@@ -452,18 +457,21 @@ export function StampOptions({
             מסגרת
           </button>
         )}
-      </div>
 
-      {/* Pinned to the column's bottom on desktop: the quantity and the price of the line, then the quantity ladder. */}
-      <div className="mt-4 flex items-center justify-between gap-3 sm:mt-auto sm:pt-4">
-        {bodies.length > 0 && !fixedQty ? <QuantityStepper value={qty} onChange={(n) => onQty(Math.min(MAX_QTY, n))} /> : <span />}
-        {total != null ? (
-          <p className="text-[19px] leading-7 font-bold text-ink tabular-nums">{formatPrice(total)}</p>
-        ) : (
-          <p className="text-sm text-muted">המידה הזו לא זמינה כרגע</p>
+        {bodies.length > 0 && !fixedQty && (
+          <div className="ms-auto">
+            <QuantityStepper value={qty} onChange={(n) => onQty(Math.min(MAX_QTY, n))} />
+          </div>
         )}
       </div>
       {discount && <p className="mt-1.5 text-xs leading-[18px] text-muted">{discount}</p>}
+      {/* What the QR code holds, as the customer wrote it: the one thing on the stamp that cannot be checked by looking
+          at the drawing. A long link breaks anywhere rather than widen the card. */}
+      {stamp.qr && (
+        <p className="mt-3.5 text-sm text-muted [overflow-wrap:anywhere]">
+          קוד QR: <bdi dir="ltr">{stamp.qr.text}</bdi>
+        </p>
+      )}
     </div>
   );
 }
