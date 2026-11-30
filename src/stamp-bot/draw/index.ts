@@ -1,8 +1,8 @@
 // the form to the finished stamp: ONE way in for every shape. it walks the sizes of the kind (the one the customer
-// chose, or small to big until the text fits and stays readable) and the looks (the asked one, then the others of the
-// kind before it gives up). the shapes only lay one look into one size. a form with no product chosen (on and family
-// both '') reads only the form and the static catalogue (kinds.ts / bodies.ts), never a live setting: the same form is
-// always the same stamp. a form that chose a product walks that product's surface, or its family's (families.ts)
+// chose, or small to big until the text fits and stays readable) and the styles (the asked one, then the others of the
+// kind before it gives up; form.look holds a style id, styles.ts). the shapes only lay one style into one size. a form
+// with no product chosen (on and family both '') reads only the form and the static catalogue (kinds.ts / bodies.ts),
+// never a live setting: the same form is always the same stamp. a form that chose a product walks that product's surface, or its family's (families.ts)
 import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
 import { familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from '../families'
@@ -27,14 +27,15 @@ function title(blocks: Block[], form: Form) {
 
 type Pick = { laid: Laid; size: StampSize; ok: boolean }
 
-// one look laid into one size. a shape reads the form (never its size, product or family), the blocks made from it,
-// the size and the look: inside withLays the result is kept by those, so the many walks one card makes (the stamp, its
-// sizes, the types of its row) lay each of them once. outside it nothing is kept: a drawing is made as always
+// one style laid into one size. a shape reads the form (never its size, product, family or look), the blocks made from
+// it, the size and the style: inside withLays the result is kept by those, so the many walks one card makes (the stamp,
+// its sizes, the types and the styles of its rows) lay each of them once. outside it nothing is kept: a drawing is made
+// as always
 let lays: Map<string, Laid | null> | null = null
 
 function layOne(form: Form, blocks: Block[], size: StampSize, look: string): Laid | null {
   if (!lays) return SHAPES[form.kind].lay(form, blocks, size, look)
-  const key = JSON.stringify([{ ...form, size: '', on: '', family: '' }, size.w, size.h, size.lines, look])
+  const key = JSON.stringify([{ ...form, size: '', look: '', on: '', family: '' }, size.w, size.h, size.lines, size.easy, look])
   if (!lays.has(key)) lays.set(key, SHAPES[form.kind].lay(form, blocks, size, look))
   return lays.get(key)!
 }

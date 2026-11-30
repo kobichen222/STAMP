@@ -4,7 +4,7 @@
 // never this file, and nothing under stamp-bot imports the service but this server-action file
 import { botProductionError } from '@/server/orders/service'
 import type { CardMiss, CartLine, LinesResult, OrderAsk, Stamp } from './card-types'
-import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, resized, retyped, unpinned } from './card'
+import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, resized, restyled, retyped, unpinned } from './card'
 import { botLine } from './order'
 import { settings, systems, warmAll } from './serve'
 
@@ -28,7 +28,7 @@ export async function frameStamp(form: string, on: boolean): Promise<Stamp | nul
   return reframed(form, on)
 }
 
-// a bot stamp from the cart, opened for editing on the home page: the same drawing, with the size and look the line
+// a bot stamp from the cart, opened for editing on the home page: the same drawing, with the size and style the line
 // pinned let loose when that draws the same stamp (card.ts unpinned). null = the form or the ink cannot be read
 export async function lineStamp(form: string, ink: string): Promise<Stamp | null> {
   await settings()
@@ -61,6 +61,13 @@ export async function sizeStamp(form: string, size: string, kind?: string): Prom
 export async function typeStamp(form: string, key: string): Promise<Stamp | null> {
   await settings()
   return retyped(form, key)
+}
+
+// a drawing of the row "סגנון": the same text redrawn in that style of its kind, no model call (card.ts restyled).
+// null = the form cannot be read, the look is locked by the template, or no such style of the kind
+export async function styleStamp(form: string, id: string): Promise<Stamp | null> {
+  await settings()
+  return restyled(form, id)
 }
 
 const MAX_LINES = 50

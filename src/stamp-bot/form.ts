@@ -8,6 +8,7 @@ import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink,
 import { drawableProduct, familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from './families'
 import { isIcon } from './icons'
 import { quotes } from './norm'
+import { styleOf } from './draw/styles'
 import GENERAL from './templates.json'
 
 export type { Family, IconPos, Ink, Kind } from './kinds'
@@ -87,8 +88,8 @@ export type Form = {
   color: Ink
   font: Family
   size: string // 'auto' or one of the kind's sizes: '47x18'
-  look: string // a look id of the kind (draw/), '' = the default one
-  frame: '' | 'none' | 'single' // rect only: the card's frame toggle over the look's own frame. '' = the look decides
+  look: string // a style id of the kind (draw/styles.ts): the same structure with other proportions. '' = the default one
+  frame: '' | 'none' | 'single' // FRAME_KINDS only: the customer's frame (the card's toggle, or asked in words). 'single' = a single frame; '' and 'none' = none
   icon: string // '' = none, else a name of the icon library
   iconPos: IconPos
   iconSize: IconSize
@@ -217,6 +218,9 @@ function obj(v: unknown) {
   return (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>
 }
 
+// the kinds whose frame is the customer's choice (form.frame): the others draw their own frame, always
+export const FRAME_KINDS: Kind[] = ['rect']
+
 // every icon place of every kind, once
 const ICON_PLACES = [...new Set(KIND_NAMES.flatMap((k) => KINDS[k].iconPos))]
 
@@ -310,8 +314,9 @@ export function cleanForm(raw: unknown): Form {
     color: pick(d.color ?? r.color, Object.keys(INKS) as Ink[], def.ink),
     font: pick(d.font ?? r.font, ['sans', 'serif'] as const, 'sans'),
     size: pick(d.size ?? r.size, ['auto', ...sizes], 'auto'),
-    look: str(d.look ?? r.look, 20),
-    frame: kind === 'rect' || family ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
+    // a style of the kind (draw/styles.ts); a look that is none of them - one that no longer exists - is the default
+    look: styleOf(kind, str(d.look ?? r.look, 20)),
+    frame: FRAME_KINDS.includes(kind) || family ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
     icon,
     iconPos: pick(d.iconPos ?? r.iconPos, places, def.iconPos[0]),
     iconSize: pick(d.iconSize ?? r.iconSize, ['s', 'm', 'l'] as const, 'm'),

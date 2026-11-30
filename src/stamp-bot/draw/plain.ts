@@ -1,22 +1,14 @@
 // the square stamp (a centered stack in a frame) and the status stamp (the word IS the stamp: big and black,
 // what else the customer asked for small under it, the fields to fill in by hand at the bottom).
-// the stack itself is the seal's (seal.ts), set into a rectangle instead of an ellipse
+// the stack itself is the seal's (seal.ts), set into a rectangle instead of an ellipse. ONE structure each (styles.ts:
+// one style each): the square in a single frame, the status stamp in a double one
 import type { StampSize } from '../kinds'
 import type { Block, Form } from '../form'
 import { MIN_STROKE, U, iconInkH, iconSvg, ink, minFont, n, type Laid, type Shape } from './kit'
 import { BORDERS, ISIZE, MARGIN, bestSplit, fieldItem, iconItem, stack, textItem, type Item, type Sizes, type Text, type Tried } from './seal'
+import { STYLES, type StyleInfo } from './styles'
 
-type Frame = 'single' | 'double'
-type PlainLook = { id: string; label: string; frame: Frame }
-
-const SQUARE_LOOKS: PlainLook[] = [
-  { id: 'single', label: 'מסגרת יחידה', frame: 'single' },
-  { id: 'double', label: 'מסגרת כפולה', frame: 'double' },
-]
-const STATUS_LOOKS: PlainLook[] = [
-  { id: 'double', label: 'מסגרת כפולה', frame: 'double' },
-  { id: 'single', label: 'מסגרת יחידה', frame: 'single' },
-]
+type Frame = keyof typeof BORDERS
 
 const SQUARE_SIZES: Sizes = {
   head: { rel: 1.5, weight: 'bold' },
@@ -37,12 +29,11 @@ const SIDE_ICON = 0.3 // an icon beside the text takes at most this much of the 
 // icon = the side of an icon on a row of its own, in font sizes of a detail line - beside the word of a status it stays smaller
 const PART = { square: { pad: 0.05, cap: 0.22, air: 1.2, icon: 2.4 }, status: { pad: 0.09, cap: 0.62, air: 0.6, icon: 1.6 } }
 
-function plain(looks: PlainLook[], sizes: Sizes, status: boolean): Shape {
+function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean): Shape {
   const part = status ? PART.status : PART.square
   return {
-    looks: looks.map(({ id, label }) => ({ id, label })),
-    lay(form: Form, blocks: Block[], size: StampSize, lookId: string): Laid | null {
-      const look = looks.find((l) => l.id === lookId) ?? looks[0]
+    looks,
+    lay(form: Form, blocks: Block[], size: StampSize): Laid | null {
       const w = size.w * U
       const h = size.h * U
       let cx = w / 2
@@ -55,7 +46,7 @@ function plain(looks: PlainLook[], sizes: Sizes, status: boolean): Shape {
 
       let body = ''
       let edge = 0
-      for (const [inset, sw] of BORDERS[look.frame]) {
+      for (const [inset, sw] of BORDERS[frame]) {
         const i = inset * bs
         const s = Math.max(MIN_STROKE, sw * bs)
         body += `<rect x="${n(cx - A + i)}" y="${n(cy - B + i)}" width="${n((A - i) * 2)}" height="${n((B - i) * 2)}" rx="${n(Math.max(2, 14 * bs - i))}" fill="none" stroke="${color}" stroke-width="${n(s)}"/>`
@@ -101,5 +92,5 @@ function plain(looks: PlainLook[], sizes: Sizes, status: boolean): Shape {
   }
 }
 
-export const SQUARE: Shape = plain(SQUARE_LOOKS, SQUARE_SIZES, false)
-export const STATUS: Shape = plain(STATUS_LOOKS, STATUS_SIZES, true)
+export const SQUARE: Shape = plain(STYLES.square, 'single', SQUARE_SIZES, false)
+export const STATUS: Shape = plain(STYLES.status, 'double', STATUS_SIZES, true)

@@ -1,6 +1,6 @@
 /**
  * The bot's drawer (draw/, glyphs.ts, kinds.ts): a long row breaks into rows at the same size before the size is given
- * up, the size walk keeps to what the product page promises, the other looks are tried before a stamp that does not
+ * up, the size walk keeps to what the product page promises, the other styles are tried before a stamp that does not
  * fit, no line is set under the production profile's minimum font, the small top line is laid in every kind, every
  * letter either prints or is reported, and a form that fits in one row per line draws exactly as it did.
  * No test here calls the model.
@@ -132,9 +132,9 @@ const FIXED: [string, Record<string, unknown>, string][] = [
   ['rect licensed', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי', profession: 'רואה חשבון' }, tail: { phones: ['031234567'] } }, '6be445ed028f1cc8'],
   ['rect doctor 47x18', { tmpl: 'doctor', slots: { name: 'אבי כהן', specialty: 'רפואת משפחה', license: '12345' }, size: '47x18' }, '04340ebd3beeed0d'],
   ['rect five lines', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי אדריכלים', profession: 'תכנון ועיצוב פנים', license: '12345' }, tail: { address: ADDRESS, phones: ['031234567', '0501234567'], email: 'office@example.co.il' } }, 'f287c4808957cb60'],
-  ['rect split look', { tmpl: 'company', slots: { name: 'חברה לדוגמה בע"מ', number: '512345679' }, tail: { phones: ['031234567'] }, look: 'split' }, '27af759f5814d473'],
+  // the split and bar looks that stood here left the engine with the styles stage (a removed look draws the default:
+  // tests/stamp-bot-styles.test.ts)
   ['rect long head on two rows', { tmpl: 'written', written: [{ text: 'מרכז הישראלי לחדשנות טכנולוגית בחינוך', level: 1 }, { text: 'ע.ר. 580990018', level: 3 }], size: '38x14' }, 'fc1e8be604238b1e'],
-  ['rect bar look with an icon', { tmpl: 'licensed', slots: { name: 'משה לוי', profession: 'יועץ מס', license: '12345' }, look: 'bar', icon: 'scales', iconPos: 'right' }, 'a49b30f3ded7d1fc'],
   ['round lawyer', { tmpl: 'lawyer', slots: { name: 'אבי כהן', license: '12345' }, tail: { address: ADDRESS }, kind: 'round' }, 'ac045192c9570e9d'],
   ['round company', { tmpl: 'company', slots: { name: 'חברה לדוגמה בע"מ', signer: 'ישראל ישראלי', position: 'מנהל כללי', number: '512345679' }, tail: { address: ADDRESS, phones: ['031234567'] }, kind: 'round' }, '6a4fcc32fc63e3ce'],
   ['square employee', { tmpl: 'employee', slots: { name: 'דנה לוי', position: 'ממונת בטיחות', org: 'חברה לדוגמה בע"מ' }, kind: 'square' }, '00810ba124b5d571'],
@@ -181,17 +181,18 @@ describe('the size walk and the looks', () => {
     expect(fitSizes(cleanForm({ tmpl: 'written', written, kind: 'square' }))).toEqual([]);
   });
 
-  it('when the asked look does not fit, the other looks are tried before a stamp that does not fit', () => {
-    const form = cleanForm({ ...FOUR, size: '38x14', look: 'classic', tail: { phones: ['031234567'], address: ADDRESS } });
+  it('when the asked style does not fit, the other styles are tried before a stamp that does not fit', () => {
+    const written = ['אלכסנדר ישראלי', ADDRESS, 'טל. 03-1234567', 'office@example.co.il'].map((text, i) => ({ text, level: i ? 3 : 1 }));
+    const form = cleanForm({ tmpl: 'written', written, size: '38x14', look: 'classic' });
     const d = drawForm(form);
     const classic = SHAPES.rect.lay(form, structure(form), sizeOf('rect', '38x14'), 'classic')!;
     expect(readable(classic, minFont('rect', sizeOf('rect', '38x14'))) && classic.rows <= 4).toBe(false);
     expect(d.ok).toBe(true);
-    expect(d.look).not.toBe('classic');
-    // and when no look fits, it is the asked look's drawing that comes back
-    const written = Array.from({ length: 8 }, (_, i) => ({ text: `שורה ארוכה מאוד מספר ${i + 1} עם הרבה מאוד מילים שלא נגמרות לעולם`, level: 3 }));
-    const none = drawForm(cleanForm({ tmpl: 'written', written, kind: 'square', look: 'double' }));
-    expect([none.ok, none.look]).toEqual([false, 'double']);
+    expect(d.look).toBe('even');
+    // and when no style fits, it is the asked style's drawing that comes back
+    const long = Array.from({ length: 8 }, (_, i) => ({ text: `שורה ארוכה מאוד מספר ${i + 1} עם הרבה מאוד מילים שלא נגמרות לעולם`, level: 3 }));
+    const none = drawForm(cleanForm({ tmpl: 'written', written: long, kind: 'rect', size: '38x14', look: 'even' }));
+    expect([none.ok, none.look]).toEqual([false, 'even']);
   });
 });
 
@@ -239,18 +240,14 @@ describe('the small line over everything (slot top)', () => {
     });
   }
 
-  it('rect: right-aligned in a right-aligned look, centred in the others', () => {
-    const edge = (look: string) => {
+  // the right-aligned look (the side bar) left the engine with the styles stage: one structure, centred
+  it('rect: centred in every style', () => {
+    const mid = (look: string) => {
       const { rows } = laid('rect', blocks, '58x22', look);
       const xs = (d: string) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number).filter((_, i) => i % 2 === 0);
-      return { top: Math.max(...xs(rows[0].d)), head: Math.max(...xs(rows[1].d)), mid: (Math.max(...xs(rows[0].d)) + Math.min(...xs(rows[0].d))) / 2 };
+      return (Math.max(...xs(rows[0].d)) + Math.min(...xs(rows[0].d))) / 2;
     };
-    // the lines of a right-aligned look end at one edge (the ink of their last letters a side bearing apart)
-    const bar = edge('bar');
-    expect(Math.abs(bar.top - bar.head)).toBeLessThan(6);
-    expect(bar.mid).toBeGreaterThan(290 + 50);
-    const classic = edge('classic');
-    expect(Math.abs(classic.mid - 290)).toBeLessThan(3); // the middle of a 58 mm stamp
+    for (const look of ['classic', 'even']) expect(Math.abs(mid(look) - 290), look).toBeLessThan(3); // the middle of a 58 mm stamp
   });
 
   it('round: never on an arc', () => {

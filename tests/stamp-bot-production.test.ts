@@ -1,6 +1,6 @@
 /**
  * "Engraved = seen": the laser file of a bot stamp is built from the very SVG the customer saw. For a matrix of
- * forms (every kind, every look the drawer offers, 1 / 3 / 6 lines, a field line, a template, every library icon on
+ * forms (every kind, every style the drawer offers, 1 / 3 / 6 lines, a field line, a template, every library icon on
  * every kind) the drawing is converted to filled paths and both are rasterised by resvg - an independent renderer -
  * at 20 px per mm: the production file must cover the same pixels as the sketch, with the sketch's ink painted black.
  */
@@ -160,7 +160,7 @@ describe('bot stamp: the laser file is the drawing the customer saw', () => {
 
 describe('renderBot', () => {
   it('redraws a bot line from its form and converts the same drawing', () => {
-    const form = cleanForm(written('round', 3, { look: 'classic', color: 'blue', icon: 'scales', iconPos: 'center' }));
+    const form = cleanForm(written('round', 3, { look: 'modern', color: 'blue', icon: 'scales', iconPos: 'center' }));
     const drawn = drawForm(form);
     expect(drawn.ok).toBe(true);
     const [w, h] = drawn.size.split('x').map(Number);

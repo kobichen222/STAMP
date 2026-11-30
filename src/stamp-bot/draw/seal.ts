@@ -1,30 +1,23 @@
 // the round seal. placement is a fixed rule by slot, the same every time:
 // the head rides the top arc, the first contact (or the last number, or the sub / org) the bottom arc,
-// everything else stacks in the center with the icon. ornaments stand on the ring between the two arcs.
+// everything else stacks in the center with the icon. stars stand on the ring between the two arcs. ONE structure: a
+// double border, a star between the arcs (styles.ts: the seal has one style).
 // the center stack (stack, the items, the split of a long line) is shared with plain.ts
 import { linePath, setLine, type Line } from '../glyphs'
-import { spikes, star } from '../icons'
+import { star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
 import { MIN_STROKE, U, breakLine, breakToFit, curve, floorFont, iconInkH, iconSvg, ink, minFont, n, readable, splitLine, type Laid, type Shape } from './kit'
+import { STYLES } from './styles'
 
 export type Weight = Parameters<typeof setLine>[2]
-type Border = 'single' | 'double' | 'triple'
-type Sep = 'star' | 'diamond' | 'dot'
-type SealLook = { id: string; label: string; border: Border; sep: Sep }
-
-const LOOKS: SealLook[] = [
-  { id: 'modern', label: 'מודרני', border: 'double', sep: 'star' },
-  { id: 'classic', label: 'קלאסי', border: 'triple', sep: 'diamond' },
-  { id: 'clean', label: 'נקי', border: 'single', sep: 'dot' },
-]
 
 export const MARGIN = 4
-// [inset of the line's center from the outer line, stroke width] - outside in
-export const BORDERS: Record<Border, [number, number][]> = {
+// [inset of the line's center from the outer line, stroke width] - outside in. the seal and the status stamp are
+// double, the square single
+export const BORDERS: Record<'single' | 'double', [number, number][]> = {
   single: [[0, 6]],
   double: [[0, 6], [9.5, 1.6]],
-  triple: [[0, 1.8], [6.5, 5], [13, 1.8]],
 }
 const THIN = Math.max(MIN_STROKE, 1.6) // the line between the ring and the center - thin, never under what the laser files take
 const ARC_CAP = 0.12 // the letter height of the ring, of its radius
@@ -264,13 +257,11 @@ function place(blocks: Block[], centerIcon: boolean, fields: boolean, off: Block
   return { top, bottom, center: rest }
 }
 
-// a star stands upright wherever it is, a diamond points away from the center
-function ornament(sep: Sep, x: number, y: number, cap: number, a: number) {
-  if (sep === 'star') return `<path d="${star(x, y, cap * 0.62, 0)}"/>`
-  if (sep === 'diamond') return `<path d="${spikes(x, y, cap * 0.62, a, 4, 0.5)}"/>`
-  return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(cap * 0.22)}"/>`
+// a star stands upright wherever it is
+function ornament(x: number, y: number, cap: number) {
+  return `<path d="${star(x, y, cap * 0.62, 0)}"/>`
 }
-const SEP_W: Record<Sep, number> = { star: 1.25, diamond: 0.7, dot: 0.45 } // along the ring, of its letter height
+const STAR_W = 1.25 // along the ring, of its letter height
 
 // a short ring text gets air between its letters instead of sitting as a small lump on a long arc, up to `want` wide
 function spread(l: Line | null, want: number, most: number): Line | null {
@@ -289,7 +280,7 @@ function spread(l: Line | null, want: number, most: number): Line | null {
 
 // the ring: the head on the top arc, a detail on the bottom arc, ornaments (or the icons) between them.
 // a0, b0 = where the ring starts, the inner side of the border. returns the center area inside it
-function ring(form: Form, look: SealLook, top: Block | null, bot: Block | null, sides: boolean, cx: number, cy: number, a0: number, b0: number) {
+function ring(form: Form, top: Block | null, bot: Block | null, sides: boolean, cx: number, cy: number, a0: number, b0: number) {
   const capRatio = setLine('ה', form.font, 'bold', 1).cap
   const both = !!top && !!bot
   let cap = Math.min(a0, b0) * ARC_CAP
@@ -313,7 +304,7 @@ function ring(form: Form, look: SealLook, top: Block | null, bot: Block | null, 
     half = cap / 2 + ext
     mid = curve(cx, cy, a0 - pad - half, b0 - pad - half)
     box = Math.min(2 * half + pad, cap * 1.9 * ISIZE[form.iconSize])
-    const gap = (sides ? box : cap * SEP_W[look.sep]) + cap * 1.6
+    const gap = (sides ? box : cap * STAR_W) + cap * 1.6
     const T = mid.total
     const tw = tl?.w || 0
     const bw = bl?.w || 0
@@ -347,7 +338,7 @@ function ring(form: Form, look: SealLook, top: Block | null, bot: Block | null, 
   const at = (s: number, icon: boolean) => {
     const p = mid.at(s)
     if (icon) return iconSvg(form, p.x, p.y - iconInkH(form, box) / 2, box)
-    return ornament(look.sep, p.x, p.y, cap, Math.atan2(p.nx, -p.ny))
+    return ornament(p.x, p.y, cap)
   }
   if (bl) {
     const s = (tw / 2 + T / 2 - bw / 2) / 2
@@ -369,7 +360,7 @@ const SMALL = 25
 const SMALL_PAD = 0.1 // the air between the inner ring and the text, of the radius inside the rings
 const SMALL_CAP = 0.42 // the biggest letter of the stack, of the radius it is set in
 
-// a small seal: the look's rings as on any seal, and every line - the small top lines first, then the icon (in the
+// a small seal: the rings as on any seal, and every line - the small top lines first, then the icon (in the
 // center when it stands on the ring of a bigger seal), the lines, the fields - one centred stack inside them, where a
 // long line breaks into rows as in the center of a bigger seal
 function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: number, cy: number, a0: number, floor: number): Laid {
@@ -392,9 +383,8 @@ function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
 
 function seal(): Shape {
   return {
-    looks: LOOKS.map(({ id, label }) => ({ id, label })),
-    lay(form: Form, blocks: Block[], size: StampSize, lookId: string): Laid | null {
-      const look = LOOKS.find((l) => l.id === lookId) ?? LOOKS[0]
+    looks: STYLES.round,
+    lay(form: Form, blocks: Block[], size: StampSize): Laid | null {
       const w = size.w * U
       const h = size.h * U
       const cx = w / 2
@@ -407,7 +397,7 @@ function seal(): Shape {
 
       let body = ''
       let edge = 0
-      for (const [inset, sw] of BORDERS[look.border]) {
+      for (const [inset, sw] of BORDERS.double) {
         body += `<ellipse cx="${n(cx)}" cy="${n(cy)}" rx="${n(A - inset)}" ry="${n(B - inset)}" fill="none" stroke="${color}" stroke-width="${n(Math.max(MIN_STROKE, sw))}"/>`
         edge = inset + Math.max(MIN_STROKE, sw) / 2
       }
@@ -427,7 +417,7 @@ function seal(): Shape {
         let rows = 0
         let maxCap = Math.min(ai, bi) * 0.42
         if (top || bottom || sides) {
-          const r = ring(form, look, top, bottom, sides, cx, cy, a0, b0)
+          const r = ring(form, top, bottom, sides, cx, cy, a0, b0)
           svg += r.svg
           ;({ ai, bi, rows } = r)
           ringCap = r.cap

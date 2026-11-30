@@ -56,6 +56,7 @@ export function StampCard({
   onBigger,
   onResize,
   onType,
+  onStyle,
   onRemove,
 }: {
   card: StampCardData;
@@ -71,6 +72,7 @@ export function StampCard({
   onBigger: () => void; // the same stamp in the next size up that has a product
   onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
   onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in that kind or family
+  onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in that style
   onRemove: () => void;
 }) {
   const [text, setText] = useState('');
@@ -280,6 +282,7 @@ export function StampCard({
           onInk={onInk}
           onFrame={onFrame}
           onType={onType}
+          onStyle={onStyle}
         />
       )}
       {skeleton && <StampOptionsSkeleton pulse={card.running} ladder={rules.quantityTiers.length > 0} />}

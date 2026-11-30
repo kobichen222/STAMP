@@ -12,6 +12,10 @@ export type Body = { slug: string; title: string; short: string; price: number; 
 // same text can be ordered at in it, on = the stamp is of it now
 export type StampType = { key: string; label: string; from: number; on: boolean }
 
+// one entry of the card's row "סגנון" (card.ts stylesOf): a style of the stamp's kind (stamp-bot/draw/styles.ts), the
+// same text drawn in it. svg = that drawing (the current one: the stamp's own), on = the stamp is drawn in it now
+export type StampStyle = { id: string; label: string; svg: string; on: boolean }
+
 export type Stamp = {
   svg: string
   form: string // the clean form as JSON - sent back with the next correction and with an ink change
@@ -26,6 +30,9 @@ export type Stamp = {
   // the other types the same text draws in (card.ts typesOf), the current one among them. missing or fewer than two =
   // no type row (a template that locks the kind, or nothing else draws it)
   types?: StampType[]
+  // the styles of the stamp's kind that draw this text ok, each a drawing not already in the row, the current one among
+  // them (card.ts stylesOf). missing = no style row (a kind with one style, or every style draws the same stamp)
+  styles?: StampStyle[]
   hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise

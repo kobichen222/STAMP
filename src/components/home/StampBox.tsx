@@ -8,7 +8,7 @@ import { formatPrice } from '@/lib/format';
 import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
-import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
+import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, styleStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
 import type { CardResult, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
@@ -532,6 +532,11 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
     void redraw(card, (form) => typeStamp(form, key), REMEDY_FAILED);
   }
 
+  // A style of the row "סגנון": the same text redrawn in that style of its kind, no bot call.
+  function restyle(card: StampCardData, id: string) {
+    void redraw(card, (form) => styleStamp(form, id), REMEDY_FAILED);
+  }
+
   function changeInk(card: StampCardData, ink: string) {
     if (ink !== card.stamp?.ink) void redraw(card, (form) => inkStamp(form, ink), INK_FAILED);
   }
@@ -704,6 +709,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
                         onBigger={() => enlarge(c)}
                         onResize={(slug) => resize(c, slug)}
                         onType={(key) => retype(c, key)}
+                        onStyle={(id) => restyle(c, id)}
                         onRemove={() => remove(c)}
                       />
                     ),

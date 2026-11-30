@@ -578,3 +578,36 @@ describe('quotation marks around a whole value', () => {
     expect(lines(two)).toEqual(['"אור" ו"צל"'])
   })
 })
+
+describe('the frame asked in words', () => {
+  const NOA = { tmpl: 'licensed', slots: { name: 'נועה בר', profession: 'אדריכלית' } }
+  const placed = { tmpl: 'licensed', slots: NOA.slots }
+
+  it('a new rect stamp with a frame', async () => {
+    const t = await turn('חותמת ממוסגרת לנועה בר, אדריכלית', { text: ['נועה בר', 'אדריכלית'], look: { frame: 'single' } }, placed)
+    expect(t.outcome).toBe('ok')
+    expect([t.form!.kind, t.form!.frame]).toEqual(['rect', 'single'])
+  })
+
+  it('a stamp with a frame loses it, and only the look changed', async () => {
+    const prev = cleanForm({ ...NOA, frame: 'single' })
+    const t = await turn('תוריד את המסגרת', { look: { frame: 'none' } }, undefined, prev)
+    expect(t.outcome).toBe('look')
+    expect(t.form!.frame).toBe('none')
+    expect(lines(t)).toEqual(['נועה בר', 'אדריכלית'])
+  })
+
+  it('a kind whose frame is its own ignores the key', async () => {
+    const prev = cleanForm({ ...NOA, kind: 'round' })
+    const t = await turn('עם מסגרת', { look: { frame: 'single' } }, undefined, prev)
+    expect(t.form!.frame).toBe('')
+    expect(t.outcome).not.toBe('look')
+  })
+
+  it('a change of text keeps the frame the stamp has', async () => {
+    const prev = cleanForm({ ...NOA, frame: 'single' })
+    const t = await turn('תוסיף טלפון 054-9876543', { text: ['נועה בר', 'אדריכלית', 'טל 054-9876543'] }, { ...placed, tail: { phones: [ph('054-9876543')] } }, prev)
+    expect(t.outcome).toBe('ok')
+    expect(t.form!.frame).toBe('single')
+  })
+})

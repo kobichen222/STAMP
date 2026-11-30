@@ -6,8 +6,6 @@ import { KIND_SIZES } from './bodies'
 
 export type Kind = 'rect' | 'status' | 'round' | 'square'
 export type Family = 'sans' | 'serif'
-export type Border = 'none' | 'single' | 'double' | 'triple'
-export type Sep = 'star' | 'dot' | 'diamond' | 'none'
 export type Ink = InkColor
 // where an icon stands. a straight stamp: beside the text or on a row of its own. a seal: in the center area, under its text, or on the ring in place of the ornaments
 export type IconPos = 'right' | 'left' | 'top' | 'bottom' | 'center' | 'sides'
@@ -17,7 +15,7 @@ export const ICON_POS_LABELS: Record<IconPos, string> = { right: 'מימין', l
 // easy = the rows the product pages of this size promise (never more than lines): a size 'auto' takes a text in only
 // when it fits in that many; up to `lines` it is a size the customer may choose, not the default (draw/index.ts)
 export type StampSize = { w: number; h: number; lines: number; easy: number }
-// the looks of every kind are its closed catalog of templates, in draw/
+// the styles of every kind (its one structure, with other proportions) are in draw/styles.ts
 
 type KindDef = {
   label: string

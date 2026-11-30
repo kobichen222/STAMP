@@ -59,6 +59,7 @@ export type Want = {
   size?: string
   look?: string
   lookLabel?: RegExp // the label of the look the stamp came out in (skipped when no look of the kind carries it)
+  frame?: string // form.frame: 'single' (with a frame) | 'none' (without) | '' (never set)
   icon?: string
   iconPos?: string
   iconSize?: string
@@ -174,7 +175,9 @@ export const CASES: Case[] = [
     // owner: three kinds
     name: 'professional with a dealer number',
     group: 'dealer',
-    turns: [{ text: 'חותמת בגופן מסורתי עם מסגרת כפולה: משה פרץ, יועץ מס, ע.מ. 032165490', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, font: 'serif', lookLabel: /כפול/, lines: ['משה פרץ', 'יועץ מס', 'ע.מ. 032165490'] } }],
+    // site: one structure per kind (2026-11-30) - the double frame is no longer made: the stamp is made in the font
+    // asked for, in the default style, and the frame is said to be impossible
+    turns: [{ text: 'חותמת בגופן מסורתי עם מסגרת כפולה: משה פרץ, יועץ מס, ע.מ. 032165490', want: { outcome: 'ok', tmpl: 'dealer', slots: { kind: 'ע.מ.' }, font: 'serif', look: '', lines: ['משה פרץ', 'יועץ מס', 'ע.מ. 032165490'], say: CANT } }],
   },
   // site: every word has a place - a slogan is a free line under the template's lines (it was left out)
   {
@@ -293,6 +296,32 @@ export const CASES: Case[] = [
     turns: [{ text: 'חותמת סגלגלה לגן ילדים שמש, טלפון 04-8123456, עם שמש', want: { outcome: 'ok', tmpl: 'business', icon: 'sun', lines: ['גן ילדים שמש', 'טל. 04-8123456'], say: CANT } }],
   },
   { name: 'green ink', group: 'look', turns: [{ text: 'חותמת ירוקה לאורי גל, גנן', want: { outcome: 'ok', tmpl: 'licensed', color: 'green', lines: ['אורי גל', 'גנן'] } }] },
+  // owner: one structure per kind, and a style is the same stamp with other proportions (2026-11-30): a smaller top
+  // line with bigger lines under it is the style `even`; a request that says nothing of proportions keeps the default
+  {
+    name: 'style: a smaller top line',
+    group: 'look',
+    turns: [
+      { text: 'חותמת לעו"ד דוד לוי, מ.ר. 48213, הרצל 12 תל אביב', want: { outcome: 'ok', tmpl: 'lawyer', look: '', lines: LEVI } },
+      { text: 'השם גדול מדי, תקטין אותו ותגדיל את השורות שמתחתיו', want: { outcome: 'look', tmpl: 'lawyer', look: 'even', lines: LEVI, say: RELOOKED } },
+    ],
+  },
+  {
+    name: 'style: bigger details on a new stamp',
+    group: 'look',
+    turns: [{ text: 'חותמת לנועה בר, אדריכלית, טל 054-9876543, שהפרטים למטה יהיו גדולים יותר', want: { outcome: 'ok', tmpl: 'licensed', look: 'even', lines: ['נועה בר', 'אדריכלית', 'טל. 054-9876543'] } }],
+  },
+  // owner: the frame of a rect stamp is the customer's choice like the ink (2026-11-30): asked in words, it is set
+  { name: 'frame: a new framed stamp', group: 'look', turns: [{ text: 'חותמת ממוסגרת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', kind: 'rect', frame: 'single', lines: ['נועה בר', 'אדריכלית'] } }] },
+  {
+    name: 'frame: taken off',
+    group: 'look',
+    turns: [
+      { text: 'חותמת עם מסגרת לנועה בר, אדריכלית', want: { outcome: 'ok', tmpl: 'licensed', frame: 'single', lines: ['נועה בר', 'אדריכלית'] } },
+      { text: 'תוריד את המסגרת', want: { outcome: 'look', frame: 'none', lines: ['נועה בר', 'אדריכלית'], say: RELOOKED } },
+    ],
+  },
+  { name: 'style: a plain request keeps the default', group: 'look', turns: [{ text: 'חותמת לנועה בר, אדריכלית, טל 054-9876543', want: { outcome: 'ok', tmpl: 'licensed', look: '', lines: ['נועה בר', 'אדריכלית', 'טל. 054-9876543'] } }] },
 
   // ---- the chat around the stamp is not on it ----
   {
@@ -362,16 +391,17 @@ export const CASES: Case[] = [
       { text: 'חותמת מלבנית לעו"ד דוד לוי, מ.ר. 48213', want: { outcome: 'ok', tmpl: 'lawyer', kind: 'rect', look: '', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213'] } },
       {
         // the hand-added line is carried by code: station 2 never sees it as a line to place.
-        // site: no full head - the hand edit picked the look 'band', it now picks 'bar'.
+        // site: no full head - the hand edit picked the look 'band', then 'bar'; one structure per kind (2026-11-30) -
+        // it picks the style 'even'.
         // site: every word has a place - a carried line follows the customer's order like a new one: the email was
         // added after it, so it prints between the template's lines and the email (it printed last)
         text: 'תוסיף אימייל david@levi.co.il',
         edit: (f) => {
-          f.look = 'bar'
+          f.look = 'even'
           f.font = 'serif'
           f.tail.extra.push('מגשר מוסמך')
         },
-        want: { outcome: 'ok', tmpl: 'lawyer', look: 'bar', font: 'serif', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213', 'מגשר מוסמך', 'david@levi.co.il'], left: [] },
+        want: { outcome: 'ok', tmpl: 'lawyer', look: 'even', font: 'serif', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213', 'מגשר מוסמך', 'david@levi.co.il'], left: [] },
       },
     ],
   },

@@ -17,10 +17,10 @@ import { runTurn, type Stations } from './turn'
 export const TIMED_OUT = 'הבוט לא ענה בזמן'
 export const UNAVAILABLE = 'הבוט לא זמין כרגע'
 
-// the three prompts. the looks station 1 may pick are the ones the shapes draw; station 2 places into the general
+// the three prompts. the styles station 1 may pick are the ones the shapes draw; station 2 places into the general
 // templates (accounts come later); split cuts one message into several stamps before the turn
 export function systems() {
-  const looks = Object.fromEntries(KIND_NAMES.map((k) => [k, SHAPES[k].looks.map((l) => ({ id: l.id, label: l.label }))])) as Looks
+  const looks = Object.fromEntries(KIND_NAMES.map((k) => [k, SHAPES[k].looks.map((l) => ({ id: l.id, label: l.label, hint: l.hint }))])) as Looks
   return { extract: extractSystem(looks), place: placeSystem(templatesFor(null)), split: splitSystem() }
 }
 

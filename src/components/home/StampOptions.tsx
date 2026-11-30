@@ -18,6 +18,8 @@ const CHIP_ON = 'border-blue bg-blue/10 font-medium text-blue';
 const CHIP_OFF = 'border-line text-muted';
 
 const BONE = 'rounded-full bg-line/40';
+// the box of one small drawing in the style row
+const STYLE_BOX = 'h-12 w-24';
 
 /**
  * The options' place while the stamp is being made: the same rows at the same heights as one row of model chips,
@@ -26,13 +28,27 @@ const BONE = 'rounded-full bg-line/40';
 export function StampOptionsSkeleton({ pulse, ladder }: { pulse: boolean; ladder: boolean }) {
   return (
     <div aria-hidden="true" className={`mt-3 sm:mt-0 ${pulse ? 'motion-safe:animate-pulse' : ''}`}>
-      {/* the type row, then the model row: almost every stamp draws in more than one type */}
+      {/* the type row, the style row, then the model row: almost every stamp draws in more than one type, and the
+          everyday (rect) one in two styles */}
       <div className="mb-1.5 flex h-[18px] items-center">
         <div className={`h-2.5 w-16 ${BONE}`} />
       </div>
       <div className="flex gap-1.5">
         {[72, 64, 80].map((w) => (
           <div key={w} className={`h-[34px] ${BONE}`} style={{ width: w }} />
+        ))}
+      </div>
+      <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
+        <div className={`h-2.5 w-10 ${BONE}`} />
+      </div>
+      <div className="flex gap-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex flex-col items-center gap-1">
+            <div className={`${STYLE_BOX} rounded-lg bg-line/40`} />
+            <div className="flex h-[18px] items-center">
+              <div className={`h-2 w-10 ${BONE}`} />
+            </div>
+          </div>
         ))}
       </div>
       <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
@@ -134,7 +150,49 @@ export function StampTypes({
 }
 
 /**
- * The card's model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
+ * The row "סגנון": the same text in each style of its kind, as a small drawing on white with the style's name under it;
+ * the current one has the site's blue border, as the chosen model chip has. Picking one redraws the stamp in it, no bot
+ * call. Not shown when it would hold fewer than two styles.
+ */
+function StampStyles({ stamp, busy, onStyle }: { stamp: Stamp; busy: boolean; onStyle: (id: string) => void }) {
+  const id = useId();
+  const styles = stamp.styles ?? [];
+  if (styles.length < 2) return null;
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>סגנון</legend>
+      <div className="flex flex-wrap gap-2">
+        {styles.map((s) => (
+          <label key={s.id} className="flex cursor-pointer flex-col items-center gap-1 has-[:disabled]:cursor-default">
+            <input
+              type="radio"
+              name={`${id}-style`}
+              value={s.id}
+              checked={s.on}
+              onChange={() => {
+                if (!s.on) onStyle(s.id);
+              }}
+              aria-label={s.label}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`${STYLE_BOX} grid place-items-center rounded-lg border border-line bg-white p-1.5 transition peer-checked:border-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
+            >
+              <img src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.svg)} alt="" className="h-full w-full object-contain" />
+            </span>
+            <span aria-hidden="true" className="text-xs leading-[18px] text-muted peer-checked:font-medium peer-checked:text-blue">
+              {s.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * The card's type, style, model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
  * Low and wide: every model is a chip in one wrapping row, then the ink swatches, the frame toggle and the quantity share one row.
  */
 export function StampOptions({
@@ -149,6 +207,7 @@ export function StampOptions({
   onInk,
   onFrame,
   onType,
+  onStyle,
 }: {
   stamp: Stamp;
   body: string;
@@ -161,6 +220,7 @@ export function StampOptions({
   onInk: (ink: string) => void;
   onFrame: (on: boolean) => void;
   onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in it
+  onStyle: (id: string) => void; // a style of the row "סגנון": the stamp is redrawn in it
 }) {
   const id = useId(); // names the body radios and labels the ink group
   const { bodies, ink, frame } = stamp;
@@ -171,13 +231,20 @@ export function StampOptions({
   // the unit price the card's price line uses, at this quantity
   const discount = sel ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
   const typed = (stamp.types?.length ?? 0) >= 2;
+  const styled = (stamp.styles?.length ?? 0) >= 2;
+  const above = typed || styled; // a row stands over the model row
 
   return (
     <div className="mt-3 sm:mt-0">
       <StampTypes stamp={stamp} base={sel?.price ?? null} rules={rules} busy={busy || inking} onType={onType} />
+      {styled && (
+        <div className={typed ? 'mt-3.5' : ''}>
+          <StampStyles stamp={stamp} busy={busy || inking} onStyle={onStyle} />
+        </div>
+      )}
       {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}
       {bodies.length === 1 && drawnHere(stamp, bodies[0]) ? (
-        <div className={typed ? 'mt-3.5' : ''}>
+        <div className={above ? 'mt-3.5' : ''}>
           <p className={LABEL}>דגם</p>
           <span className={`${CHIP} ${CHIP_ON}`}>
             <span aria-hidden="true">{bodies[0].short}</span>
@@ -186,7 +253,7 @@ export function StampOptions({
         </div>
       ) : (
         bodies.length > 0 && (
-          <fieldset disabled={busy} className={typed ? 'mt-3.5' : ''}>
+          <fieldset disabled={busy} className={above ? 'mt-3.5' : ''}>
             <legend className={LABEL}>דגם</legend>
             <div className="flex flex-wrap gap-1.5">
               {bodies.map((b) => {

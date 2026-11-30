@@ -5,13 +5,14 @@ import { PT_TO_MM } from '@/designer/types'
 import { INKS, type Kind, type StampSize } from '../kinds'
 import { ICONS, type Icon } from '../icons'
 import type { Block, Form } from '../form'
+import type { StyleInfo } from './styles'
 
 export const U = 10 // svg units per mm
 export const MIN_CAP = 1.5 * U // the height of a letter of a 7pt font - lower than that does not come out readable
 // the thinnest line the laser files take: 0.2 mm. every stroke the shapes draw is at least this wide as it lands on the stamp
 export const MIN_STROKE = 2
 
-// what a shape exports. index.ts walks the sizes and the looks; the shape only lays one look into one size.
+// what a shape exports. index.ts walks the sizes and the styles; the shape only lays one style into one size.
 // cap = the smallest letter height used, font = the smallest font size a line is set at (both Infinity = no text),
 // rows = rows of text used (fields included)
 export type Laid = { body: string; cap: number; font: number; rows: number }
@@ -34,9 +35,10 @@ export function floorFont(cap1: number, floor: number) {
   return Math.max(cap1 > 0 ? MIN_CAP / cap1 : 0, floor)
 }
 export type Shape = {
-  looks: { id: string; label: string }[] // the first one is the default
-  // the blocks set into a stamp of this size, in this look. null = this look cannot hold this structure at all
-  // (not "too small" - that is cap/rows, and index.ts tries a bigger size)
+  looks: StyleInfo[] // the styles of the kind (styles.ts); the first one is the default
+  // the blocks set into a stamp of this size, in this style. null = this style cannot hold this structure at all
+  // (not "too small" - that is cap/rows, and index.ts tries a bigger size). a shape never reads form.look: the style
+  // is the argument
   lay(form: Form, blocks: Block[], size: StampSize, look: string): Laid | null
 }
 

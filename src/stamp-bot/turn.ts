@@ -218,10 +218,11 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   if (typeof r.color === 'string' && r.color in INKS) raw.color = r.color as Ink
   if (r.font === 'sans' || r.font === 'serif') raw.font = r.font
   if (r.size === 'auto' || sizesOf(raw, kind).includes(r.size as string)) raw.size = r.size as string
-  if (typeof r.look === 'string') {
-    raw.look = r.look
-    raw.frame = '' // a look the customer asked the bot for brings its own frame back
-  } else if (prev && kind !== prev.kind) raw.look = '' // a look id belongs to its kind
+  // a style id belongs to its kind: cleanForm cleans one that is not the new kind's to the default. a style has no
+  // frame of its own: the frame is a key of its own
+  if (typeof r.look === 'string') raw.look = r.look
+  // with or without a frame: cleanForm keeps it only on a kind whose frame is the customer's (form.ts FRAME_KINDS)
+  if (r.frame === 'single' || r.frame === 'none') raw.frame = r.frame
   // an icon only from the list
   if (r.icon === '' || isIcon(r.icon)) raw.icon = r.icon as string
   if (def.iconPos.includes(r.iconPos as IconPos)) raw.iconPos = r.iconPos as IconPos
@@ -402,8 +403,9 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   if (changed) {
     const all = text ?? prevText
     const words = [...all, ...fields]
-    // carried by code, never by the model: the frame toggle, the confirmed numbers, the product chosen in advance
-    const base = { ...lookOf(prev), frame: prev?.frame ?? '', confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '' }
+    // the look as it is (the frame among its keys); carried by code, never by the model: the confirmed numbers, the
+    // product chosen in advance
+    const base = { ...lookOf(prev), confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '' }
     // the customer's lines as they are: station 1's lines in order, at the levels station 2 gave, or the first line the
     // main one and the rest details
     const asWritten = (levels: Level[] | null | undefined) => {
@@ -473,7 +475,7 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   const add = ex.confirm ? askedAbout.filter((d) => numbersIn(asked).includes(d) && !next.confirmed.includes(d)) : []
   if (add.length) next = { ...next, confirmed: [...next.confirmed, ...add].slice(-LIMITS.confirmed) }
 
-  const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.frame !== prev.frame || next.on !== prev.on)
+  const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.on !== prev.on)
   if (!changed && !looked && !add.length) {
     // nothing on the stamp changed: the model's answer, or - when it has none - the customer said nothing usable
     return ex.say ? done('chat', prev, ex.say) : refuse('unread', 'extract: nothing changed and nothing to say')

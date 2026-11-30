@@ -43,23 +43,15 @@ const R530 = 'print-r-530'; // round 30 like the round books stamp, one of the 1
 // product (2026-11-30, before draw/index.ts walked surfaces and seal.ts laid the small round stamp)
 const BEFORE: Record<string, string> = {
   'rect lawyer auto': '6c7d67d5557823e4',
-  'rect licensed 58x22 rule': '9f9b2d1037a4f4f8',
-  'rect company split': 'c969ab973a0af1d0',
-  'rect written bar': '84b8af7fdc1358bc',
   'rect classic framed': '73b59987740d3c0b',
-  'rect double serif': 'b5510d5b937c2643',
   'rect icon left 38x14': '8b7591cc18814738',
   'rect long 75x36': 'b914e6705825111d',
   'rect dense pinned 38x14': 'e18f9a26b4498199',
   'round company modern': 'cb7ddacafdf8c6bb',
-  'round lawyer 50x50 classic': '71b6437091b3e94c',
-  'round written clean': 'f8e3cc6607f5d93a',
   'round icon sides': 'ff5be25fa49d3200',
   'round icon center 30x30': '6de7d9481b2ffb15',
   'square employee auto': 'e5689aa94c493eff',
-  'square licensed 40x40 double': 'fbf3950b3377c617',
   'status paid with a date': '98ee32dd406cb5f6',
-  'status received 58x22 single': '2ddec9eca59836ed',
 };
 
 describe('the families come from the catalog', () => {

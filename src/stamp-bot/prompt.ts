@@ -4,13 +4,14 @@
 // or a free line - or answers "written" for a stamp that is none of the templates.
 // the model runs with no thinking tokens, so each prompt is short, concrete and leans on its examples
 import { sourceLines } from './check'
-import { asks, cleanForm, getTemplate, lockedLook, WRITTEN, type Form, type Kind, type Level, type Phone, type SlotDef, type Template } from './form'
+import { asks, cleanForm, FRAME_KINDS, getTemplate, lockedLook, WRITTEN,type Form, type Kind, type Level, type Phone, type SlotDef, type Template } from './form'
 import { ICONS, ICON_NAMES } from './icons'
 import { INK_COLORS } from '@/designer/types'
 import { ICON_POS_LABELS, INK_NAMES, KINDS, KIND_NAMES, sizeName } from './kinds'
 import { families } from './families'
 
-export type Looks = Record<Kind, { id: string; label: string }[]>
+// the styles of every kind (draw/styles.ts): the same structure with other proportions. hint = what it is, for the model
+export type Looks = Record<Kind, { id: string; label: string; hint: string }[]>
 export type Said = { role: 'user' | 'ai'; text: string }
 
 export const HISTORY = 6 // messages before the new one that go with a request
@@ -18,7 +19,7 @@ export const HISTORY = 6 // messages before the new one that go with a request
 export type Extracted = {
   text: string[] | null // ALL the lines of the stamp after this message, in the customer's words; null = content unchanged
   fields: string[] | null // ALL the hand-fill labels after this message (תאריך, חתימה); null = unchanged
-  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'icon' | 'iconPos' | 'iconSize' | 'family'>>
+  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'frame' | 'icon' | 'iconPos' | 'iconSize' | 'family'>>
   exact: boolean // the customer asked for these exact lines in this exact order
   confirm: boolean // the customer confirmed the number the last message asked about
   say: string // only when nothing on the stamp changes: an answer to a question, or why a look is impossible
@@ -28,8 +29,9 @@ export type Extracted = {
 export type Placed = { tmpl: string; slots: Record<string, string>; tail: { address: string; phones: Phone[]; email: string; web: string; extra: string[] }; levels?: Level[] | null }
 
 // the keys of the look station 1 may ask to change
-// family = a product family of the catalog (families.ts), named by the customer
-export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'icon', 'iconPos', 'iconSize', 'family'] as const
+// family = a product family of the catalog (families.ts), named by the customer. frame = the frame of a kind whose frame
+// is the customer's choice (form.ts FRAME_KINDS) - the same field the card's frame button sets
+export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'frame', 'icon', 'iconPos', 'iconSize', 'family'] as const
 
 function indent(rows: string[]) {
   return rows.map((r) => `  ${r}`).join('\n')
@@ -111,8 +113,8 @@ function extractExamples() {
     extractExample(GOLAN, [], 'תוריד את הטלפון', (lines) => ({ text: lines.slice(0, 2) })),
     extractExample({ tmpl: 'lawyer' }, [{ role: 'user', text: 'תעשה לי חותמת עורך דין' }], 'השם הוא נתן ברק', () => ({ text: ['נתן ברק'] })),
     extractExample(GOLAN, [], 'תעשה את זה אדום', () => ({ look: { color: 'red' } })),
-    extractExample(null, [], 'חותמת "בוטל" אדומה שתיראה ישנה ושחוקה', () => ({ text: ['בוטל'], look: { color: 'red' }, say: 'אי אפשר לתת לחותמת מראה ישן או שחוק. אפשר לבחור עיצוב אחר, גופן או מידה.' })),
-    extractExample(SPICES, [], 'תסובב את השם ב-90 מעלות', () => ({ say: 'אי אפשר לסובב שורה אחת. אפשר לבחור עיצוב אחר לחותמת, גופן אחר או מידה אחרת.' })),
+    extractExample(null, [], 'חותמת "בוטל" אדומה שתיראה ישנה ושחוקה', () => ({ text: ['בוטל'], look: { color: 'red' }, say: 'אי אפשר לתת לחותמת מראה ישן או שחוק. אפשר לבחור צבע, גופן או מידה.' })),
+    extractExample(SPICES, [], 'תסובב את השם ב-90 מעלות', () => ({ say: 'אי אפשר לסובב שורה אחת. אפשר לבחור גופן אחר או מידה אחרת.' })),
     extractExample({ tmpl: 'status', slots: { word: 'שולם' } }, [], 'תעשה אותה עגולה', () => ({ say: 'לחותמת מצב יש צורה קבועה, ולכן אי אפשר לעשות אותה עגולה. אפשר לשנות את הצבע, הגופן או המידה.' })),
     extractExample(
       NACHSHON,
@@ -127,8 +129,11 @@ function extractExamples() {
 export function extractSystem(looks: Looks): string {
   const sizes = indent(KIND_NAMES.map((k) => `${k}: ${KINDS[k].sizes.map(sizeName).join(', ')}`))
   const iconPos = indent(KIND_NAMES.map((k) => `${k}: ${KINDS[k].iconPos.map((p) => `${p} (${ICON_POS_LABELS[p]})`).join(', ')} - the first is the default`))
-  const lookRows = KIND_NAMES.filter((k) => looks[k]?.length).map((k) => `${k}: ${looks[k].map((l) => `${l.id} (${l.label})`).join(', ')}`)
-  const lookList = lookRows.length ? `one of the looks of the kind, by id:\n${indent(lookRows)}\n  "" = the default look of the kind` : 'no list of looks today - never set it'
+  // a kind with one style has nothing to choose: only the kinds with more are listed
+  const lookRows = KIND_NAMES.filter((k) => (looks[k]?.length ?? 0) > 1).map((k) => `${k}: ${looks[k].map((l) => `${l.id} (${l.label}) = ${l.hint}`).join('; ')}`)
+  const lookList = lookRows.length
+    ? `the style: the same lines in the same order and arrangement, with other proportions. One of the styles of the kind, by id:\n${indent(lookRows)}\n  "" = the default style of the kind. The other kinds have one style - never set it for them`
+    : 'no styles today - never set it'
   const icons = ICON_NAMES.map((n) => `${n} (${ICONS[n].label})`).join(', ')
   // the product families of the catalog as it is now: key, name, the products in it
   const fams = families()
@@ -157,7 +162,7 @@ One JSON object and nothing else - no text before or after it, no markdown fence
 - "say": short Hebrew, in two cases only:
   - nothing on the stamp changes: one or two sentences - the answer to the customer's question, or why what they asked is not possible;
   - the stamp changes but PART of the request cannot be done (an effect from "What you cannot do", an icon that is not in the list): one short sentence - what is not possible and what is possible instead.
-  In every other case where the stamp changes (text, fields or look), "say" is "". When you offer looks, name only the looks listed below, by their Hebrew labels.
+  In every other case where the stamp changes (text, fields or look), "say" is "". When you offer a style, name only the styles listed below, by their Hebrew labels.
 
 # What is written on the stamp
 - Content is what goes ON the stamp: names, a profession or a position, the words that say what the stamp is (עורך דין, רואה חשבון, ועד בית, בע"מ, שולם), numbers with their labels, an address, phones and a fax with their labels, an email, a website, and every other line the customer wants printed - a slogan, a branch, what the business does, a line above everything (בס"ד), a line in another language.
@@ -182,6 +187,7 @@ ${familyList}
   "size": "auto" (the software picks the smallest the text fits in) or one of the sizes of the kind, in mm:
 ${sizes}
   "look": ${lookList}
+  "frame": "single" (with a frame) | "none" (without a frame) - only on ${FRAME_KINDS.map((k) => `"${k}" (${KINDS[k].label})`).join(', ')}; the other kinds always have their own frame - never set it for them
   "icon": "" (none) or one of: ${icons}
      Only from the list. When the customer names a symbol that is not there: no icon, and "say" which listed ones come close (by their Hebrew names).
   "iconPos": where the icon stands, by kind:
@@ -190,8 +196,8 @@ ${iconPos}
   "iconSize": "s" | "m" | "l"
 
 # What you cannot do
-The stamp has only the lines and the look above. There is no shape other than the kinds above, no bold or bigger single line, no rotating one line, no line on a specific arc or place of a seal, no worn, used or tilted effect, no free positioning, no logo or picture upload, no second color.
-When the customer asks for one of those: text null, look {}, and "say" says briefly in Hebrew that it is not possible ("אי אפשר ...") and what IS possible instead (another look, a size, a font, an icon from the list). When the same message also asks for something possible (a new stamp, a change): do that part as usual - text, fields, look - leave the impossible part out, and "say" the same one short sentence.
+The stamp has only the lines and the look above. There is no shape other than the kinds above, no ornament (a line under the name, a bar at the side, a double frame, two columns), no bold or bigger single line, no rotating one line, no line on a specific arc or place of a seal, no worn, used or tilted effect, no free positioning, no logo or picture upload, no second color.
+When the customer asks for one of those: text null, look {}, and "say" says briefly in Hebrew that it is not possible ("אי אפשר ...") and what IS possible instead (a size, a font, an icon from the list, a style of the kind when it has more than one). When the same message also asks for something possible (a new stamp, a change): do that part as usual - text, fields, look - leave the impossible part out, and "say" the same one short sentence.
 
 # Examples
 ${extractExamples().join('\n\n')}`

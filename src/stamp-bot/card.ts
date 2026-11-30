@@ -1,9 +1,9 @@
 // NOT a 'use server' file on purpose: a form -> the Stamp a card on the home page shows. shared by api.ts, order.ts
 // and the evals. the bodies are read from the catalog as it is now - the caller applies the admin settings first
 import crypto from 'node:crypto'
-import type { Body, Remedy, Stamp, StampType } from './card-types'
+import type { Body, Remedy, Stamp, StampStyle, StampType } from './card-types'
 import { bodiesFor } from './bodies'
-import { drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
+import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
 import { rectFramed } from './draw/rect'
 import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type Layout, type ProductFamily, type Surface } from './families'
 import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, type Block, type Form } from './form'
@@ -199,9 +199,10 @@ function stampOf(raw: unknown): Stamp {
   const back = chosen(clean) && d.kind !== clean.kind ? cleanForm({ ...clean, kind: d.kind }) : null
   const form = back && drawForm(back).svg === d.svg ? back : clean
   const { why, remedy } = blockOf(form, d)
-  const frame = d.kind === 'rect' ? rectFramed(form, d.look) : null
+  const frame = d.kind === 'rect' ? rectFramed(form) : null
   const bodies = offered(form, d)
   const types = typesOf(form, d, bodies)
+  const styles = stylesOf(form, d)
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -211,11 +212,49 @@ function stampOf(raw: unknown): Stamp {
     frame,
     bodies,
     ...(types.length ? { types } : {}),
+    ...(styles.length ? { styles } : {}),
     hash: drawingHash(d.svg),
     orderable: !why,
     why,
     ...(remedy ? { remedy } : {}),
   }
+}
+
+// ---- the style row: the same text in another style of its kind ----
+
+// the row "סגנון": the styles of the stamp's kind (draw/styles.ts), each drawn as a click draws it (cardDraw of the form
+// in that style: the same product, family, size choice and frame); listed when it draws ok in that very style and its
+// drawing is not one already listed. the current style always, with the stamp's own drawing. [] = fewer than two: a
+// kind with one style, a stamp that does not draw ok, a template that locks the look, or a form laid in another kind
+// than its own (a family walked into another layout: the style would be cleaned by the form's kind)
+export function stylesOf(form: Form, d: Drawn): StampStyle[] {
+  const looks = SHAPES[d.kind].looks
+  if (looks.length < 2 || !d.ok || form.kind !== d.kind || lockedLook(form).includes('look')) return []
+  const seen = new Set([d.svg])
+  const out: StampStyle[] = []
+  for (const l of looks) {
+    if (l.id === d.look) {
+      out.push({ id: l.id, label: l.label, svg: d.svg, on: true })
+      continue
+    }
+    const c = cardDraw(cleanForm({ ...form, look: l.id }))
+    if (!c.ok || c.look !== l.id || seen.has(c.svg)) continue
+    seen.add(c.svg)
+    out.push({ id: l.id, label: l.label, svg: c.svg, on: false })
+  }
+  return out.length >= 2 ? out : []
+}
+
+// a style of the row clicked: the same text redrawn in that style of its kind, no model call - everything else of the
+// form kept (the product chosen, the family, the size, the frame). the default style is kept as '' in the form. null =
+// a form that cannot be read, a template that locks the look, a style that is not one of the kind's
+export function restyled(form: unknown, id: unknown): Stamp | null {
+  const raw = rawForm(form)
+  if (!raw || typeof id !== 'string') return null
+  const f = cleanForm(raw)
+  const looks = SHAPES[f.kind].looks
+  if (!looks.some((l) => l.id === id) || lockedLook(f).includes('look')) return null
+  return toStamp({ ...raw, look: id === looks[0].id ? '' : id })
 }
 
 // ---- the type row: the same text in another kind or family ----
