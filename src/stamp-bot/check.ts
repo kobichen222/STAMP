@@ -654,8 +654,12 @@ const digitsOf = (s: string) => s.replace(/\D/g, '')
 //   - an email or a website
 //   - a word inside quotation marks ("פרחי הגליל")
 // one is not reported when it is on the stamp, when it was on the stamp before this message (a detail the customer
-// removed or changed), when it is in station 1's lines (check B named it already), or when it only labels a part
-export function dropped(message: string, form: Form, said: string[], before: string[]): string[] {
+// removed or changed), when it is in station 1's lines (check B named it already), when it only labels a part, or when
+// it is in `order`: the names the turn read as words about the order, not about the stamp - the product family named in
+// this message and its products' titles, from the catalog (turn.ts). a number of the message that is in none of them is
+// still reported
+export function dropped(message: string, form: Form, said: string[], before: string[], order: string[] = []): string[] {
+  before = [...before, ...order]
   const words = plain(message).split(' ').filter(Boolean)
   const out: string[] = []
 

@@ -5,10 +5,11 @@
 import type { Design, StampModel } from '@/designer/types'
 import { designerModelForProduct, formatSize } from '@/designer/models'
 import { getProduct } from '@/lib/content'
+import type { Product } from '@/lib/types'
 import type { CartLine, LineAsk } from './card-types'
-import { bodiesFor } from './bodies'
-import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, isInk, rawForm, whyNot } from './card'
-import { drawForm } from './draw'
+import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, drawnBodies, isInk, rawForm, whyNot } from './card'
+import { drawForm, type Drawn } from './draw'
+import { familyOf, layoutOfKind, markOf, productLayout } from './families'
 import { cleanForm, type Form } from './form'
 
 const MAX_QTY = 500
@@ -24,6 +25,24 @@ function dims(size: string): [number, number] | null {
 
 function shapeOf(form: Form): Design['shape'] {
   return form.kind === 'round' ? 'round' : 'rect'
+}
+
+// ONE answer to "may this drawing of this form be ordered on this product" - botLine, botDrawing and so the checkout's
+// assertBotLine all ask it, so a crafted request cannot put a drawing on a body it was not drawn for. the size and the
+// layout must be the product's; same size and layout is not enough: a dater takes only the date layout and a QR product
+// only a stamp with a QR mark, and the other way round - the bot draws neither yet, so nothing it draws goes on them.
+// a stamp drawn for a chosen product goes on that product or another of its family on the same surface; one drawn in a
+// family, on a product of that family
+export function orderableOn(form: Form, drawn: Drawn, product: Product): boolean {
+  const model = designerModelForProduct(product)
+  const wh = dims(drawn.size)
+  const layout = productLayout(product)
+  if (!model || !wh || !layout || markOf(product)) return false
+  if (Math.abs(model.width - wh[0]) > 0.01 || Math.abs(model.height - wh[1]) > 0.01) return false
+  if (model.shape !== (drawn.kind === 'round' ? 'round' : 'rect') || layout !== layoutOfKind(drawn.kind)) return false
+  if (form.on && product.slug !== form.on && !familyOf(form.on)?.slugs.includes(product.slug)) return false
+  if (!form.on && form.family && familyOf(product.slug)?.key !== form.family) return false
+  return true
 }
 
 // the clean form of a bot line, ready to draw: parsed from design.bot.form, colour taken from design.inkColor,
@@ -49,20 +68,21 @@ export function botLine(ask: LineAsk): CartLine | string {
   const why = whyNot(form, d)
   if (why) return why
 
-  // pinned: the size and look it came out in. the drawer is deterministic, so the pinned form draws the same stamp
-  const pinned = cleanForm({ ...form, size: d.size, look: d.look })
+  // pinned: the size, look and kind it came out in. the drawer is deterministic, so the pinned form draws the same stamp
+  const pinned = cleanForm({ ...form, size: d.size, look: d.look, kind: d.kind })
   const p = drawForm(pinned)
   if (p.size !== d.size || p.look !== d.look || p.svg !== d.svg || whyNot(pinned, p)) return 'לא הצלחנו להכין את החותמת להזמנה. נסו שוב.'
   const json = JSON.stringify(pinned)
   if (json.length > MAX_FORM) return 'החותמת ארוכה מדי להזמנה. קצרו את הטקסט.'
 
-  // the body: one of the products of this kind and size, visible and priced now
-  const body = bodiesFor(pinned.kind, p.size).find((b) => b.slug === ask.slug)
+  // the body: one of the products this drawing is offered on, visible and priced now
+  const body = drawnBodies(pinned, p).find((b) => b.slug === ask.slug)
   const product = body ? getProduct(body.slug) : undefined
   const model = product ? designerModelForProduct(product) : null
   const wh = dims(p.size)
-  if (!body || !model || !wh) return 'הדגם הזה לא זמין לחותמת במידה הזו.'
+  if (!body || !product || !model || !wh) return 'הדגם הזה לא זמין לחותמת במידה הזו.'
   if (Math.abs(model.width - wh[0]) > 0.01 || Math.abs(model.height - wh[1]) > 0.01 || model.shape !== shapeOf(pinned)) return 'הדגם הזה לא מתאים למידה של החותמת.'
+  if (!orderableOn(pinned, p, product)) return 'הדגם הזה לא מתאים למידה של החותמת.'
 
   const q = Math.round(Number(ask.quantity))
   const quantity = Number.isFinite(q) ? Math.min(MAX_QTY, Math.max(1, q)) : 1
@@ -94,8 +114,9 @@ export function botLine(ask: LineAsk): CartLine | string {
 // the checkout's drawing of a bot line, checked against the product it was ordered on and against the drawing the
 // customer put in the cart (design.bot.hash, when the line has one): { svg } = fine, the drawing to freeze into the
 // order; { err } = the Hebrew error for the customer (the drawing changed since, the redraw came out in another size
-// or shape than the product, or the drawing is not orderable)
-export function botDrawing(design: Design, model: StampModel): { svg: string } | { err: string } {
+// or shape than the product, or the drawing is not orderable on that product: orderableOn). product = the catalog
+// product the line is ordered on; unset = the model's own (designerModelForProduct carries its slug)
+export function botDrawing(design: Design, model: StampModel, product?: Product): { svg: string } | { err: string } {
   let form: Form
   try {
     form = botForm(design)
@@ -108,12 +129,14 @@ export function botDrawing(design: Design, model: StampModel): { svg: string } |
   const wh = dims(d.size)
   if (!wh || Math.abs(wh[0] - model.width) > 0.01 || Math.abs(wh[1] - model.height) > 0.01) return { err: 'החותמת לא מתאימה למידה של הדגם שנבחר.' }
   if (shapeOf(form) !== model.shape) return { err: 'החותמת לא מתאימה לצורה של הדגם שנבחר.' }
+  const on = product ?? getProduct(model.productSlug ?? model.id)
+  if (!on || !orderableOn(form, d, on)) return { err: 'הדגם הזה לא מתאים למידה של החותמת.' }
   const why = whyNot(form, d)
   return why ? { err: why } : { svg: d.svg }
 }
 
 // the same check, as a message: null = fine
-export function checkBotDesign(design: Design, model: StampModel): string | null {
-  const got = botDrawing(design, model)
+export function checkBotDesign(design: Design, model: StampModel, product?: Product): string | null {
+  const got = botDrawing(design, model, product)
   return 'err' in got ? got.err : null
 }

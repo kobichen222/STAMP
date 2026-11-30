@@ -62,6 +62,7 @@ export type Want = {
   icon?: string
   iconPos?: string
   iconSize?: string
+  family?: string // the product family the customer named (form.family, a key of stamp-bot/families.ts), '' = none
 }
 export type Turn = { text: string; want: Want; edit?: (form: Form) => void }
 export type Case = { name: string; group: string; turns: Turn[] }
@@ -951,4 +952,14 @@ export const CASES: Case[] = [
   // site: every word has a place - the head prints the customer's own phrase (it printed ועד הבית)
   { name: 'edge: a house committee as נציגות הבית', group: 'edge', turns: [{ text: 'חותמת לנציגות הבית, רחוב הדקל 4 חדרה', want: { outcome: 'ok', tmpl: 'vaad', lines: ['נציגות הבית', /^(רחוב )?הדקל 4,? חדרה$/] } }] },
   { name: 'edge: a נבדק status stamp with a date and a signature', group: 'edge', turns: [{ text: 'חותמת "נבדק" עם מקום לתאריך ולחתימה', want: { outcome: 'ok', tmpl: 'status', kind: 'status', lines: ['נבדק'], fields: ['תאריך', 'חתימה'] } }] },
+
+  // ---- the product families (stamp-bot/families.ts): the words that name one are about the order, never a line ----
+  { name: 'family: a pen stamp', group: 'family', turns: [{ text: 'עט חותמת עם השם יוסי כהן', want: { outcome: 'ok', family: 'cat-30', kind: 'rect', lines: ['יוסי כהן'], not: [/עט|חותמת/] } }] },
+  { name: 'family: a PRINT S stamp', group: 'family', turns: [{ text: 'חותמת PRINT S לנועה בר, אדריכלית', want: { outcome: 'ok', family: 'cat-25', kind: 'rect', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית'], not: [/PRINT/] } }] },
+  // the product's number names the product: it is a word about the order, never reported as left out
+  { name: 'family: a PRINT S model named with its number', group: 'family', turns: [{ text: 'חותמת PRINT S-5030 לנועה בר, אדריכלית', want: { outcome: 'ok', family: 'cat-25', tmpl: 'licensed', lines: ['נועה בר', 'אדריכלית'], left: [], not: [/PRINT|5030/] } }] },
+  { name: 'family: a books stamp', group: 'family', turns: [{ text: 'חותמת לספרים: מהספרייה של משפחת כהן', want: { outcome: 'ok', family: 'cat-31', has: [/מהספרייה של משפחת כהן/], not: [/לספרים/] } }] },
+  { name: 'family: a wedding stamp', group: 'family', turns: [{ text: 'חותמת לחתונה עם השמות דנה ויוסי', want: { outcome: 'ok', family: 'cat-33', has: [/דנה ויוסי/], not: [/חתונה/] } }] },
+  // a message that names no family stays as it was before the families existed
+  { name: 'family: none named, a round company seal', group: 'family', turns: [{ text: `חותמת עגולה לפיצוחים בעם בע"מ ${NUTS}`, want: { outcome: 'ok', family: '', kind: 'round', tmpl: 'company', has: [NUTS] } }] },
 ]

@@ -5,6 +5,7 @@ import { designerModelForProduct, formatSize } from '@/designer/models';
 import type { Design, StampModel } from '@/designer/types';
 import { INK_COLORS } from '@/designer/types';
 import { getProduct } from '@/lib/content';
+import type { Product } from '@/lib/types';
 import { addressNeed, ADDONS, DEFAULT_RULES, lineInputFor, quoteCart, quoteLine, type PricingRules } from '@/lib/pricing';
 import { notify } from '../notifications';
 import { ensureSettings } from '../settings';
@@ -178,9 +179,12 @@ export class CheckoutError extends Error {
  * store: the drawing made now is frozen into it (bot.svg, never taken from the browser), and the production files are
  * built from that drawing from here on (stamp-bot/production.ts renderBot), whatever the engine draws later.
  */
-function assertBotLine(design: Design, model: StampModel, slug: string, line: number): Design {
+function assertBotLine(design: Design, model: StampModel, product: Product, line: number): Design {
+  const slug = product.slug;
   if (design.elements.length !== 0 || design.border.style !== 'none') throw new CheckoutError('חותמת מהבוט לא יכולה לכלול גם רכיבים מהעורך', 400, undefined, line);
-  const got = botDrawing(design, model);
+  // the drawing is checked against the product itself (stamp-bot/order.ts orderableOn): a dater, a QR product or a
+  // product of another family of the same size never takes it
+  const got = botDrawing(design, model, product);
   if ('err' in got) throw new CheckoutError(got.err, 400, undefined, line);
   const bot = design.bot!;
   const frozen: Design = { ...design, bot: { form: bot.form, ...(bot.hash ? { hash: bot.hash } : {}), svg: got.svg } };
@@ -220,7 +224,7 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     if (Math.abs(design.width - model.width) > 0.01 || Math.abs(design.height - model.height) > 0.01 || design.shape !== model.shape) {
       throw new CheckoutError(`מידות העיצוב אינן תואמות למוצר ${product.title}`);
     }
-    if (design.bot) design = assertBotLine(design, model, product.slug, i);
+    if (design.bot) design = assertBotLine(design, model, product, i);
     // Prices are always recomputed on the server – never trusted from the client.
     const addons = it.addons ? Object.fromEntries(Object.entries(it.addons).filter(([k]) => ADDONS.some((a) => a.id === k))) : undefined;
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design, ink: design.inkColor, body: it.bodyColor, addons }), rules);

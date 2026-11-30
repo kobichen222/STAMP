@@ -364,6 +364,32 @@ function ring(form: Form, look: SealLook, top: Block | null, bot: Block | null, 
   return { svg, cap: Math.min(tl?.cap ?? Infinity, bl?.cap ?? Infinity), font: tl || bl ? f : Infinity, ai: a0 - inner, bi: b0 - inner, rows: (tl ? 1 : 0) + (bl ? 1 : 0) }
 }
 
+// a seal under this many mm across has no ring text: the ring letters are ARC_CAP of the radius, under MIN_CAP there
+const SMALL = 25
+const SMALL_PAD = 0.1 // the air between the inner ring and the text, of the radius inside the rings
+const SMALL_CAP = 0.42 // the biggest letter of the stack, of the radius it is set in
+
+// a small seal: the look's rings as on any seal, and every line - the small top lines first, then the icon (in the
+// center when it stands on the ring of a bigger seal), the lines, the fields - one centred stack inside them, where a
+// long line breaks into rows as in the center of a bigger seal
+function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: number, cy: number, a0: number, floor: number): Laid {
+  const r = a0 - Math.max(MIN_STROKE, a0 * SMALL_PAD)
+  const room = (y: number) => (y >= r ? 0 : 2 * Math.sqrt(r * r - y * y))
+  const pos = form.icon ? (form.iconPos === 'sides' ? 'center' : form.iconPos) : null
+  const lay = (texts: Text[]): Tried => {
+    const items: Item[] = []
+    for (const t of texts) if (t.slot === 'top') items.push(textItem(form, t.text, t.slot, SLOT))
+    if (pos === 'center') items.push(iconItem(form))
+    for (const t of texts) if (t.slot !== 'top') items.push(textItem(form, t.text, t.slot, SLOT))
+    for (const fl of form.fields) items.push(fieldItem(form, fl, SLOT.extra.rel))
+    if (pos === 'bottom') items.push(iconItem(form))
+    const st = stack(items, cx, cy, room, r * SMALL_CAP)
+    return { body: st.body, cap: st.cap, font: st.font, rows: texts.length + form.fields.length }
+  }
+  const got = bestSplit(form, blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, size.lines, 2 * r, lay)
+  return { body: rings + got.body, cap: got.cap, font: got.font, rows: got.rows }
+}
+
 function seal(): Shape {
   return {
     looks: LOOKS.map(({ id, label }) => ({ id, label })),
@@ -388,6 +414,7 @@ function seal(): Shape {
       const a0 = A - edge
       const b0 = a0
       const floor = minFont(form.kind, size)
+      if (size.w < SMALL) return small(form, blocks, size, body, cx, cy, a0, floor)
 
       // one placement of the lines on the arcs: the ring, and the center area it leaves
       const ringOf = (plan: ReturnType<typeof place>) => {

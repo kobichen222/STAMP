@@ -4,7 +4,7 @@
 // never this file, and nothing under stamp-bot imports the service but this server-action file
 import { botProductionError } from '@/server/orders/service'
 import type { CardMiss, CartLine, LinesResult, OrderAsk, Stamp } from './card-types'
-import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, resized, unpinned } from './card'
+import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, resized, retyped, unpinned } from './card'
 import { botLine } from './order'
 import { settings, systems, warmAll } from './serve'
 
@@ -50,9 +50,17 @@ export async function enlargeStamp(form: string): Promise<Stamp | null> {
 
 // a model chip of another size than the one drawn ("פרינט 20" on a stamp drawn on 47x18): the same text redrawn in the
 // size of that body, no model call. null = the form cannot be read or the text is not offered in that size
-export async function sizeStamp(form: string, size: string): Promise<Stamp | null> {
+// kind = the layout of that body's size, for a family whose sizes are of several layouts (a round 30 and a square 30)
+export async function sizeStamp(form: string, size: string, kind?: string): Promise<Stamp | null> {
   await settings()
-  return resized(form, size)
+  return resized(form, size, kind)
+}
+
+// a chip of the row "סוג החותמת": the same text redrawn in that kind or product family, no model call (card.ts
+// retyped). null = the form cannot be read, the kind is locked by the template, or no such type
+export async function typeStamp(form: string, key: string): Promise<Stamp | null> {
+  await settings()
+  return retyped(form, key)
 }
 
 const MAX_LINES = 50

@@ -7,8 +7,8 @@ import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends } from './stamp-box-logic';
-import { cardTotal, confirmLabel, fixPlaceholder } from './stamp-card-logic';
-import { StampOptions, StampOptionsSkeleton } from './StampOptions';
+import { cardTotal, confirmLabel, drawnHere, fixPlaceholder } from './stamp-card-logic';
+import { StampOptions, StampOptionsSkeleton, StampTypes } from './StampOptions';
 
 // a remedy button under the reason of a stamp that cannot be ordered: a quiet outlined pill, phone-size when tapped
 const REMEDY =
@@ -55,6 +55,7 @@ export function StampCard({
   onConfirm,
   onBigger,
   onResize,
+  onType,
   onRemove,
 }: {
   card: StampCardData;
@@ -69,6 +70,7 @@ export function StampCard({
   onConfirm: () => void; // the number(s) the reason asks about are right as they are
   onBigger: () => void; // the same stamp in the next size up that has a product
   onResize: (slug: string) => void; // a body of another size than the one drawn: the stamp is redrawn in its size
+  onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in that kind or family
   onRemove: () => void;
 }) {
   const [text, setText] = useState('');
@@ -176,6 +178,13 @@ export function StampCard({
             )}
           </div>
         )}
+        {/* Too much text for this stamp: another type that holds it is the way out (a product chosen in advance has
+            one size, so it offers no bigger one). */}
+        {stamp && (remedy?.kind === 'dense' || remedy?.kind === 'other') && (stamp.types?.length ?? 0) >= 2 && (
+          <div className="mt-3">
+            <StampTypes stamp={stamp} base={stamp.types?.find((t) => t.on)?.from ?? null} rules={rules} busy={still} onType={onType} />
+          </div>
+        )}
         {card.orderErr && <p className="mt-1.5 text-sm font-medium text-bad">{card.orderErr}</p>}
 
         {/* While a turn runs the faded image or the grey skeleton says the stamp is being made. */}
@@ -262,10 +271,15 @@ export function StampCard({
           busy={card.busy}
           inking={card.inking}
           rules={rules}
-          onBody={(slug) => (stamp.bodies.find((b) => b.slug === slug)?.size === stamp.size ? onChange({ body: slug }) : onResize(slug))}
+          onBody={(slug) => {
+            const b = stamp.bodies.find((x) => x.slug === slug);
+            if (b && drawnHere(stamp, b)) onChange({ body: slug });
+            else onResize(slug);
+          }}
           onQty={(qty) => onChange({ qty })}
           onInk={onInk}
           onFrame={onFrame}
+          onType={onType}
         />
       )}
       {skeleton && <StampOptionsSkeleton pulse={card.running} ladder={rules.quantityTiers.length > 0} />}

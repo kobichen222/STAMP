@@ -8,12 +8,12 @@ import { formatPrice } from '@/lib/format';
 import { motionReduced } from '@/lib/motion';
 import type { PricingRules } from '@/lib/pricing';
 import { useUndo } from '@/lib/use-undo';
-import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, warmStamps } from '@/stamp-bot/api';
+import { confirmStamp, enlargeStamp, frameStamp, inkStamp, lineStamp, orderLines, sizeStamp, typeStamp, warmStamps } from '@/stamp-bot/api';
 import type { CardResult, OrderAsk, Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends, SLOW_MS, statusLine, takeJobs, withHeld, type Job } from './stamp-box-logic';
 import { cartUrl, EDIT_LINE_KEY, lineCard, readCards, restoreBox, savedCards, writeCards, type SavedCard, type Sent } from './stamp-box-store';
-import { cardTotal, pickBody } from './stamp-card-logic';
+import { cardTotal, drawnHere, pickBody } from './stamp-card-logic';
 import { StampCard, type Restore, type StampCardData } from './StampCard';
 
 const PLACEHOLDER = 'לדוגמה: ישראל ישראלי, עורך דין, מ.ר. 12345, הרצל 1 תל אביב, 050-1234567';
@@ -120,6 +120,16 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   const undo = useUndo<StampCardData>();
   const [loaded, setLoaded] = useState(false); // the saved cards are back: from now on every change is saved
   const lastSaved = useRef<SavedCard[]>([]);
+  // The product the visitor came from (the page opened with ?on=<slug>, a catalog slug): sent with every turn, and the
+  // server draws a NEW stamp on it when the bot can draw that product. A stamp that exists carries its own.
+  const onSlug = useRef('');
+  useEffect(() => {
+    try {
+      onSlug.current = (new URLSearchParams(window.location.search).get('on') ?? '').trim().slice(0, 200);
+    } catch {
+      onSlug.current = '';
+    }
+  }, []);
 
   // The order so far: only orderable cards that have a body and so a price. Exactly these go to the cart.
   const priced = cards.flatMap((c) => {
@@ -194,7 +204,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
         call.abort();
       }, TURN_MS);
       patch(job.id, { running: true });
-      post<CardResult>('/api/stamp-bot/turn/', { msgs: job.msgs }, call.signal)
+      post<CardResult>('/api/stamp-bot/turn/', { msgs: job.msgs, ...(onSlug.current ? { on: onSlug.current } : {}) }, call.signal)
         .then((res) => {
           if (!mine()) return;
           if (res.err) {
@@ -512,8 +522,14 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
   // A model of another size than the one drawn: the same stamp redrawn in that size, no bot call, then that model chosen.
   // Picking a model of the size the card draws by itself lets the size loose again.
   function resize(card: StampCardData, slug: string) {
-    const b = card.stamp?.bodies.find((x) => x.slug === slug);
-    if (b && b.size !== card.stamp?.size) void redraw(card, (form) => sizeStamp(form, b.size), REMEDY_FAILED, slug);
+    const cur = card.stamp;
+    const b = cur?.bodies.find((x) => x.slug === slug);
+    if (cur && b && !drawnHere(cur, b)) void redraw(card, (form) => sizeStamp(form, b.size, b.kind), REMEDY_FAILED, slug);
+  }
+
+  // A type of the row "סוג החותמת": the same text redrawn in that kind or product family, no bot call.
+  function retype(card: StampCardData, key: string) {
+    void redraw(card, (form) => typeStamp(form, key), REMEDY_FAILED);
   }
 
   function changeInk(card: StampCardData, ink: string) {
@@ -687,6 +703,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules }: { idPrefix: s
                         onConfirm={() => confirmNumbers(c)}
                         onBigger={() => enlarge(c)}
                         onResize={(slug) => resize(c, slug)}
+                        onType={(key) => retype(c, key)}
                         onRemove={() => remove(c)}
                       />
                     ),

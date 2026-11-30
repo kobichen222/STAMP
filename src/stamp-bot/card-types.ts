@@ -3,7 +3,14 @@
 import type { Design } from '@/designer/types'
 
 // one body the customer can order the stamp on: a catalog product whose stamp area is `size`
-export type Body = { slug: string; title: string; short: string; price: number; size: string } // short = the name on the card's chip, size = '38x14'
+// short = the name on the card's chip, size = '38x14'. kind = the layout of that size ('rect' | 'round' | 'square'),
+// set on the products of a family (stamp-bot/families.ts), whose sizes may be of several layouts; unset = the stamp's kind
+export type Body = { slug: string; title: string; short: string; price: number; size: string; kind?: string }
+
+// one entry of the card's row "סוג החותמת" (card.ts typesOf): a kind ('rect' | 'round' | 'square'), a product family
+// (its key, families.ts), or one layout of a family that has several ('cat-31:square'). from = the cheapest price the
+// same text can be ordered at in it, on = the stamp is of it now
+export type StampType = { key: string; label: string; from: number; on: boolean }
 
 export type Stamp = {
   svg: string
@@ -16,6 +23,9 @@ export type Stamp = {
   // is drawn in, of the size 'auto' gives, and of the fitting size just under that (card.ts offered). a body of another
   // size than `size` is ordered only after the form is redrawn pinned to it. empty = nothing to order right now
   bodies: Body[]
+  // the other types the same text draws in (card.ts typesOf), the current one among them. missing or fewer than two =
+  // no type row (a template that locks the kind, or nothing else draws it)
+  types?: StampType[]
   hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise

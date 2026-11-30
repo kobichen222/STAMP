@@ -1,10 +1,11 @@
 // NOT a 'use server' file on purpose: a form -> the Stamp a card on the home page shows. shared by api.ts, order.ts
 // and the evals. the bodies are read from the catalog as it is now - the caller applies the admin settings first
 import crypto from 'node:crypto'
-import type { Body, Remedy, Stamp } from './card-types'
+import type { Body, Remedy, Stamp, StampType } from './card-types'
 import { bodiesFor } from './bodies'
-import { drawForm, fitSizes, type Drawn } from './draw'
+import { drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
 import { rectFramed } from './draw/rect'
+import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type Layout, type ProductFamily, type Surface } from './families'
 import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, type Block, type Form } from './form'
 import { INK_NAMES, KINDS, sizeName, type Ink } from './kinds'
 
@@ -66,6 +67,8 @@ export function blockOf(form: Form, d: Drawn): { why: string; remedy?: Remedy } 
   // ok = false: the text is set under the readable size or in more rows than the size holds, or no look could hold it
   // at all (the drawer's empty fallback)
   if (!d.ok) {
+    // a product chosen in advance has one size: no bigger one to offer, the type row is the way out
+    if (form.on) return { why: 'הטקסט צפוף מדי למוצר הזה: קצרו אותו או בחרו סוג אחר.', remedy: { kind: 'dense', bigger: false } }
     if (form.size === 'auto') return { why: 'יש יותר מדי טקסט לחותמת הזו: קצרו אותו או הורידו שורה.', remedy: { kind: 'other' } }
     return { why: 'הטקסט צפוף מדי למידה הזו: בחרו מידה גדולה יותר או קצרו אותו.', remedy: { kind: 'dense', bigger: !!biggerSize(form, d) } }
   }
@@ -86,7 +89,14 @@ function oddText(odd: string[]) {
 // larger one without a visible product, a template that fixes the size, or a form not pinned to a size)
 export function biggerSize(form: Form, d: Drawn): string {
   // not drawn in the size it is pinned to = no look of the kind could hold it at all: a larger size draws no better
-  if (lockedLook(form).includes('size') || d.size !== form.size) return ''
+  if (lockedLook(form).includes('size') || d.size !== form.size || form.on) return ''
+  if (form.family) {
+    // the next surface of the family of the same layout: its products are drawable, so it always has one
+    const all = surfacesOf({ ...form, size: 'auto' }) ?? []
+    const i = all.findIndex((s) => surfaceName(s) === d.size && s.kind === layoutOfKind(d.kind))
+    const next = i < 0 ? undefined : all.slice(i + 1).find((s) => s.kind === all[i].kind)
+    return next ? surfaceName(next) : ''
+  }
   const sizes = KINDS[form.kind].sizes.map(sizeName)
   const at = sizes.indexOf(d.size)
   if (at < 0) return ''
@@ -109,9 +119,10 @@ function sizeFree(form: Form) {
 // botLine) and a cart line opened back (unpinned) can never disagree. drawForm, except that a form left to the automatic
 // size, drawn in a size with no visible product, is drawn in the next size the text fits that has one. nothing is
 // pinned in the form itself: the card keeps 'auto', so a correction can still grow or shrink it
-export function cardDraw(form: Form): Drawn {
-  const d = drawForm(form)
-  if (form.size !== 'auto' || !sizeFree(form) || bodiesFor(form.kind, d.size).length) return d
+// d = the form's drawForm, when the caller has it already
+export function cardDraw(form: Form, d: Drawn = drawForm(form)): Drawn {
+  // a chosen product's surface, or a family's, always has a product: it is drawn from the drawable ones
+  if (chosen(form) || form.size !== 'auto' || !sizeFree(form) || bodiesFor(form.kind, d.size).length) return d
   const order = KINDS[form.kind].sizes.map(sizeName)
   const at = order.indexOf(d.size)
   const next = fitSizes(form).find((s) => order.indexOf(s) > at && bodiesFor(form.kind, s).length > 0)
@@ -130,6 +141,18 @@ function autoSize(form: Form): string {
 // the text but beyond what its product pages promise, or has no product. sizes small to big, inside a size cheapest
 // first. a template that fixes the size offers that size only
 export function offered(form: Form, d: Drawn): Body[] {
+  // a product chosen in advance: it and its family's other products of its surface
+  if (form.on) return onBodies(form.on)
+  // a family: the products of every surface of it the text fits, and of the one it is drawn in; small to big, cheapest
+  // first inside a surface. a size pinned by a template: only the drawn one
+  const fam = form.family ? familyByKey(form.family) : null
+  if (fam) {
+    const here = drawnSurface(form, d)
+    const fit = sizeFree(form) ? (fitSurfaces({ ...form, size: 'auto' }) ?? []) : []
+    return familySurfaces(fam, form.kind)
+      .filter((s) => (here && sameSurface(s, here)) || fit.some((x) => sameSurface(x, s)))
+      .flatMap((s) => familyBodies(fam, s))
+  }
   const sizes = new Set([d.size])
   if (sizeFree(form)) {
     const auto = form.size === 'auto' ? d.size : autoSize(form)
@@ -144,12 +167,41 @@ export function offered(form: Form, d: Drawn): Body[] {
     .flatMap((size) => bodiesFor(form.kind, size).map((b) => ({ ...b, size })))
 }
 
-// any form (untrusted) -> clean, drawn in one look and one size, with the products it can be ordered on
+// the form chose a product: one picked in advance, or a family named in words
+export function chosen(form: Form) {
+  return !!(form.on || form.family)
+}
+
+// the surface a stamp that chose a product came out in. null = no product chosen
+function drawnSurface(form: Form, d: Drawn): Surface | null {
+  return (surfacesOf({ ...form, size: 'auto' }) ?? []).find((s) => surfaceName(s) === d.size && s.kind === layoutOfKind(d.kind)) ?? null
+}
+
+// the products THIS drawing (its size, its layout) may be ordered on now: the bodies of its kind and size, or those of
+// the chosen product's surface. cheapest first, the chosen product first
+export function drawnBodies(form: Form, d: Drawn): Body[] {
+  if (!chosen(form)) return bodiesFor(form.kind, d.size)
+  return offered(form, d).filter((b) => b.size === d.size && (b.kind ?? layoutOfKind(d.kind)) === layoutOfKind(d.kind))
+}
+
+// any form (untrusted) -> clean, drawn in one look and one size, with the products it can be ordered on. a form that
+// chose a family takes the kind it came out in, so the card, a correction and a cart line read it as drawn, and it
+// stays in that layout from then on (families.ts familySurfaces): the type row moves it to another. the kind is written
+// back only when the form with it draws the very same stamp - a walk over all the family's layouts may have reached a
+// surface that the walk over that layout alone would pass by (a text that fits a smaller one of it only by lines)
 export function toStamp(raw: unknown): Stamp {
-  const form = cleanForm(raw)
-  const d = cardDraw(form)
+  return withLays(() => stampOf(raw)) // one card's many walks lay each size and look once
+}
+
+function stampOf(raw: unknown): Stamp {
+  const clean = cleanForm(raw)
+  const d = cardDraw(clean)
+  const back = chosen(clean) && d.kind !== clean.kind ? cleanForm({ ...clean, kind: d.kind }) : null
+  const form = back && drawForm(back).svg === d.svg ? back : clean
   const { why, remedy } = blockOf(form, d)
-  const frame = form.kind === 'rect' ? rectFramed(form, d.look) : null
+  const frame = d.kind === 'rect' ? rectFramed(form, d.look) : null
+  const bodies = offered(form, d)
+  const types = typesOf(form, d, bodies)
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -157,7 +209,8 @@ export function toStamp(raw: unknown): Stamp {
     size: d.size,
     ink: form.color,
     frame,
-    bodies: offered(form, d),
+    bodies,
+    ...(types.length ? { types } : {}),
     hash: drawingHash(d.svg),
     orderable: !why,
     why,
@@ -165,14 +218,116 @@ export function toStamp(raw: unknown): Stamp {
   }
 }
 
+// ---- the type row: the same text in another kind or family ----
+
+// the type keys: a kind ('rect' | 'round' | 'square'); a family's key when all its surfaces are of one layout; a
+// family's key and a layout ('cat-31:square') when it has surfaces of several - each layout of it is a type of its own
+function typeKeys(fams: ProductFamily[]): string[] {
+  return [...LAYOUTS, ...fams.flatMap((f) => (familyLayouts(f).length > 1 ? familyLayouts(f).map((l) => `${f.key}:${l}`) : [f.key]))]
+}
+
+function familyType(f: ProductFamily, layout: Layout): string {
+  return familyLayouts(f).length > 1 ? `${f.key}:${layout}` : f.key
+}
+
+// the type a key names, as the raw form to redraw: the chosen product let go, the size and the look back to automatic.
+// null = no such kind, family, or layout of the family
+function typeRaw(raw: Record<string, unknown>, key: string): Record<string, unknown> | null {
+  const base = { ...raw, on: '', size: 'auto', look: '', frame: '' }
+  if ((LAYOUTS as string[]).includes(key)) return { ...base, kind: key, family: '' }
+  const [fk, layout] = key.split(':')
+  const f = familyByKey(fk)
+  if (!f) return null
+  if (layout === undefined) return { ...base, family: f.key }
+  return (familyLayouts(f) as string[]).includes(layout) ? { ...base, family: f.key, kind: layout } : null
+}
+
+// the key of the type a stamp is of now: its chosen product's family (in the product's layout), or the product's layout
+// when it has no family; its family (in the layout it came out in); or its kind
+function typeKey(form: Form, d: Drawn): string {
+  const layout = layoutOfKind(d.kind)
+  const f = form.on ? familyOf(form.on) : form.family ? familyByKey(form.family) : null
+  if (f) return familyType(f, layout)
+  return form.on ? (productSurface(form.on)?.kind ?? layout) : layout
+}
+
+const KIND_LABEL = (k: Layout) => KINDS[k].label
+
+// a type's name: the kind's; the family's; for a layout of a family of several, the family's and the kind's
+function typeLabel(key: string, fams: ProductFamily[]): string {
+  if ((LAYOUTS as string[]).includes(key)) return KIND_LABEL(key as Layout)
+  const [fk, layout] = key.split(':')
+  const f = fams.find((x) => x.key === fk)
+  if (!f) return key
+  return layout && (LAYOUTS as string[]).includes(layout) ? `${f.label} ${KIND_LABEL(layout as Layout)}` : f.label
+}
+
+// the row "סוג החותמת": the kinds rect, round and square and every family, each listed when the same text draws ok in
+// it in its default look (so a click draws exactly what was weighed) and its drawing is not one already listed; the
+// current type always, first in its place. from = the cheapest product the text is offered on there. [] = a template
+// that locks the kind, or nothing to print
+export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
+  if (lockedLook(form).includes('kind')) return []
+  if (!structure(form).length && !form.fields.length && !form.icon) return []
+  const raw = JSON.parse(JSON.stringify(form)) as Record<string, unknown>
+  const current = typeKey(form, d)
+  const fams = families()
+  const cheapest = (bs: Body[]) => (bs.length ? Math.min(...bs.map((b) => b.price)) : 0)
+  const label = (key: string) => typeLabel(key, fams)
+  const seen = new Set([d.svg])
+  const out: StampType[] = []
+  const keys = typeKeys(fams)
+  // the other layouts of the stamp's own family are weighed first: a books square stamp draws like the square body of
+  // its size, and the customer who chose the books stamps must still find it in the row. the row keeps its own order
+  const fk = current.split(':')[0]
+  const mine = keys.filter((k) => k !== current && k.split(':')[0] === fk && !(LAYOUTS as string[]).includes(k))
+  for (const key of [...mine, ...keys.filter((k) => !mine.includes(k))]) {
+    if (key === current) {
+      out.push({ key, label: label(key), from: cheapest(bodies), on: true })
+      continue
+    }
+    const next = typeRaw(raw, key)
+    if (!next) continue
+    const f = cleanForm(next)
+    const t = firstLook(f)
+    if (!t || !t.ok || seen.has(t.svg)) continue
+    const c = cardDraw(f, t) // the drawing a click makes: this one, or the next size that has a product
+    if (!c.ok || seen.has(c.svg)) continue
+    const bs = offered(f, c)
+    if (!bs.length) continue
+    seen.add(c.svg)
+    out.push({ key, label: label(key), from: cheapest(bs), on: false })
+  }
+  return out.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key))
+}
+
+// a type of the row clicked: the same text redrawn in that kind or family, no model call - the chosen product let go,
+// the size automatic, the default look. null = a form that cannot be read, a template that locks the kind, an unknown key
+export function retyped(form: unknown, key: unknown): Stamp | null {
+  const raw = rawForm(form)
+  if (!raw || typeof key !== 'string' || key.length > 40) return null
+  if (lockedLook(cleanForm(raw)).includes('kind')) return null
+  const next = typeRaw(raw, key)
+  return next ? toStamp(next) : null
+}
+
 // the same text redrawn for a body of another size the card offers ("פרינט 20" on a stamp drawn on 47x18), no model
 // call: pinned to that size, or let loose again ('auto') when it is the size the card draws by itself. null = a form
-// that cannot be read, or a size this text is not offered in
-export function resized(form: unknown, size: unknown): Stamp | null {
+// that cannot be read, or a size this text is not offered in. kind = the layout of that body's size, for a family
+// whose sizes are of several layouts; unset = the stamp's own
+export function resized(form: unknown, size: unknown, kind?: unknown): Stamp | null {
   const raw = rawForm(form)
   if (!raw || typeof size !== 'string') return null
   const f = cleanForm(raw)
   if (!sizeFree(f)) return null
+  if (f.on) return null // one size only
+  if (f.family) {
+    const k = typeof kind === 'string' && (LAYOUTS as string[]).includes(kind) ? kind : layoutOfKind(f.kind)
+    const auto = cardDraw(cleanForm({ ...f, size: 'auto' }))
+    if (size === auto.size && k === layoutOfKind(auto.kind)) return toStamp({ ...raw, size: 'auto' })
+    if (!offered(f, cardDraw(f)).some((b) => b.size === size && b.kind === k)) return null
+    return toStamp({ ...raw, size, kind: f.kind === 'status' ? 'status' : k })
+  }
   if (size === autoSize(f)) return toStamp({ ...raw, size: 'auto' })
   if (!offered(f, cardDraw(f)).some((b) => b.size === size)) return null
   return toStamp({ ...raw, size })

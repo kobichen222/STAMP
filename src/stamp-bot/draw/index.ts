@@ -1,9 +1,11 @@
 // the form to the finished stamp: ONE way in for every shape. it walks the sizes of the kind (the one the customer
 // chose, or small to big until the text fits and stays readable) and the looks (the asked one, then the others of the
-// kind before it gives up). the shapes only lay one look into one size. it reads only the form and the static
-// catalogue (kinds.ts / bodies.ts), never a live setting: the same form is always the same stamp
+// kind before it gives up). the shapes only lay one look into one size. a form with no product chosen (on and family
+// both '') reads only the form and the static catalogue (kinds.ts / bodies.ts), never a live setting: the same form is
+// always the same stamp. a form that chose a product walks that product's surface, or its family's (families.ts)
 import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
+import { familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from '../families'
 import { minFont, readable, sheet, type Laid, type Shape } from './kit'
 import { RECT } from './rect'
 import { ROUND } from './seal'
@@ -11,7 +13,8 @@ import { SQUARE, STATUS } from './plain'
 
 export const SHAPES: Record<Kind, Shape> = { rect: RECT, round: ROUND, square: SQUARE, status: STATUS }
 
-export type Drawn = { svg: string; size: string; look: string; warn: string; ok: boolean }
+// kind = the kind it was drawn as: the form's own, or the layout of the chosen product's (or family's) surface
+export type Drawn = { svg: string; size: string; look: string; warn: string; ok: boolean; kind: Kind }
 
 // the text laid in this size holds: no more than `rows` rows, every letter readable on it (kit.ts readable)
 export function fits(laid: Laid | null, kind: Kind, size: StampSize, rows = size.lines): laid is Laid {
@@ -24,6 +27,29 @@ function title(blocks: Block[], form: Form) {
 
 type Pick = { laid: Laid; size: StampSize; ok: boolean }
 
+// one look laid into one size. a shape reads the form (never its size, product or family), the blocks made from it,
+// the size and the look: inside withLays the result is kept by those, so the many walks one card makes (the stamp, its
+// sizes, the types of its row) lay each of them once. outside it nothing is kept: a drawing is made as always
+let lays: Map<string, Laid | null> | null = null
+
+function layOne(form: Form, blocks: Block[], size: StampSize, look: string): Laid | null {
+  if (!lays) return SHAPES[form.kind].lay(form, blocks, size, look)
+  const key = JSON.stringify([{ ...form, size: '', on: '', family: '' }, size.w, size.h, size.lines, look])
+  if (!lays.has(key)) lays.set(key, SHAPES[form.kind].lay(form, blocks, size, look))
+  return lays.get(key)!
+}
+
+// fn run with the lays kept (see layOne). synchronous; a call inside another shares its store
+export function withLays<T>(fn: () => T): T {
+  if (lays) return fn()
+  lays = new Map()
+  try {
+    return fn()
+  } finally {
+    lays = null
+  }
+}
+
 // one look, the sizes walked. size 'auto': the first size where the text fits in the rows its product pages promise
 // (easy), else the first where it fits at all (lines) - a text that fits a size only above what its product page
 // promises comes out in the next size, and the smaller one is offered (fitSizes). a pinned size: only it, by lines.
@@ -33,7 +59,7 @@ function inLook(form: Form, blocks: Block[], look: string): Pick | null {
   const chosen = sizes.find((s) => sizeName(s) === form.size)
   const laid = new Map<StampSize, Laid | null>()
   const lay = (s: StampSize) => {
-    if (!laid.has(s)) laid.set(s, SHAPES[form.kind].lay(form, blocks, s, look))
+    if (!laid.has(s)) laid.set(s, layOne(form, blocks, s, look))
     return laid.get(s)!
   }
   if (chosen) {
@@ -54,7 +80,7 @@ function inLook(form: Form, blocks: Block[], look: string): Pick | null {
 function drawn(form: Form, blocks: Block[], look: string, p: Pick): Drawn {
   const chosen = form.size !== 'auto' && KINDS[form.kind].sizes.some((s) => sizeName(s) === form.size)
   const warn = p.ok ? '' : chosen ? 'הטקסט צפוף מדי למידה הזו. כדאי לבחור מידה גדולה יותר או לקצר' : 'יש יותר מדי טקסט לחותמת מהסוג הזה. כדאי לקצר או להוריד שורה'
-  return { svg: sheet(form, p.size, title(blocks, form), p.laid.body), size: sizeName(p.size), look, warn, ok: p.ok }
+  return { svg: sheet(form, p.size, title(blocks, form), p.laid.body), size: sizeName(p.size), look, warn, ok: p.ok, kind: form.kind }
 }
 
 // the looks of the form's kind in the order they are tried: the asked one (or the default), then the others
@@ -65,6 +91,8 @@ function looksOf(form: Form) {
 }
 
 export function drawForm(form: Form): Drawn {
+  const surfaces = surfacesOf(form)
+  if (surfaces) return drawOn(form, surfaces)
   const blocks = structure(form)
   // when the asked look holds the text in no size, the other looks of the kind are tried before a stamp that does not
   // fit is returned; then it is the asked look's (or, when it cannot hold this structure at all, the next one's)
@@ -78,15 +106,105 @@ export function drawForm(form: Form): Drawn {
   }
   if (first) return first
   const size = KINDS[form.kind].sizes[0]
-  return { svg: sheet(form, size, title(blocks, form), ''), size: sizeName(size), look: looksOf(form)[0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false }
+  return { svg: sheet(form, size, title(blocks, form), ''), size: sizeName(size), look: looksOf(form)[0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: form.kind }
+}
+
+// ---- a chosen product ----
+
+// the surfaces a form that chose a product is drawn in, small to big: the product's own (on), or its family's - all of
+// them, or the one the size is pinned to. null = no product chosen: the kind's own sizes (today's path)
+export function surfacesOf(form: Form): Surface[] | null {
+  if (form.on) {
+    const s = productSurface(form.on)
+    return s ? [s] : null
+  }
+  const fam = form.family ? familyByKey(form.family) : null
+  if (!fam) return null
+  const all = familySurfaces(fam, form.kind)
+  if (!all.length) return null
+  const pinned = all.filter((s) => surfaceName(s) === form.size && s.kind === layoutOfKind(form.kind))
+  return pinned.length ? pinned : all
+}
+
+// the form as it is laid on one surface: of that surface's kind (a status stamp stays status on a rect one), its icon
+// place and frame toggle kept when that kind takes them
+function formAt(form: Form, s: Surface): Form {
+  const kind: Kind = form.kind === 'status' && s.kind === 'rect' ? 'status' : s.kind
+  const def = KINDS[kind]
+  return { ...form, kind, iconPos: def.iconPos.includes(form.iconPos) ? form.iconPos : def.iconPos[0], frame: kind === 'rect' ? form.frame : '' }
+}
+
+// the surfaces walked as the automatic walk walks a kind's sizes: small to big by the rows the product pages promise
+// (easy), then by the rows the size holds (lines). the looks: every surface in its asked look (or its kind's default)
+// first, then every surface in its kind's next look, and so on. one surface (a product, a pinned size) = by lines.
+// not ok = the asked look on the last surface that could hold it. passes = how many looks deep to go (1 = the asked)
+function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
+  const blocks = structure(form)
+  const at = surfaces.map((s) => ({ s, f: formAt(form, s) }))
+  const looks = at.map((a) => looksOf(a.f))
+  const memo = new Map<string, Laid | null>()
+  const lay = (j: number, look: string) => {
+    const key = `${j}:${look}`
+    if (!memo.has(key)) memo.set(key, layOne(at[j].f, blocks, at[j].s.size, look))
+    return memo.get(key)!
+  }
+  const out = (j: number, look: string, laid: Laid, ok: boolean): Drawn => {
+    const { s, f } = at[j]
+    const warn = ok ? '' : surfaces.length === 1 ? 'הטקסט צפוף מדי למידה הזו. כדאי לבחור סוג אחר או לקצר' : 'יש יותר מדי טקסט לחותמת מהסוג הזה. כדאי לקצר או להוריד שורה'
+    return { svg: sheet(f, s.size, title(blocks, form), laid.body), size: sizeName(s.size), look, warn, ok, kind: f.kind }
+  }
+  let first: Drawn | null = null
+  const depth = Math.min(passes, Math.max(...looks.map((l) => l.length)))
+  for (let i = 0; i < depth; i++) {
+    for (const rule of ['easy', 'lines'] as const) {
+      for (let j = 0; j < at.length; j++) {
+        const look = looks[j][i]
+        if (look === undefined) continue
+        const l = lay(j, look)
+        if (fits(l, at[j].f.kind, at[j].s.size, at[j].s.size[rule])) return out(j, look, l, true)
+      }
+    }
+    if (first) continue
+    for (let j = at.length - 1; j >= 0; j--) {
+      const look = looks[j][i]
+      const l = look === undefined ? null : lay(j, look)
+      if (l) {
+        first = out(j, look, l, false)
+        break
+      }
+    }
+  }
+  if (first) return first
+  const { s, f } = at[0]
+  return { svg: sheet(f, s.size, title(blocks, form), ''), size: sizeName(s.size), look: looks[0][0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: f.kind }
+}
+
+// the surfaces of a form that chose a product the text fits in by the hard rule, small to big: those where the form
+// pinned to the surface draws ok. [] = none; null = no product chosen
+export function fitSurfaces(form: Form): Surface[] | null {
+  const all = surfacesOf({ ...form, size: 'auto' })
+  return all && all.filter((s) => drawOn(form, [s]).ok)
 }
 
 // every size of the form's kind the text fits in by the hard rule (rows <= lines, every letter readable), small to
 // big: the sizes where the form pinned to that size draws ok, in the look drawForm gives it there (the asked look,
 // or the next one that holds the text in that size). so picking one of them never draws a stamp that does not fit.
-// the form's own size is not read. [] = none
+// the form's own size is not read. [] = none. a form that chose a product: the names of its surfaces that fit
 export function fitSizes(form: Form): string[] {
+  const chosen = fitSurfaces(form)
+  if (chosen) return [...new Set(chosen.map(surfaceName))]
   return KINDS[form.kind].sizes.map(sizeName).filter((size) => drawForm({ ...form, size }).ok)
+}
+
+// the same text drawn in its asked look (or its kind's default) only, never another look: the quick test of whether it
+// draws ok at all. null = the asked look draws it nowhere. when it draws ok, drawForm draws the very same stamp
+export function firstLook(form: Form): Drawn | null {
+  const surfaces = surfacesOf(form)
+  if (surfaces) return drawOn(form, surfaces, 1)
+  const blocks = structure(form)
+  const look = looksOf(form)[0]
+  const p = inLook(form, blocks, look)
+  return p && drawn(form, blocks, look, p)
 }
 
 // what the screen gets: the stamp, every look of its kind drawn with the same text, and the numbers to ask about

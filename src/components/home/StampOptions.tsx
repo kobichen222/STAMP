@@ -7,7 +7,7 @@ import { INK_COLORS, type InkColor } from '@/designer/types';
 import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
-import { discountLine, inkExtra, lineQuote, linePrice } from './stamp-card-logic';
+import { discountLine, drawnHere, inkExtra, lineQuote, linePrice } from './stamp-card-logic';
 
 export const MAX_QTY = 500;
 
@@ -26,7 +26,16 @@ const BONE = 'rounded-full bg-line/40';
 export function StampOptionsSkeleton({ pulse, ladder }: { pulse: boolean; ladder: boolean }) {
   return (
     <div aria-hidden="true" className={`mt-3 sm:mt-0 ${pulse ? 'motion-safe:animate-pulse' : ''}`}>
+      {/* the type row, then the model row: almost every stamp draws in more than one type */}
       <div className="mb-1.5 flex h-[18px] items-center">
+        <div className={`h-2.5 w-16 ${BONE}`} />
+      </div>
+      <div className="flex gap-1.5">
+        {[72, 64, 80].map((w) => (
+          <div key={w} className={`h-[34px] ${BONE}`} style={{ width: w }} />
+        ))}
+      </div>
+      <div className="mt-3.5 mb-1.5 flex h-[18px] items-center">
         <div className={`h-2.5 w-8 ${BONE}`} />
       </div>
       <div className="flex gap-1.5">
@@ -68,6 +77,62 @@ function diffText(d: number) {
   return r > 0 ? `+${formatPrice(r)}` : r < 0 ? `−${formatPrice(-r)}` : '';
 }
 
+/** The chip of a choice in a wrapping row of radios: the model chips and the type chips look the same. */
+const RADIO_CHIP = `${CHIP} border-line text-ink transition peer-checked:border-blue peer-checked:bg-blue/10 peer-checked:font-medium peer-checked:text-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`;
+
+/**
+ * The row "סוג החותמת": the kinds and the product families the same text draws in, each with the difference of its
+ * cheapest price against `base` (the price of the stamp as it is now). Picking one redraws the stamp in it, no bot call.
+ * Not shown when it would hold fewer than two types.
+ */
+export function StampTypes({
+  stamp,
+  base,
+  rules,
+  busy,
+  onType,
+}: {
+  stamp: Stamp;
+  base: number | null; // the price the differences are written against; null = none written
+  rules: PricingRules;
+  busy: boolean;
+  onType: (key: string) => void;
+}) {
+  const id = useId();
+  const types = stamp.types ?? [];
+  if (types.length < 2) return null;
+  const unit = (price: number) => linePrice(price, 1, stamp.ink, rules);
+  return (
+    <fieldset disabled={busy}>
+      <legend className={LABEL}>סוג החותמת</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {types.map((t) => {
+          const diff = !t.on && base != null && t.from > 0 ? diffText(unit(t.from) - unit(base)) : '';
+          return (
+            <label key={t.key} className="cursor-pointer has-[:disabled]:cursor-default">
+              <input
+                type="radio"
+                name={`${id}-type`}
+                value={t.key}
+                checked={t.on}
+                onChange={() => {
+                  if (!t.on) onType(t.key);
+                }}
+                aria-label={[t.label, diff].filter(Boolean).join(' ')}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={RADIO_CHIP}>
+                {t.label}
+                {diff && <span className="tabular-nums text-muted">{diff}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * The card's model, ink, frame and quantity choice, always shown beside a ready, orderable stamp (under it on phones).
  * Low and wide: every model is a chip in one wrapping row, then the ink swatches, the frame toggle and the quantity share one row.
@@ -83,6 +148,7 @@ export function StampOptions({
   onQty,
   onInk,
   onFrame,
+  onType,
 }: {
   stamp: Stamp;
   body: string;
@@ -94,6 +160,7 @@ export function StampOptions({
   onQty: (n: number) => void;
   onInk: (ink: string) => void;
   onFrame: (on: boolean) => void;
+  onType: (key: string) => void; // a type of the row "סוג החותמת": the stamp is redrawn in it
 }) {
   const id = useId(); // names the body radios and labels the ink group
   const { bodies, ink, frame } = stamp;
@@ -103,12 +170,14 @@ export function StampOptions({
   const extra = inkExtra(ink, rules);
   // the unit price the card's price line uses, at this quantity
   const discount = sel ? discountLine(qty, lineQuote(sel.price, qty, ink, rules).unitPrice, rules) : '';
+  const typed = (stamp.types?.length ?? 0) >= 2;
 
   return (
     <div className="mt-3 sm:mt-0">
+      <StampTypes stamp={stamp} base={sel?.price ?? null} rules={rules} busy={busy || inking} onType={onType} />
       {/* One model, of the size drawn: a plain chip. A model of another size is always a choice. */}
-      {bodies.length === 1 && bodies[0].size === stamp.size ? (
-        <div>
+      {bodies.length === 1 && drawnHere(stamp, bodies[0]) ? (
+        <div className={typed ? 'mt-3.5' : ''}>
           <p className={LABEL}>דגם</p>
           <span className={`${CHIP} ${CHIP_ON}`}>
             <span aria-hidden="true">{bodies[0].short}</span>
@@ -117,14 +186,14 @@ export function StampOptions({
         </div>
       ) : (
         bodies.length > 0 && (
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy} className={typed ? 'mt-3.5' : ''}>
             <legend className={LABEL}>דגם</legend>
             <div className="flex flex-wrap gap-1.5">
               {bodies.map((b) => {
                 const on = b.slug === body;
                 const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
                 // a model of another size: picking it redraws the stamp in that size, so the chip says the size
-                const other = b.size !== stamp.size ? chipSize(stamp.kind, b.size) : '';
+                const other = drawnHere(stamp, b) ? '' : chipSize(b.kind ?? stamp.kind, b.size);
                 return (
                   <label key={b.slug} className="cursor-pointer has-[:disabled]:cursor-default">
                     <input
@@ -136,10 +205,7 @@ export function StampOptions({
                       aria-label={[b.title, other, diff].filter(Boolean).join(' ')}
                       className="peer sr-only"
                     />
-                    <span
-                      aria-hidden="true"
-                      className={`${CHIP} border-line text-ink transition peer-checked:border-blue peer-checked:bg-blue/10 peer-checked:font-medium peer-checked:text-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
-                    >
+                    <span aria-hidden="true" className={RADIO_CHIP}>
                       {b.short}
                       {other && <span className="tabular-nums text-muted">{other}</span>}
                       {diff && <span className="tabular-nums text-muted">{diff}</span>}

@@ -31,6 +31,7 @@ import { unprintable } from './glyphs'
 import { quotes } from './norm'
 import { isIcon } from './icons'
 import { INKS, KINDS, KIND_NAMES, sizeName } from './kinds'
+import { familyByKey, familyOf, familySurfaces, layoutOfKind, productSurface, surfaceName } from './families'
 import { extractRequest, HISTORY, LOOK_KEYS, placeRequest, type Extracted, type Placed, type Said } from './prompt'
 
 export type Outcome = 'ok' | 'look' | 'chat' | 'none' | 'unread'
@@ -169,6 +170,15 @@ function sameTokens(a: string[], b: string[]) {
   return tokens(a.join(' ')).join(' ') === tokens(b.join(' ')).join(' ')
 }
 
+// the sizes the model may pin a form to: the chosen product's, the named family's, or those of the kind
+function sizesOf(form: Form, kind: Kind): string[] {
+  const at = form.on ? productSurface(form.on) : null
+  if (at) return [surfaceName(at)]
+  const fam = familyByKey(form.family)
+  if (fam) return familySurfaces(fam, kind).map(surfaceName)
+  return KINDS[kind].sizes.map(sizeName)
+}
+
 function lookOf(form: Form | null) {
   return form ? Object.fromEntries(LOOK_KEYS.map((k) => [k, form[k]])) : {}
 }
@@ -181,12 +191,33 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   const lock = getTemplate(form.tmpl)?.design.kind
   // a kind the old template forced (a status word) is not the new one's choice - the editor's setTmpl rule
   if (prev && prev.tmpl !== form.tmpl && getTemplate(prev.tmpl)?.design.kind && !lock) raw.kind = 'rect'
-  if (KIND_NAMES.includes(r.kind as Kind)) raw.kind = r.kind as Kind
+  // a family the customer named: one of the catalog's, or '' = none. naming another family than the chosen product's
+  // lets the product go
+  const named = r.family === '' || !!familyByKey(r.family)
+  if (named) {
+    raw.family = r.family as string
+    if (raw.on && r.family && familyOf(raw.on)?.key !== r.family) raw.on = ''
+  }
+  if (KIND_NAMES.includes(r.kind as Kind)) {
+    const asked = r.kind as Kind
+    // another kind than the stamp is drawn in lets the chosen product and the family go: the customer asked for that
+    // kind in words. a product or a family that comes with this very message (a new stamp, a family named now) stays
+    // when it has a size of that kind
+    const kindNow = prev?.kind ?? (raw.on ? productSurface(raw.on)?.kind : undefined)
+    if (raw.on && (kindNow ?? asked) !== asked) raw.on = ''
+    if (raw.family) {
+      const fam = familyByKey(raw.family)
+      const has = !!fam && familySurfaces(fam, asked).some((s) => s.kind === layoutOfKind(asked))
+      const fresh = !prev || (named && raw.family !== prev.family)
+      if (fresh ? !has : prev?.kind !== asked) raw.family = ''
+    }
+    raw.kind = asked
+  }
   const kind = lock ?? raw.kind
   const def = KINDS[kind]
   if (typeof r.color === 'string' && r.color in INKS) raw.color = r.color as Ink
   if (r.font === 'sans' || r.font === 'serif') raw.font = r.font
-  if (r.size === 'auto' || def.sizes.some((s) => sizeName(s) === r.size)) raw.size = r.size as string
+  if (r.size === 'auto' || sizesOf(raw, kind).includes(r.size as string)) raw.size = r.size as string
   if (typeof r.look === 'string') {
     raw.look = r.look
     raw.frame = '' // a look the customer asked the bot for brings its own frame back
@@ -312,8 +343,10 @@ function printable(form: Form): Form {
 
 // the last msg is the customer's new message; its form is the form as the customer sees it now (maybe hand-edited,
 // maybe in the editor's "exactly as I wrote it" mode - the same flow applies, its lines are sourceLines(prev)).
-// st = the two stations, each sends one request text to the model and returns its raw answer
-export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err: string }> {
+// st = the two stations, each sends one request text to the model and returns its raw answer.
+// start = what a NEW stamp starts with: on = the slug of the product the customer came from (the home page's ?on=),
+// untrusted - cleanForm keeps it only when the bot can draw that product. a stamp that exists carries its own
+export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown } = {}): Promise<Turned | { err: string }> {
   const clean = msgs.slice(-60).map((m): Msg => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text ?? '').slice(0, MAX_TEXT), form: typeof m.form === 'string' ? m.form : undefined }))
   const last = clean.at(-1)
   if (!last || last.role !== 'user' || !last.text.trim()) return { err: 'לא התקבלה הודעה' }
@@ -369,7 +402,8 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
   if (changed) {
     const all = text ?? prevText
     const words = [...all, ...fields]
-    const base = { ...lookOf(prev), frame: prev?.frame ?? '', confirmed: prev?.confirmed ?? [], fields }
+    // carried by code, never by the model: the frame toggle, the confirmed numbers, the product chosen in advance
+    const base = { ...lookOf(prev), frame: prev?.frame ?? '', confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '' }
     // the customer's lines as they are: station 1's lines in order, at the levels station 2 gave, or the first line the
     // main one and the rest details
     const asWritten = (levels: Level[] | null | undefined) => {
@@ -439,13 +473,16 @@ export async function runTurn(msgs: Msg[], st: Stations): Promise<Turned | { err
   const add = ex.confirm ? askedAbout.filter((d) => numbersIn(asked).includes(d) && !next.confirmed.includes(d)) : []
   if (add.length) next = { ...next, confirmed: [...next.confirmed, ...add].slice(-LIMITS.confirmed) }
 
-  const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.frame !== prev.frame)
+  const looked = !!prev && (LOOK_KEYS.some((k) => next[k] !== prev[k]) || next.frame !== prev.frame || next.on !== prev.on)
   if (!changed && !looked && !add.length) {
     // nothing on the stamp changed: the model's answer, or - when it has none - the customer said nothing usable
     return ex.say ? done('chat', prev, ex.say) : refuse('unread', 'extract: nothing changed and nothing to say')
   }
   // CHECK OF THE MESSAGE: what the message holds that station 1 dropped is on no line check B read (check.ts dropped)
-  left = [...new Set([...left, ...dropped(last.text, next, said, [...prevText, ...prevFields])])]
+  // the family this message named is a word about the order: its name and its products' titles are not left out
+  const fam = ex.look.family && next.family === ex.look.family ? familyByKey(next.family) : null
+  const order = fam ? [fam.label, ...fam.titles] : []
+  left = [...new Set([...left, ...dropped(last.text, next, said, [...prevText, ...prevFields], order)])]
 
   const head = changed ? (prev ? SAY.change : label ? made(label) : SAY.written) : looked ? SAY.look : ''
   // the part of the request that cannot be done (an effect that does not exist, an icon not in the list), in the model's words

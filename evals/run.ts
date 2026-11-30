@@ -81,7 +81,7 @@ function check(t: TurnTrace, form: Form | null, sent: Form | null, want: Want): 
     return out
   }
 
-  for (const k of ['tmpl', 'kind', 'color', 'font', 'size', 'look', 'icon', 'iconPos', 'iconSize'] as const) {
+  for (const k of ['tmpl', 'kind', 'color', 'font', 'size', 'look', 'icon', 'iconPos', 'iconSize', 'family'] as const) {
     const w = want[k]
     if (w !== undefined && form[k] !== w) miss(out, k, w, form[k])
   }

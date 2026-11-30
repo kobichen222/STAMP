@@ -7,8 +7,9 @@ import { pathPoints, type Pt } from '@/designer/geometry'
 import { PT_TO_MM } from '@/designer/types'
 import { overflow } from '@/designer/validate'
 import { bodiesFor } from '../bodies'
-import { blockOf, rawForm } from '../card'
-import { SHAPES, drawForm } from '../draw'
+import { blockOf, drawnBodies, rawForm } from '../card'
+import { SHAPES, drawForm, surfacesOf } from '../draw'
+import { layoutOfKind } from '../families'
 import { MIN_CAP, U, minFont, type Laid } from '../draw/kit'
 import { LIMITS, WRITTEN, asks, badIds, cleanForm, getTemplate, str, structure, type Block, type Form, type TailPart } from '../form'
 import { clean, traced, unprintable, type TracedLine } from '../glyphs'
@@ -182,15 +183,18 @@ export function inspect(input: unknown): Report {
 
   // the drawing, with the trace on: it only records, the drawing is the one drawForm always makes
   const { out: d, lines: setLines } = traced(() => drawForm(form))
-  const sizes = KINDS[form.kind].sizes
+  // a form that chose a product walks its surfaces of the layout it came out in; the size walk is shown as laid there
+  const surfaces = surfacesOf(form)
+  const drawnAs: Form = { ...form, kind: d.kind }
+  const sizes = surfaces ? surfaces.filter((s) => s.kind === layoutOfKind(d.kind)).map((s) => s.size) : KINDS[form.kind].sizes
   const size = sizes.find((s) => sizeName(s) === d.size) ?? sizes[0]
   const pinned = form.size !== 'auto'
-  const shape = SHAPES[form.kind]
+  const shape = SHAPES[d.kind]
   const look = d.look
   const lookLabel = shape.looks.find((l) => l.id === look)?.label ?? ''
   const { why } = blockOf(form, d)
 
-  const walk = sizes.map((s) => trySize(form, blocks, s, look))
+  const walk = sizes.map((s) => trySize(drawnAs, blocks, s, look))
   const tries = walk.map((x) => x.t)
   const here = walk[sizes.indexOf(size)]
   const laid = here.laid
@@ -203,7 +207,7 @@ export function inspect(input: unknown): Report {
   const minPt = pts.length ? Math.min(...pts) : null
   const minCapMm = laid && Number.isFinite(laid.cap) ? r3(laid.cap / U) : 0
 
-  const prodShape = form.kind === 'round' ? 'round' : 'rect' // order.ts shapeOf
+  const prodShape = d.kind === 'round' ? 'round' : 'rect' // order.ts shapeOf
   const marginMm = inkMargin(d.svg, prodShape, size.w, size.h)
   const profile = profileForModel({ shape: prodShape, width: size.w, height: size.h }) // as production-engine.ts picks it
 
@@ -223,7 +227,7 @@ export function inspect(input: unknown): Report {
   if (asked.length) flag('placeholder', 'error', `הבוט עדיין שואל על: ${asked.join(', ')}.`)
   const bad = badIds(form)
   if (bad.length) flag('bad-number', 'error', `ספרת הביקורת לא תקינה ולא אושרה: ${bad.join(', ')}.`)
-  if (!bodiesFor(form.kind, d.size).length) flag('no-product', 'error', `אין מוצר גלוי במידה ${d.size}, ולכן אי אפשר להזמין אותה.`)
+  if (!drawnBodies(form, d).length) flag('no-product', 'error', `אין מוצר גלוי במידה ${d.size}, ולכן אי אפשר להזמין אותה.`)
 
   // warns: the rules the site itself states
   for (const l of lines) {

@@ -8,6 +8,7 @@ import { asks, cleanForm, getTemplate, lockedLook, WRITTEN, type Form, type Kind
 import { ICONS, ICON_NAMES } from './icons'
 import { INK_COLORS } from '@/designer/types'
 import { ICON_POS_LABELS, INK_NAMES, KINDS, KIND_NAMES, sizeName } from './kinds'
+import { families } from './families'
 
 export type Looks = Record<Kind, { id: string; label: string }[]>
 export type Said = { role: 'user' | 'ai'; text: string }
@@ -17,7 +18,7 @@ export const HISTORY = 6 // messages before the new one that go with a request
 export type Extracted = {
   text: string[] | null // ALL the lines of the stamp after this message, in the customer's words; null = content unchanged
   fields: string[] | null // ALL the hand-fill labels after this message (תאריך, חתימה); null = unchanged
-  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'icon' | 'iconPos' | 'iconSize'>>
+  look: Partial<Pick<Form, 'kind' | 'color' | 'font' | 'size' | 'look' | 'icon' | 'iconPos' | 'iconSize' | 'family'>>
   exact: boolean // the customer asked for these exact lines in this exact order
   confirm: boolean // the customer confirmed the number the last message asked about
   say: string // only when nothing on the stamp changes: an answer to a question, or why a look is impossible
@@ -27,7 +28,8 @@ export type Extracted = {
 export type Placed = { tmpl: string; slots: Record<string, string>; tail: { address: string; phones: Phone[]; email: string; web: string; extra: string[] }; levels?: Level[] | null }
 
 // the keys of the look station 1 may ask to change
-export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'icon', 'iconPos', 'iconSize'] as const
+// family = a product family of the catalog (families.ts), named by the customer
+export const LOOK_KEYS = ['kind', 'color', 'font', 'size', 'look', 'icon', 'iconPos', 'iconSize', 'family'] as const
 
 function indent(rows: string[]) {
   return rows.map((r) => `  ${r}`).join('\n')
@@ -128,6 +130,9 @@ export function extractSystem(looks: Looks): string {
   const lookRows = KIND_NAMES.filter((k) => looks[k]?.length).map((k) => `${k}: ${looks[k].map((l) => `${l.id} (${l.label})`).join(', ')}`)
   const lookList = lookRows.length ? `one of the looks of the kind, by id:\n${indent(lookRows)}\n  "" = the default look of the kind` : 'no list of looks today - never set it'
   const icons = ICON_NAMES.map((n) => `${n} (${ICONS[n].label})`).join(', ')
+  // the product families of the catalog as it is now: key, name, the products in it
+  const fams = families()
+  const familyList = fams.length ? indent(fams.map((f) => `${f.key} (${f.label}): ${f.titles.join(', ')}`)) : '  none today - never set it'
 
   return `You read one message of a customer of a rubber stamp shop (חותמות). The customer writes in Hebrew.
 You do NOT design the stamp and you do NOT decide what kind of stamp it is. You write down what is written ON the stamp, in the customer's own words, and which parts of its look the customer asked to change. The shop's software does everything else.
@@ -170,6 +175,8 @@ One JSON object and nothing else - no text before or after it, no markdown fence
 Only the keys the customer asks to change - never your idea. Never a key that <look> says is fixed: then "say" that it is not possible for this kind of stamp, and change nothing.
   "kind": ${KIND_NAMES.map((k) => `"${k}" (${KINDS[k].label})`).join(' | ')}
      rect = the everyday stamp; round = a seal; square = a square stamp; status = the stamp of one word. These are the only shapes made - any other shape is in "What you cannot do"
+  "family": "" (none) or the key of one of the shop's product families - set only when the customer names that kind of stamp or one of its products. The words that name it are words about the order, not a line of the stamp:
+${familyList}
   "color": ${INK_NAMES.map((k) => `${k} (${INK_COLORS[k].label})`).join(' | ')} - the ink
   "font": "sans" (modern, clean) | "serif" (classic, traditional)
   "size": "auto" (the software picks the smallest the text fits in) or one of the sizes of the kind, in mm:

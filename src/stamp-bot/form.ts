@@ -5,6 +5,7 @@
 // the model only picks a template and fills its slots. code sets the lines: the same form is always the same stamp.
 // whatever the model or the browser sends is untrusted - it becomes a Form only through cleanForm
 import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink, type Kind } from './kinds'
+import { drawableProduct, familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from './families'
 import { isIcon } from './icons'
 import { quotes } from './norm'
 import GENERAL from './templates.json'
@@ -92,6 +93,12 @@ export type Form = {
   iconPos: IconPos
   iconSize: IconSize
   path: string // always '': the outline of a hand-drawn icon, which this site has no editor for. kept so an old form still reads
+  // the product the customer chose for this stamp (families.ts). both '' = none, and everything is as before they existed.
+  // on = the slug of the catalog product picked in advance (the product page): the stamp is drawn on it only. code
+  // carries it from turn to turn, the model never sets or clears it. family = the key of a product family the customer
+  // named in words: the stamp is drawn in that family's sizes. the model sets it (a look key). on wins over family
+  on: string
+  family: string
 }
 
 // a line of the finished stamp. ph = a placeholder the customer still has to replace. parts: when set, text ===
@@ -210,6 +217,9 @@ function obj(v: unknown) {
   return (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>
 }
 
+// every icon place of every kind, once
+const ICON_PLACES = [...new Set(KIND_NAMES.flatMap((k) => KINDS[k].iconPos))]
+
 // an empty form, and an unknown template, start from the first template of the list
 export function emptyForm(tmpl = TEMPLATES[0].id): Form {
   return cleanForm({ tmpl })
@@ -251,8 +261,40 @@ export function cleanForm(raw: unknown): Form {
 
   // the look: the template's fixed design wins over the customer's choice
   const d = tpl?.design ?? {}
-  const kind = pick(d.kind ?? r.kind, KIND_NAMES, 'rect')
+  let kind = pick(d.kind ?? r.kind, KIND_NAMES, 'rect')
+
+  // the product chosen in advance: kept while the bot can draw it, in a layout the kind allows (a status stamp stands
+  // on a rect product; a template that fixes another kind than the product's drops it). it decides the kind, and the
+  // one size the form may be pinned to. one that cannot be drawn now (hidden, removed) falls back to the automatic choice
+  let on = ''
+  const product = drawableProduct(r.on)
+  const at = product && productSurface(product.slug)
+  if (product && at) {
+    const status = kind === 'status' && at.kind === 'rect'
+    if (status || !d.kind) {
+      on = product.slug
+      if (!status) kind = at.kind
+    }
+  }
+  // the family named in words: kept while it exists and has a size for this kind (a status stamp: a rect one). a size
+  // pinned in it is one of its surfaces, of the form's kind when two surfaces share a size (a round 30 and a square 30)
+  let family = ''
+  let pinned: Surface | null = null
+  const fam = on ? null : familyByKey(r.family)
+  const fs = fam ? familySurfaces(fam, kind) : []
+  if (fam && fs.length) {
+    family = fam.key
+    const want = str(d.size ?? r.size, 20)
+    const same = fs.filter((s) => surfaceName(s) === want)
+    pinned = same.find((s) => s.kind === layoutOfKind(kind)) ?? (same.length === 1 ? same[0] : null)
+    if (pinned && kind !== 'status' && !d.kind) kind = pinned.kind
+  }
+
   const def = KINDS[kind]
+  // the sizes the form may be pinned to: the chosen product's, the family surface asked for, or the kind's
+  const sizes = on && at ? [surfaceName(at)] : family ? (pinned ? [surfaceName(pinned)] : []) : def.sizes.map(sizeName)
+  // a family walks surfaces of several kinds: an icon place of any kind is kept, and each surface takes it when it can
+  const places = family ? ICON_PLACES : def.iconPos
   // a library icon or none. a hand-drawn one ('custom' with a path) is not taken: nothing here can draw or make it
   const want = d.icon ?? r.icon // a template's fixed icon wins, its '' included
   const icon = isIcon(want) ? want : ''
@@ -267,13 +309,15 @@ export function cleanForm(raw: unknown): Form {
     kind,
     color: pick(d.color ?? r.color, Object.keys(INKS) as Ink[], def.ink),
     font: pick(d.font ?? r.font, ['sans', 'serif'] as const, 'sans'),
-    size: pick(d.size ?? r.size, ['auto', ...def.sizes.map(sizeName)], 'auto'),
+    size: pick(d.size ?? r.size, ['auto', ...sizes], 'auto'),
     look: str(d.look ?? r.look, 20),
-    frame: kind === 'rect' ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
+    frame: kind === 'rect' || family ? pick(r.frame, ['', 'none', 'single'] as const, '') : '',
     icon,
-    iconPos: pick(d.iconPos ?? r.iconPos, def.iconPos, def.iconPos[0]),
+    iconPos: pick(d.iconPos ?? r.iconPos, places, def.iconPos[0]),
     iconSize: pick(d.iconSize ?? r.iconSize, ['s', 'm', 'l'] as const, 'm'),
     path: '',
+    on,
+    family,
   }
 }
 

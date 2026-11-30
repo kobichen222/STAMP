@@ -2,15 +2,24 @@
 // bundle's static defaults), so the card says what the cart and the server will charge. Tested on their own.
 import { formatPrice } from '@/lib/format';
 import { quoteLine, type PricingRules } from '@/lib/pricing';
-import type { Remedy, Stamp } from '@/stamp-bot/card-types';
+import type { Body, Remedy, Stamp } from '@/stamp-bot/card-types';
 import type { StampCardData } from './StampCard';
 
 /**
- * Keep the chosen body when the new stamp still offers it in the size it is drawn in, otherwise the cheapest one of
- * that size. A body of another size is never picked here: choosing it redraws the stamp in its size first.
+ * The body is of the size (and layout) the stamp is drawn in: chosen as it is, no redraw. A family's bodies say their
+ * layout, since two of its sizes may differ only by it (a round 30 and a square 30); a status stamp stands on a rect body.
+ */
+export function drawnHere(stamp: Stamp, b: Body): boolean {
+  return b.size === stamp.size && (!b.kind || b.kind === (stamp.kind === 'status' ? 'rect' : stamp.kind));
+}
+
+/**
+ * Keep the chosen body when the new stamp still offers it in the size it is drawn in, otherwise the first one of that
+ * size (the cheapest, or the product the customer chose in advance). A body of another size is never picked here:
+ * choosing it redraws the stamp in its size first.
  */
 export function pickBody(stamp: Stamp, prev: string): string {
-  const here = stamp.bodies.filter((b) => b.size === stamp.size);
+  const here = stamp.bodies.filter((b) => drawnHere(stamp, b));
   return here.some((b) => b.slug === prev) ? prev : (here[0]?.slug ?? '');
 }
 

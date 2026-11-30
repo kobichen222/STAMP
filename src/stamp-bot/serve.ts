@@ -52,8 +52,10 @@ export async function splitText(text: unknown, signal?: AbortSignal): Promise<st
 }
 
 // one turn of the conversation. the svg is drawn HERE - nothing the model wrote reaches the screen as markup.
-// an error is one of the two sentences above: the inner reasons (an unreadable reply, no message) stay on the server
-export async function stampTurn(msgs: unknown, signal?: AbortSignal): Promise<CardResult> {
+// an error is one of the two sentences above: the inner reasons (an unreadable reply, no message) stay on the server.
+// on = the product the customer came from (the home page's ?on=, untrusted): a NEW stamp is drawn on it when the bot
+// can draw it (turn.ts runTurn, cleanForm); a stamp that exists carries its own
+export async function stampTurn(msgs: unknown, signal?: AbortSignal, on?: unknown): Promise<CardResult> {
   if (!Array.isArray(msgs) || !msgs.length) return { err: true, msg: UNAVAILABLE }
   const sys = systems()
   warmAll(sys) // drops the pools of a prompt no longer in use
@@ -64,7 +66,7 @@ export async function stampTurn(msgs: unknown, signal?: AbortSignal): Promise<Ca
   for (let i = 0; i < 2; i++) {
     let t: Awaited<ReturnType<typeof runTurn>>
     try {
-      t = await runTurn(msgs as Msg[], st)
+      t = await runTurn(msgs as Msg[], st, { on: typeof on === 'string' ? on.slice(0, 200) : '' })
     } catch (e) {
       if (e instanceof AskTimeout) return { err: true, msg: TIMED_OUT }
       if (signal?.aborted) return { err: true, msg: UNAVAILABLE }
