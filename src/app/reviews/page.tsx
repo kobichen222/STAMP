@@ -18,13 +18,13 @@ export default function ReviewsPage() {
     <>
       <PageHero title="ביקורות מגוגל" lead="כל הביקורות שלקוחות כתבו עלינו בגוגל – הטובות וגם הפחות טובות." crumbs={[{ label: 'ביקורות' }]} />
       <div className="container-x py-10 sm:py-14">
-        <div className="grid gap-5 rounded-3xl border border-line bg-white p-5 shadow-soft sm:grid-cols-[auto_1fr_auto] sm:items-center sm:gap-8 sm:p-7">
+        <div className="card grid gap-5 p-5 shadow-soft sm:grid-cols-[auto_1fr_auto] sm:items-center sm:gap-8 sm:p-7">
           <div className="flex items-center gap-4">
-            <GoogleG className="h-12 w-12 shrink-0" />
+            <GoogleG className="h-9 w-9 shrink-0" />
             <div>
               <p className="flex items-center gap-2.5">
-                <b className="text-5xl leading-none font-extrabold">{rating.toFixed(1)}</b>
-                <Stars value={rating} className="h-6 w-6" />
+                <b className="text-4xl leading-none font-extrabold">{rating.toFixed(1)}</b>
+                <Stars value={rating} className="h-5 w-5" />
               </p>
               <p className="mt-1.5 text-sm text-muted">מבוסס על {count} ביקורות בגוגל</p>
             </div>
@@ -41,17 +41,14 @@ export default function ReviewsPage() {
             ))}
           </ul>
           <div className="flex flex-col gap-2">
-            <a href={GOOGLE_REVIEWS_URL} target="_blank" rel="noopener" className="btn-primary justify-center">
-              לביקורות בגוגל
-            </a>
-            <Link href="/designer/" className="btn-outline justify-center">
+            <Link href="/designer/" className="btn-primary justify-center">
               לעיצוב חותמת
             </Link>
           </div>
         </div>
         <p className="mt-4 text-sm leading-relaxed break-words text-muted">
           אלה הביקורות של הלקוחות כפי שנכתבו בגוגל.{' '}
-          <a href={GOOGLE_REVIEWS_URL} target="_blank" rel="noopener" className="font-semibold text-blue hover:underline">
+          <a href={GOOGLE_REVIEWS_URL} target="_blank" rel="noopener" className="text-link">
             לכל הביקורות בגוגל
           </a>
         </p>

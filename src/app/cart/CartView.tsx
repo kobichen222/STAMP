@@ -69,7 +69,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
 
   return (
     <div className="container-x pt-24 pb-20">
-      <h1 className="text-3xl font-extrabold">סל הקניות</h1>
+      <h1 className="page-title">סל הקניות</h1>
       {status && items.length > 0 && (
         <p className="mt-4 flex items-center gap-2 rounded-xl bg-ok/10 px-4 py-3 text-sm font-medium text-ok" role="status">
           <Icon name="check" size={18} /> {status}
@@ -78,7 +78,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
       {!items.length ? (
         <>
           {removed.waiting.length > 0 && <ul className="mt-8 space-y-2">{removed.waiting.map(strip)}</ul>}
-          <div className={`card grid place-items-center p-14 text-center ${removed.waiting.length ? 'mt-4' : 'mt-8'}`}>
+          <div className={`card shadow-soft grid place-items-center p-14 text-center ${removed.waiting.length ? 'mt-4' : 'mt-8'}`}>
             <Icon name="cart" size={36} className="text-muted" />
             <p className="mt-3 text-lg font-semibold">הסל ריק</p>
             <p className="mt-1 text-muted">עצבו חותמת והיא תופיע כאן.</p>
@@ -93,7 +93,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
             {items.map((i, n) => (
               <Fragment key={i.id}>
                 {stripsAt(n)}
-                <li className="card flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
+                <li className="card shadow-soft flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
                   <div className="w-full shrink-0 sm:w-56">
                     <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={i.productName} />
                   </div>
@@ -108,15 +108,15 @@ export function CartView({ rules }: { rules: PricingRules }) {
                         + {ADDONS.filter((a) => i.addons?.[a.id]).map((a) => `${a.label}${(i.addons?.[a.id] ?? 0) > 1 ? ` × ${i.addons?.[a.id]}` : ''}`).join(' · ')}
                       </p>
                     )}
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => (i.design.bot ? editBot(i) : edit(i))}>
-                        <Icon name="text" size={15} /> עריכה
+                    <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                      <button type="button" className="text-link" onClick={() => (i.design.bot ? editBot(i) : edit(i))}>
+                        עריכה
                       </button>
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => duplicateCartItem(i.id)}>
-                        <Icon name="copy" size={15} /> שכפול
+                      <button type="button" className="text-link" onClick={() => duplicateCartItem(i.id)}>
+                        שכפול
                       </button>
-                      <button type="button" className="btn-ghost btn-sm text-bad" onClick={() => remove(i, n)}>
-                        <Icon name="trash" size={15} /> הסרה
+                      <button type="button" className="text-link" onClick={() => remove(i, n)}>
+                        הסרה
                       </button>
                     </div>
                   </div>
@@ -129,7 +129,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
             ))}
             {stripsAt(items.length)}
           </ul>
-          <aside className="card h-fit p-6 lg:sticky lg:top-24">
+          <aside className="card shadow-soft h-fit p-6 lg:sticky lg:top-24">
             <h2 className="text-lg font-bold">סיכום</h2>
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between">
@@ -156,7 +156,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
             <Link href="/checkout/" className="btn-primary btn-lg mt-6 w-full">
               המשך לקופה
             </Link>
-            <Link href="/designer/" className="btn-ghost mt-2 w-full">
+            <Link href="/designer/" className="text-link mt-4 w-full justify-center">
               + הוספת חותמת נוספת
             </Link>
           </aside>

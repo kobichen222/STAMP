@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { StampThumb } from '@/components/StampThumb';
-import { Icon } from '@/components/ui/Icon';
 import { addToCart } from '@/lib/cart-store';
 import { deleteDesign, designsStore, duplicateDesign, ordersStore } from '@/lib/designs-store';
 import { formatDate, formatPrice } from '@/lib/format';
@@ -17,7 +16,7 @@ function OrderStatus({ id, token }: { id: string; token: string }) {
       .then((d) => setLabel(d?.statusLabel ?? '—'))
       .catch(() => setLabel('—'));
   }, [id, token]);
-  return <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue">{label ?? '…'}</span>;
+  return <span className="text-sm font-semibold text-ink">{label ?? '…'}</span>;
 }
 
 function Lookup() {
@@ -27,7 +26,7 @@ function Lookup() {
   const [error, setError] = useState('');
   return (
     <form
-      className="card grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+      className="card shadow-soft grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
       onSubmit={async (e) => {
         e.preventDefault();
         setError('');
@@ -45,7 +44,7 @@ function Lookup() {
         <span className="label">טלפון</span>
         <input className="input text-right" dir="ltr" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
       </label>
-      <button className="btn-dark">מעקב</button>
+      <button className="btn-primary">מעקב</button>
       {error && <p className="text-sm text-bad sm:col-span-3">{error}</p>}
     </form>
   );
@@ -62,7 +61,7 @@ export function AccountView() {
 
   return (
     <div className="container-x pt-24 pb-20">
-      <h1 className="text-3xl font-extrabold">האזור שלי</h1>
+      <h1 className="page-title">האזור שלי</h1>
       <p className="mt-2 text-sm text-muted">העיצובים וההזמנות נשמרים במכשיר הזה. כניסה עם חשבון לסנכרון בין מכשירים – בקרוב.</p>
       <div className="mt-6 flex gap-2" role="tablist">
         {(
@@ -80,7 +79,7 @@ export function AccountView() {
       {tab === 'designs' ? (
         <section id="designs" className="mt-6">
           {!designs.length ? (
-            <div className="card grid place-items-center p-12 text-center">
+            <div className="card shadow-soft grid place-items-center p-12 text-center">
               <p className="text-muted">עוד אין עיצובים שמורים.</p>
               <Link href="/designer/" className="btn-primary mt-4">
                 עיצוב חותמת
@@ -89,7 +88,7 @@ export function AccountView() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {designs.map((d) => (
-                <article key={d.id} className="card flex flex-col p-4">
+                <article key={d.id} className="card shadow-soft flex flex-col p-4">
                   <div className="grid aspect-[3/2] place-items-center rounded-xl bg-[#fdfcf8] p-4">
                     <StampThumb svg={d.previewSvg} ink={d.design.inkColor} className="max-h-full max-w-full" />
                   </div>
@@ -99,7 +98,8 @@ export function AccountView() {
                   </p>
                   <p className="text-xs text-muted">עודכן {formatDate(d.updatedAt)}</p>
                   <div className="mt-4 grid grid-cols-2 gap-2">
-                    <Link href={`/designer/${d.productSlug}/?design=${d.id}`} className="btn-primary btn-sm">
+                    {/* edit and order again are two equal choices on every card: two identical outline buttons, no filled one per card */}
+                    <Link href={`/designer/${d.productSlug}/?design=${d.id}`} className="btn-outline btn-sm">
                       עריכה
                     </Link>
                     <button
@@ -123,11 +123,11 @@ export function AccountView() {
                     >
                       הזמן שוב
                     </button>
-                    <button type="button" className="btn-ghost btn-sm" onClick={() => duplicateDesign(d.id)}>
-                      <Icon name="copy" size={15} /> שכפול
+                    <button type="button" className="text-link justify-center py-1" onClick={() => duplicateDesign(d.id)}>
+                      שכפול
                     </button>
-                    <button type="button" className="btn-ghost btn-sm text-bad" onClick={() => confirm('למחוק את העיצוב?') && deleteDesign(d.id)}>
-                      <Icon name="trash" size={15} /> מחיקה
+                    <button type="button" className="text-link justify-center py-1" onClick={() => confirm('למחוק את העיצוב?') && deleteDesign(d.id)}>
+                      מחיקה
                     </button>
                   </div>
                 </article>
@@ -138,7 +138,7 @@ export function AccountView() {
       ) : (
         <section id="orders" className="mt-6 space-y-4">
           {orders.map((o) => (
-            <Link key={o.id} href={`/order/${o.id}/?t=${o.token}`} className="card flex items-center gap-4 p-4 transition hover:shadow-soft">
+            <Link key={o.id} href={`/order/${o.id}/?t=${o.token}`} className="card shadow-soft card-hover flex items-center gap-4 p-4">
               <div className="grid h-16 w-24 shrink-0 place-items-center rounded-lg bg-[#fdfcf8] p-1.5">
                 <StampThumb svg={o.items[0]?.previewSvg ?? ''} className="max-h-full max-w-full" />
               </div>

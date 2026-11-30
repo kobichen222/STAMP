@@ -47,6 +47,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
     const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`;
     payUrl = (await getPaymentProvider().start(order, origin)).redirectUrl;
   }
+  // One filled button per screen: the pay button or the approval button above takes it, and the tracking link turns into a text link.
+  const mainAbove = !!payUrl || order.status === 'AWAITING_APPROVAL';
 
   return (
     <div className="container-x max-w-3xl pt-24 pb-20 print:pt-4">
@@ -62,7 +64,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
         />
       )}
       {unpaid && !verifying && (
-        <div role={pay === 'failed' ? 'alert' : undefined} className={`mb-6 rounded-2xl border p-5 text-center ${pay === 'failed' || order.status === 'PAYMENT_FAILED' ? 'border-bad/30 bg-bad/5' : 'border-blue/30 bg-blue-50'}`}>
+        <div role={pay === 'failed' ? 'alert' : undefined} className={`mb-6 rounded-xl text-center ${pay === 'failed' || order.status === 'PAYMENT_FAILED' ? 'bg-bad/10 px-4 py-3' : 'bg-blue-50 p-4'}`}>
           <p className="font-bold">{reason ? 'התשלום לא עבר. לא חויבתם.' : pay === 'failed' || order.status === 'PAYMENT_FAILED' ? 'התשלום לא הושלם' : 'ההזמנה ממתינה לתשלום'}</p>
           {reason && <p className="mt-1 text-sm">{reason}</p>}
           <p className="mt-1 text-sm text-muted">ההזמנה והעיצוב שמורים. אפשר לנסות שוב בכרטיס אחר, או להתקשר אלינו {SITE.phone}.</p>
@@ -75,11 +77,11 @@ export default async function OrderPage({ params, searchParams }: Props) {
             <Icon name="check" size={32} />
           </span>
           {verifying && <PaymentWatcher />}
-          {!verifying && <h1 className="mt-4 text-3xl font-extrabold">ההזמנה התקבלה</h1>}
+          {!verifying && <h1 className="page-title mt-4">ההזמנה התקבלה</h1>}
           <OrderConfirmation hold={!!verifying} sent={orderConfirmationSent(order)} email={order.customer.email} final={!card} link={link} selfWa={selfWa} />
         </div>
       )}
-      <div className="card p-6">
+      <div className="card shadow-soft p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm text-muted">מספר הזמנה</p>
@@ -88,10 +90,10 @@ export default async function OrderPage({ params, searchParams }: Props) {
             </p>
             <p className="mt-1 text-sm text-muted">{formatDate(order.createdAt)}</p>
           </div>
-          <span className={`rounded-full px-3 py-1.5 text-sm font-semibold ${failed ? 'bg-bad/10 text-bad' : 'bg-blue-50 text-blue'}`}>{statusLabel(order.status, order.shipping.method)}</span>
+          <span className={`text-sm font-semibold ${failed ? 'text-bad' : 'text-ink'}`}>{statusLabel(order.status, order.shipping.method)}</span>
         </div>
         {pickup && (
-          <div className="mt-4 rounded-xl border border-blue/30 bg-blue-50 p-4 text-sm">
+          <div className="mt-4 rounded-xl bg-blue-50 p-4 text-sm">
             <p className="font-semibold">איסוף עצמי</p>
             <p className="mt-1 flex items-center gap-2">
               <Icon name="pin" size={16} className="shrink-0" /> {SITE.address}
@@ -181,7 +183,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
         )}
       </div>
       {order.rewardCode && (
-        <div className="mt-6 rounded-2xl border-2 border-dashed border-blue/40 bg-blue-50 p-5 text-center">
+        <div className="mt-6 rounded-xl bg-blue-50 p-4 text-center">
           <p className="font-bold text-blue">מתנה להזמנה הבאה שלכם</p>
           <p className="mt-1 text-sm text-ink-2">קוד אישי לשימוש חד־פעמי – הקלידו אותו בשלב התשלום</p>
           <p className="mt-3 inline-block rounded-xl bg-white px-5 py-2 text-2xl font-extrabold tracking-widest text-ink shadow-soft" dir="ltr">
@@ -189,12 +191,12 @@ export default async function OrderPage({ params, searchParams }: Props) {
           </p>
         </div>
       )}
-      <div className="mt-6 flex flex-wrap gap-3 print:hidden">
-        <Link href={`/order/${order.id}/?t=${order.token}`} className="btn-primary">
+      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 print:hidden">
+        <Link href={`/order/${order.id}/?t=${order.token}`} className={mainAbove ? 'text-link' : 'btn-primary'}>
           מעקב אחר ההזמנה
         </Link>
         <PrintButton />
-        <Link href="/account/" className="btn-ghost">
+        <Link href="/account/" className="text-link">
           האזור שלי
         </Link>
       </div>

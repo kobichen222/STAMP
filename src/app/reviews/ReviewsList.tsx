@@ -48,7 +48,7 @@ export function ReviewsList({ reviews, spread, googleUrl }: { reviews: GoogleRev
       </ul>
       {shown < list.length && (
         <div className="mt-6 text-center">
-          <button type="button" className="btn-outline" onClick={() => setShown(shown + PAGE)}>
+          <button type="button" className="text-link min-h-11" onClick={() => setShown(shown + PAGE)}>
             הצגת עוד ביקורות ({list.length - shown} נוספות)
           </button>
         </div>

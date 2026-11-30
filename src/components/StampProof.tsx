@@ -72,8 +72,8 @@ export function StampProof({ svg, ink, design, name }: { svg: string; ink: InkCo
               {big && <StampThumb svg={svg} ink={ink} className="h-auto max-h-[70vh] w-full object-contain" />}
             </div>
             <div className="mt-4 flex justify-center">
-              <button type="button" className="btn-outline" onClick={close}>
-                <Icon name="close" size={16} /> סגירה
+              <button type="button" className="text-link" onClick={close}>
+                סגירה
               </button>
             </div>
           </div>

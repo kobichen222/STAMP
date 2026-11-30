@@ -3,13 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { PaymentFrame } from '@/components/PaymentFrame';
-import { Icon } from '@/components/ui/Icon';
 import { SITE } from '@/lib/config';
 
 export function PrintButton() {
   return (
-    <button type="button" className="btn-outline" onClick={() => window.print()}>
-      <Icon name="download" size={17} /> הורדת אישור
+    <button type="button" className="text-link" onClick={() => window.print()}>
+      הורדת אישור
     </button>
   );
 }
@@ -25,22 +24,22 @@ export function ApprovalBox({ id, token }: { id: string; token: string }) {
     setMode('idle');
   };
   return (
-    <div className="mt-6 rounded-xl border border-blue/30 bg-blue-50 p-4">
+    <div className="mt-6 rounded-xl bg-blue-50 p-4">
       <p className="font-semibold">ההגהה מחכה לאישורך</p>
       <p className="mt-1 text-sm text-muted">בדקו את הטקסט בתמונה למטה. אחרי האישור החותמת עוברת לייצור.</p>
       {mode === 'change' ? (
         <div className="mt-3 space-y-2">
           <textarea className="input text-sm" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="מה לתקן?" />
-          <button type="button" className="btn-dark btn-sm" onClick={() => send('change')} disabled={!note.trim()}>
+          <button type="button" className="btn-primary btn-sm" onClick={() => send('change')} disabled={!note.trim()}>
             שליחת בקשת תיקון
           </button>
         </div>
       ) : (
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
           <button type="button" className="btn-primary btn-sm" onClick={() => send('approve')} disabled={mode === 'busy'}>
             מאשר לייצור
           </button>
-          <button type="button" className="btn-outline btn-sm" onClick={() => setMode('change')}>
+          <button type="button" className="text-link" onClick={() => setMode('change')}>
             מבקש תיקון
           </button>
         </div>
@@ -81,13 +80,13 @@ export function PaymentWatcher() {
   if (slow)
     return (
       <>
-        <h1 className="mt-4 text-3xl font-extrabold">האימות לוקח יותר מהרגיל</h1>
+        <h1 className="page-title mt-4">האימות לוקח יותר מהרגיל</h1>
         <p className="mt-2 text-muted">אל תשלמו שוב. אם הכרטיס חויב, ההזמנה תתעדכן כאן לבד. לבירור: {SITE.phone}</p>
       </>
     );
   return (
     <>
-      <h1 className="mt-4 text-3xl font-extrabold">מאמתים את התשלום…</h1>
+      <h1 className="page-title mt-4">מאמתים את התשלום…</h1>
       <p className="mt-2 text-muted">זה לוקח כמה שניות. הדף יתעדכן לבד.</p>
     </>
   );
@@ -155,12 +154,12 @@ function SaveLink({ link, selfWa }: { link: string; selfWa?: string }) {
     }
   };
   return (
-    <div className="mx-auto mt-5 max-w-md rounded-2xl border border-line p-5 text-center">
+    <div className="mx-auto mt-5 max-w-md rounded-2xl border border-line p-5 text-center shadow-soft">
       <p className="font-bold">שמרו את הקישור לדף הזה</p>
       <p className="mt-1 text-sm text-muted">לא נשלח אליכם אישור בכתב. הדף הזה הוא האישור של ההזמנה, ודרכו עוקבים אחריה.</p>
       <input ref={field} readOnly value={link} dir="ltr" aria-label="הקישור לדף ההזמנה" className="input mt-3 text-sm" onFocus={(e) => e.currentTarget.select()} />
       <div className="mt-3 flex flex-wrap justify-center gap-2">
-        <button type="button" className="btn-primary btn-sm" onClick={copy}>
+        <button type="button" className="btn-outline btn-sm" onClick={copy}>
           {copied ? 'הקישור הועתק' : 'העתקת הקישור'}
         </button>
         {selfWa && (
@@ -190,7 +189,7 @@ export function CopyOrderId({ id }: { id: string }) {
     }
   };
   return (
-    <button type="button" className="btn-outline btn-sm" onClick={copy}>
+    <button type="button" className="text-link" onClick={copy}>
       {copied ? 'הועתק' : 'העתקת מספר ההזמנה'}
     </button>
   );

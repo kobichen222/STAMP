@@ -335,11 +335,11 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
     return (
       <div className="container-x grid gap-8 pt-24 pb-20 lg:grid-cols-[1fr_340px]">
         <div>
-          <p className="text-sm font-medium text-ok">✓ ההזמנה נשמרה · שלב אחרון</p>
-          <h1 className="mt-1 text-3xl font-extrabold">תשלום</h1>
+          <p className="rounded-xl bg-ok/10 px-4 py-3 text-sm font-medium text-ok">✓ ההזמנה נשמרה · שלב אחרון</p>
+          <h1 className="page-title mt-4">תשלום</h1>
           <PaymentFrame url={pay.url} className="mt-5" />
         </div>
-        <aside className="card h-fit p-6 lg:sticky lg:top-24">
+        <aside className="card shadow-soft h-fit p-6 lg:sticky lg:top-24">
           <p className="text-sm text-muted">מספר הזמנה</p>
           <p className="text-xl font-extrabold tracking-wide" dir="ltr">
             {pay.id}
@@ -403,7 +403,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
   if (!items.length && state !== 'sending') {
     return (
       <div className="container-x pt-28 pb-20 text-center">
-        <h1 className="text-2xl font-bold">הסל ריק</h1>
+        <h1 className="page-title">הסל ריק</h1>
         <Link href="/designer/" className="btn-primary mt-6">
           עיצוב חותמת
         </Link>
@@ -417,8 +417,8 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="container-x grid gap-8 pt-24 pb-20 lg:grid-cols-[1fr_380px]">
       <div className="space-y-6">
-        <h1 className="text-3xl font-extrabold">קופה</h1>
-        <section className="card p-6">
+        <h1 className="page-title">קופה</h1>
+        <section className="card shadow-soft p-6">
           <h2 className="font-bold">פרטים</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
@@ -481,7 +481,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
           )}
         </section>
 
-        <section className="card p-6">
+        <section className="card shadow-soft p-6">
           <h2 id="chk-shipping-title" className="font-bold">
             קבלת ההזמנה
           </h2>
@@ -571,7 +571,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
           )}
         </section>
 
-        <section className="card p-6">
+        <section className="card shadow-soft p-6">
           <h2 className="font-bold">תשלום</h2>
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface p-4 text-sm">
             <Icon name="shield" size={18} className="mt-0.5 shrink-0 text-blue" />
@@ -585,7 +585,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
         </section>
       </div>
 
-      <aside className="card h-fit p-6 lg:sticky lg:top-24">
+      <aside className="card shadow-soft h-fit p-6 lg:sticky lg:top-24">
         <h2 className="text-lg font-bold">ההזמנה שלך</h2>
         <ul className="mt-4 space-y-3">
           {items.map((i, n) => (
@@ -613,7 +613,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
         <div className="mt-5">
           {couponOk ? (
             <div className="flex items-center gap-2">
-              <span className="chip text-ok">
+              <span className="text-sm font-semibold text-ok">
                 <span dir="ltr">{q.coupon?.code}</span> · −{formatPrice(q.discount)}
               </span>
               <button
@@ -631,7 +631,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             </div>
           ) : couponOpen || applied || errors.coupon ? (
             <>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-3">
                 <input
                   id={fid('coupon')}
                   className={cls('coupon', 'input !py-2 text-sm')}
@@ -643,7 +643,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
                   aria-invalid={errors.coupon ? true : undefined}
                   aria-describedby={errors.coupon ? msgId('coupon') : undefined}
                 />
-                <button type="button" className="btn-outline btn-sm" disabled={lock} onClick={() => applyCoupon(coupon.trim() || undefined)}>
+                <button type="button" className="text-link shrink-0 disabled:pointer-events-none disabled:opacity-50" disabled={lock} onClick={() => applyCoupon(coupon.trim() || undefined)}>
                   החל
                 </button>
               </div>

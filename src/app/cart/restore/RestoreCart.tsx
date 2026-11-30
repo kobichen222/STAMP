@@ -39,7 +39,7 @@ export function RestoreCart() {
         <p className="text-lg text-muted">מחזירים את העגלה שלך…</p>
       ) : (
         <div>
-          <h1 className="text-2xl font-bold">לא מצאנו את העגלה</h1>
+          <h1 className="page-title">לא מצאנו את העגלה</h1>
           <p className="mt-2 text-muted">ייתכן שהקישור פג. אפשר לעצב מחדש בדקה – או לכתוב לנו בוואטסאפ ונעזור.</p>
           <Link href="/designer/" className="btn-primary mt-6">
             לעיצוב חותמת

@@ -33,7 +33,7 @@ export function PaymentFrame({ url, className = '' }: { url: string; className?:
             <div role="alert" className="max-w-sm px-4 text-center">
               <p className="text-base font-bold text-ink">דף התשלום לא נטען</p>
               <p className="mt-1">בדקו את החיבור לאינטרנט ונסו שוב. ההזמנה שמורה, ואפשר לשלם גם בטלפון: {SITE.phone}</p>
-              <button type="button" className="btn-outline btn-sm mt-3" onClick={reload}>
+              <button type="button" className="text-link mt-3" onClick={reload}>
                 טעינה מחדש
               </button>
             </div>
@@ -50,7 +50,7 @@ export function PaymentFrame({ url, className = '' }: { url: string; className?:
         title="תשלום מאובטח בכרטיס אשראי"
         allow="payment"
         onLoad={() => setLoaded(true)}
-        className={`block h-[620px] w-full border-0 transition-opacity sm:h-[560px] ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        className={`block h-[620px] w-full border-0 sm:h-[560px] ${loaded ? 'opacity-100' : 'opacity-0'}`}
       />
       <p className="flex items-center justify-center gap-1.5 border-t border-line bg-surface px-3 py-2 text-xs text-muted">
         <Icon name="shield" size={14} className="text-ok" /> סליקה מאובטחת של טרנזילה · פרטי הכרטיס לא נשמרים באתר

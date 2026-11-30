@@ -87,6 +87,10 @@
 @utility band {
   @apply py-12 sm:py-16;
 }
+/* A page's h1. */
+@utility page-title {
+  @apply text-3xl font-extrabold sm:text-5xl;
+}
 /* A section's h2. */
 @utility section-title {
   @apply text-3xl font-extrabold sm:text-4xl;
