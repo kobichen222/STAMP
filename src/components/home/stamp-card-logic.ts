@@ -7,11 +7,16 @@ import type { StampCardData } from './StampCard';
 
 /**
  * The body is of the size (and layout) the stamp is drawn in: chosen as it is, no redraw. A family's bodies say their
- * layout, since two of its sizes may differ only by it (a round 30 and a square 30); a status stamp stands on a rect body.
+ * layout, since two of its sizes may differ only by it (a round 30 and a square 30); a status stamp stands on a rect body,
+ * and a stamp laid around a date window (stamp.band) on a dater's.
  */
 export function drawnHere(stamp: Stamp, b: Body): boolean {
-  return b.size === stamp.size && (!b.kind || b.kind === (stamp.kind === 'status' ? 'rect' : stamp.kind));
+  return b.size === stamp.size && (!b.kind || b.kind === (stamp.band ? 'date' : stamp.kind === 'status' ? 'rect' : stamp.kind));
 }
+
+/** The sample date the card shows in a dater's window: today (on screen only, never in the stamp's drawing). */
+export const sampleDate = (d = new Date()) =>
+  `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
 
 /**
  * Keep the chosen body when the new stamp still offers it in the size it is drawn in, otherwise the first one of that

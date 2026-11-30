@@ -1028,4 +1028,9 @@ export const CASES: Case[] = [
   { name: 'family: a wedding stamp', group: 'family', turns: [{ text: 'חותמת לחתונה עם השמות דנה ויוסי', want: { outcome: 'ok', family: 'cat-33', has: [/דנה ויוסי/], not: [/חתונה/] } }] },
   // a message that names no family stays as it was before the families existed
   { name: 'family: none named, a round company seal', group: 'family', turns: [{ text: `חותמת עגולה לפיצוחים בעם בע"מ ${NUTS}`, want: { outcome: 'ok', family: '', kind: 'round', tmpl: 'company', has: [NUTS] } }] },
+  // the daters (stage 3): "תאריכון" and "חותמת תאריך" name the family; "עם מקום לתאריך" is a hand-fill line (decision 7)
+  { name: 'family: a lawyer dater', group: 'family', turns: [{ text: 'תאריכון לעו"ד דוד לוי, מ.ר. 48213', want: { outcome: 'ok', family: 'cat-28', tmpl: 'lawyer', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213'], fields: [], not: [/תאריכון/] } }] },
+  { name: 'family: a company date stamp', group: 'family', turns: [{ text: `חותמת תאריך לפיצוחים בעם בע"מ ${NUTS}`, want: { outcome: 'ok', family: 'cat-28', tmpl: 'company', has: [NUTS], fields: [], not: [/תאריך/] } }] },
+  { name: 'family: a received dater', group: 'family', turns: [{ text: 'חותמת נתקבל תאריכון', want: { outcome: 'ok', family: 'cat-28', tmpl: 'status', kind: 'status', lines: ['נתקבל'], fields: [] } }] },
+  { name: 'family: a hand-fill date is a field, not a dater', group: 'family', turns: [{ text: 'חותמת "נתקבל" עם מקום לתאריך', want: { outcome: 'ok', family: '', tmpl: 'status', kind: 'status', lines: ['נתקבל'], fields: ['תאריך'] } }] },
 ]

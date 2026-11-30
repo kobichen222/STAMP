@@ -11,25 +11,34 @@ import type { Body } from './card-types'
 import { BODY_IDS, KIND_SIZES, bodyById } from './bodies'
 import type { Kind, StampSize } from './kinds' // type-only: kinds.ts imports bodies.ts, which this file imports
 
-// the layout a product is drawn in. status is not one: it is a template's kind, drawn on a rect product
-export type Layout = 'rect' | 'round' | 'square'
-export const LAYOUTS: Layout[] = ['rect', 'round', 'square']
+// the layout a product is drawn in. status is not one: it is a template's kind, drawn on a rect product. 'date' is a
+// dater's: the rect column split around the date window (draw/rect.ts layDate). it is no kind of its own - a rect or a
+// status form is laid in it - and the bot never proposes it by itself: it is reached only through a dater product or
+// the daters' family
+export type KindLayout = 'rect' | 'round' | 'square'
+export type Layout = KindLayout | 'date'
+// the layouts that are kinds: the automatic choice and the kinds of the card's type row
+export const LAYOUTS: KindLayout[] = ['rect', 'round', 'square']
 // one stamp area of the catalog: its layout and its size. lines / easy as kinds.ts StampSize: the 12 bodies' own rows
 // when the area is one of theirs, else the most rows the product pages of that area promise (Infinity = no page says:
 // the readable test alone decides)
 export type Surface = { kind: Layout; size: StampSize }
 // key: what form.family stores and the model writes. label: the name on the card's type row and in the prompt
 // id = the catalog category it is; slugs / titles = its drawable products, in the catalog's order
-export type ProductFamily = { key: string; id: number; label: string; surfaces: Surface[]; slugs: string[]; titles: string[] }
+// name = the catalog category's own name: the words the shop itself calls the family by ("חותמת תאריך / תאריכון"),
+// which the model reads next to the label so a customer who uses any of them is understood
+export type ProductFamily = { key: string; id: number; label: string; name: string; surfaces: Surface[]; slugs: string[]; titles: string[] }
 
 const QR_CATEGORY = 36 // the QR stamps: drawn from stage 4 on, with a QR mark
 
 const name = (s: StampSize) => `${s.w}x${s.h}`
 
-// a product's layout: a round model is round, a rect model as wide as it is high is square, any other rect is rect
+// a product's layout: a dater (a rect model with a date band) is date, a round model is round, a rect model as wide as
+// it is high is square, any other rect is rect. a round model with a date band has no layout: nothing lays one
 function layoutOf(p: Product): Layout | null {
   const m = designerModelForProduct(p)
   if (!m || !(m.width > 0) || !(m.height > 0)) return null
+  if (m.dateBand) return m.shape === 'rect' ? 'date' : null
   return m.shape === 'round' ? 'round' : m.width === m.height ? 'square' : 'rect'
 }
 
@@ -44,11 +53,11 @@ export function productLayout(p: Product): Layout | null {
   return layoutOf(p)
 }
 
-// the bot can draw this product: visible, priced, with a stamp area, in a layout the drawer has. a dater waits for the
-// date layout (stage 3), a QR stamp for the QR mark (stage 4)
+// the bot can draw this product: visible, priced, with a stamp area, in a layout the drawer has (a dater in the date
+// layout). a QR stamp waits for the QR mark (stage 4)
 function canDraw(p: Product | undefined): p is Product {
   if (!p || p.hidden || typeof p.price !== 'number' || !(p.price > 0)) return false
-  if (markOf(p)) return false
+  if (markOf(p) === 'qr') return false
   return layoutOf(p) !== null
 }
 
@@ -71,18 +80,20 @@ function mainSlugs() {
 }
 
 // the surface of a drawable product. rows: of the 12 bodies when the area is one of theirs; else the most rows the
-// pages of the drawable products of that very area promise
+// pages of the drawable products of that very area and layout promise. a dater's page counts the rows of its stamp,
+// while the two areas around the window hold what is readable in them: there the promise is only what the walk of the
+// family prefers (easy), and the readable test alone caps the rows (lines)
 function surfaceOf(p: Product, all: Product[]): Surface {
   const kind = layoutOf(p)!
   const m = designerModelForProduct(p)!
-  const own = KIND_SIZES[kind].find((s) => s.w === m.width && s.h === m.height)
+  const own = kind === 'date' ? undefined : KIND_SIZES[kind].find((s) => s.w === m.width && s.h === m.height)
   if (own) return { kind, size: own }
   const rows = all
     .filter((q) => layoutOf(q) === kind && sameArea(q, m.width, m.height))
     .map((q) => parseMaxLines(q.rowsCount ?? null))
     .filter((r): r is number => r !== undefined && r > 0)
-  const lines = rows.length ? Math.max(...rows) : Infinity // no page says: no row cap
-  return { kind, size: { w: m.width, h: m.height, lines, easy: lines } }
+  const easy = rows.length ? Math.max(...rows) : Infinity // no page says: no row cap
+  return { kind, size: { w: m.width, h: m.height, lines: kind === 'date' ? Infinity : easy, easy } }
 }
 
 function sameArea(p: Product, w: number, h: number) {
@@ -138,7 +149,7 @@ function labelOf(id: number, catName: string, ps: Product[]): string {
 }
 
 // the product families: every catalog category none of whose drawable products is one of the 12 bodies, with at
-// least one drawable product. today that is PRINT S, the pens, the books stamps and the wedding stamp
+// least one drawable product. today that is PRINT S, the daters, the pens, the books stamps and the wedding stamp
 export function families(): ProductFamily[] {
   return read().families
 }
@@ -155,7 +166,7 @@ function familiesOf(all: Product[], of: Map<string, Surface>): ProductFamily[] {
       if (!surfaces.some((x) => sameSurface(x, s))) surfaces.push(s)
     }
     surfaces.sort((a, b) => area(a) - area(b)) // stable: an equal area keeps the catalog's order
-    out.push({ key: `cat-${c.id}`, id: c.id, label: labelOf(c.id, c.name, ps), surfaces, slugs: ps.map((p) => p.slug), titles: ps.map((p) => p.title) })
+    out.push({ key: `cat-${c.id}`, id: c.id, label: labelOf(c.id, c.name, ps), name: c.name, surfaces, slugs: ps.map((p) => p.slug), titles: ps.map((p) => p.title) })
   }
   return out
 }
@@ -206,16 +217,28 @@ export function onBodies(slug: string): Body[] {
   return [bodyOf(p, s), ...rest]
 }
 
-// the layout a kind is drawn in: a status stamp stands on a rect product
-export function layoutOfKind(kind: Kind): Layout {
+// the layout a kind is drawn in by itself: a status stamp stands on a rect product
+export function layoutOfKind(kind: Kind): KindLayout {
   return kind === 'status' ? 'rect' : kind
 }
 
-// the surfaces a family may draw a form of this kind in: a status stamp only on its rect ones; a kind the family has
-// surfaces of (a round books stamp), only those - the kind the customer asked for, or the one the stamp came out in;
-// a kind it has none of (the default rect on the books stamps), all of them
+// a form of this kind may be laid on a surface of this layout: its own layout, and a rect or status form on a dater
+export function layoutTakes(layout: Layout, kind: Kind): boolean {
+  return layout === layoutOfKind(kind) || (layout === 'date' && layoutOfKind(kind) === 'rect')
+}
+
+// the kind a form of this kind is laid as on a surface of this layout: a status stamp stays status on a rect or a date
+// surface; any other form takes the surface's kind, rect on a dater
+export function kindOn(layout: Layout, kind: Kind): Kind {
+  if (kind === 'status' && layoutTakes(layout, 'status')) return 'status'
+  return layout === 'date' ? 'rect' : layout
+}
+
+// the surfaces a family may draw a form of this kind in: a status stamp only on its rect (or date) ones; a kind the
+// family has surfaces of (a round books stamp), only those - the kind the customer asked for, or the one the stamp came
+// out in; a kind it has none of (the default rect on the books stamps, any kind on the daters), all of them
 export function familySurfaces(f: ProductFamily, kind: Kind | null): Surface[] {
-  if (kind === 'status') return f.surfaces.filter((s) => s.kind === 'rect')
+  if (kind === 'status') return f.surfaces.filter((s) => layoutTakes(s.kind, 'status'))
   const own = kind ? f.surfaces.filter((s) => s.kind === kind) : []
   return own.length ? own : f.surfaces
 }

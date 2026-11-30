@@ -19,9 +19,10 @@ export const MIN_STROKE = 2
 export type Laid = { body: string; cap: number; font: number; rows: number }
 
 // the smallest font size a line may be set at on a stamp of this kind and size: the minimum font of the site's own
-// production profile for it, picked as the production engine picks it (a seal is round, the others rect)
-export function minFont(kind: Kind, size: StampSize) {
-  return profileForModel({ shape: kind === 'round' ? 'round' : 'rect', width: size.w, height: size.h }).minFontPt * PT_TO_MM * U
+// production profile for it, picked as the production engine picks it (a seal is round, the others rect; band = laid
+// around a dater's date window, whose line carries design.dateBand)
+export function minFont(kind: Kind, size: StampSize, band = false) {
+  return profileForModel({ shape: kind === 'round' ? 'round' : 'rect', width: size.w, height: size.h, ...(band ? { dateBand: true } : {}) }).minFontPt * PT_TO_MM * U
 }
 
 // readable on this size: the smallest letter at least MIN_CAP high (a line lifted to exactly MIN_CAP lands a hair under

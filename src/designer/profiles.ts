@@ -42,8 +42,9 @@ export function profileForModel(model: Pick<StampModel, 'shape' | 'width' | 'hei
   if (model.shape === 'round') {
     return { ...BASE_PROFILE, id: 'round', safeMargin: 1.2, minFontPt: small ? 5.5 : 6 };
   }
+  // a dater before the size tests: every dater, the wide ones too, goes to the customer's approval before production
+  if (model.dateBand) return { ...BASE_PROFILE, id: 'dater', approval: 'customer' };
   if (small) return { ...BASE_PROFILE, id: 'small', safeMargin: 0.8, minFontPt: 5.5, warnFontPt: 6.5 };
   if (large) return { ...BASE_PROFILE, id: 'large', minFontPt: 7, warnFontPt: 8 };
-  if (model.dateBand) return { ...BASE_PROFILE, id: 'dater', approval: 'customer' };
   return BASE_PROFILE;
 }

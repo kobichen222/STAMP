@@ -8,8 +8,8 @@ import { PT_TO_MM } from '@/designer/types'
 import { overflow } from '@/designer/validate'
 import { bodiesFor } from '../bodies'
 import { blockOf, drawnBodies, rawForm } from '../card'
-import { SHAPES, drawForm, surfacesOf } from '../draw'
-import { layoutOfKind } from '../families'
+import { SHAPES, drawForm, shapeAt, surfacesOf } from '../draw'
+import type { Layout } from '../families'
 import { MIN_CAP, U, minFont, type Laid } from '../draw/kit'
 import { LIMITS, WRITTEN, asks, badIds, cleanForm, getTemplate, str, structure, type Block, type Form, type TailPart } from '../form'
 import { clean, traced, unprintable, type TracedLine } from '../glyphs'
@@ -31,14 +31,14 @@ export function sortFlags(flags: Flag[]): Flag[] {
 
 // one size laid in one look, and the engine's own tests on it (draw/index.ts fits): the hard one (rows <= lines,
 // every letter readable) and the one size 'auto' adds (rows <= easy, what the product page promises)
-function trySize(form: Form, blocks: Block[], size: StampSize, look: string): { t: SizeTry; laid: Laid | null } {
-  const laid = SHAPES[form.kind].lay(form, blocks, size, look)
+function trySize(form: Form, blocks: Block[], size: StampSize, look: string, layout: Layout): { t: SizeTry; laid: Laid | null } {
+  const laid = shapeAt(form.kind, layout).lay(form, blocks, size, look)
   const name = sizeName(size)
   const bodies = bodiesFor(form.kind, name).map((b) => b.short)
   const base = { size: name, w: size.w, h: size.h, maxRows: size.lines, easy: size.easy, bodies }
   if (!laid) return { t: { ...base, rows: 0, capMm: 0, fits: false, why: 'המראה הזה לא יכול להחזיק את מבנה הטקסט באף מידה.' }, laid }
   const capMm = Number.isFinite(laid.cap) ? r3(laid.cap / U) : 0 // Infinity = no text at all (an icon alone)
-  const floor = minFont(form.kind, size)
+  const floor = minFont(form.kind, size, layout === 'date')
   const manyRows = laid.rows > size.lines
   const tiny = !(laid.cap >= MIN_CAP - 0.01)
   const thin = !(laid.font >= floor - 0.01)
@@ -186,7 +186,7 @@ export function inspect(input: unknown): Report {
   // a form that chose a product walks its surfaces of the layout it came out in; the size walk is shown as laid there
   const surfaces = surfacesOf(form)
   const drawnAs: Form = { ...form, kind: d.kind }
-  const sizes = surfaces ? surfaces.filter((s) => s.kind === layoutOfKind(d.kind)).map((s) => s.size) : KINDS[form.kind].sizes
+  const sizes = surfaces ? surfaces.filter((s) => s.kind === d.layout).map((s) => s.size) : KINDS[form.kind].sizes
   const size = sizes.find((s) => sizeName(s) === d.size) ?? sizes[0]
   const pinned = form.size !== 'auto'
   const shape = SHAPES[d.kind]
@@ -194,7 +194,7 @@ export function inspect(input: unknown): Report {
   const lookLabel = shape.looks.find((l) => l.id === look)?.label ?? ''
   const { why } = blockOf(form, d)
 
-  const walk = sizes.map((s) => trySize(drawnAs, blocks, s, look))
+  const walk = sizes.map((s) => trySize(drawnAs, blocks, s, look, d.layout))
   const tries = walk.map((x) => x.t)
   const here = walk[sizes.indexOf(size)]
   const laid = here.laid
@@ -209,7 +209,7 @@ export function inspect(input: unknown): Report {
 
   const prodShape = d.kind === 'round' ? 'round' : 'rect' // order.ts shapeOf
   const marginMm = inkMargin(d.svg, prodShape, size.w, size.h)
-  const profile = profileForModel({ shape: prodShape, width: size.w, height: size.h }) // as production-engine.ts picks it
+  const profile = profileForModel({ shape: prodShape, width: size.w, height: size.h, ...(d.layout === 'date' ? { dateBand: true } : {}) }) // as production-engine.ts picks it
 
   const flags: Flag[] = []
   const flag = (code: Flag['code'], level: FlagLevel, text: string) => flags.push({ code, level, text })

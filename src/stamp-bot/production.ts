@@ -4,7 +4,7 @@
 // NOT a 'use server' file - server-internal (the drawer reads its fonts from disk).
 import type { Design } from '@/designer/types'
 import type { ElementInfo, RenderItem, RenderResult } from '@/designer/render'
-import { overflow, type Issue } from '@/designer/validate'
+import { dateBandRect, overflow, type Issue } from '@/designer/validate'
 import {
   bboxOf,
   compose,
@@ -28,6 +28,7 @@ import { botForm } from './order'
 
 const UNITS_PER_MM = 10 // the drawer's svg units (draw/kit.ts U)
 const TOL = 0.01 // mm: how far a flattened curve may stray from the real one
+const BAND_TOL = 0.2 // mm: how far an element may reach into a dater's window (validate.ts validateDesign)
 
 // ------------------------------------------------------------------ reading the drawer's svg
 
@@ -367,8 +368,8 @@ export function renderBot(design: Design): RenderResult {
 
 /**
  * The preflight of a bot line, in the shape validateDesign returns: not empty, every point inside the artboard (a
- * circle for a round stamp), the size equal to the design's. Line thickness is not checked here: the drawer
- * guarantees every line is thick enough for rubber.
+ * circle for a round stamp), nothing in a dater's date window (design.dateBand), the size equal to the design's. Line
+ * thickness is not checked here: the drawer guarantees every line is thick enough for rubber.
  */
 export function botPreflight(render: RenderResult, design: Design): Issue[] {
   const issues: Issue[] = []
@@ -377,10 +378,16 @@ export function botPreflight(render: RenderResult, design: Design): Issue[] {
     issues.push({ code: 'empty', severity: 'error', message: 'העיצוב ריק – אין בחותמת שום דבר להדפיס' })
     return issues
   }
+  // a dater's window takes nothing, by the tolerance validate.ts gives an element of the editor
+  const band = design.dateBand ? dateBandRect(design) : null
   for (const item of visible) {
     if (item.kind !== 'path') continue
     if (overflow(design, pathPoints(item.path), 0) > 0.05) {
       issues.push({ code: 'out-of-bounds', severity: 'error', elementId: item.id, message: 'חלק מהציור חורג מאזור ההדפסה', fix: 'move-inside' })
+    }
+    const b = item.bbox
+    if (band && b.maxY > band.y + BAND_TOL && b.minY < band.y + band.h - BAND_TOL) {
+      issues.push({ code: 'date-band', severity: 'error', elementId: item.id, message: 'חלק מהציור נכנס לחלון התאריך', fix: 'clear-date-band' })
     }
   }
   if (Math.abs(render.width - design.width) > 0.01 || Math.abs(render.height - design.height) > 0.01) {

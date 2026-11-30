@@ -3,6 +3,8 @@
 // with, never another layout. nothing about the design comes from the text: the lines have a fixed hierarchy by slot, a
 // long line gets narrower letters a little, a long head splits into two rows, any row still too long breaks into as
 // many rows as it needs, and past that the stamp gets bigger (index.ts walks the sizes)
+import { dateBandRect } from '@/designer/validate'
+import type { Design } from '@/designer/types'
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
@@ -165,10 +167,10 @@ function setCol(form: Form, list: Row[], W: number, u: number, o: Opts): Col {
   }
 }
 
-// the biggest unit the test passes at
-function most(hi: number, ok: (u: number) => boolean) {
+// the biggest unit the test passes at, to 2^-steps of hi
+function most(hi: number, ok: (u: number) => boolean, steps = 40) {
   let lo = 0
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < steps; i++) {
     const u = (lo + hi) / 2
     if (ok(u)) lo = u
     else hi = u
@@ -199,11 +201,11 @@ function drawCol(list: Row[], col: Col, x: number, cy: number) {
 // still keep it readable. readable here = the smallest letter at least MIN_CAP and the smallest font at least the
 // size's floor, exactly (the size's own test, kit.ts readable, lets a line land a hair under them). a style that starts
 // at the tight end has nothing to ease
-function tight<T extends { cap: number; font: number }>(set: (k: number) => T, floor: number, start: number): T {
+function tight<T extends { cap: number; font: number }>(set: (k: number) => T, floor: number, start: number, steps = 40): T {
   const ok = (t: T) => t.cap >= MIN_CAP && t.font >= floor
   const full = set(start)
   if (ok(full) || start <= 0) return full
-  return set(most(start, (k) => ok(set(k))))
+  return set(most(start, (k) => ok(set(k)), steps))
 }
 
 type Area = { cx: number; cy: number; W: number; H: number }
@@ -292,22 +294,27 @@ export function rectFramed(form: Form) {
 }
 
 // the blocks laid into a stamp of this size in this style (an unknown id = the default), with the letter heights the
-// layout set them at. RECT.lay is this, without the measures
-export function layRect(form: Form, blocks: Block[], size: StampSize, look: string): RectLay {
+// layout set them at. RECT.lay is this, without the measures. date = laid around a dater's date window (layDate): no
+// frame, the floor of the dater's production profile, and no more rows than the two areas could ever hold readably
+export function layRect(form: Form, blocks: Block[], size: StampSize, look: string, date = false): RectLay {
   const s = RECT_STYLES.find((x) => x.id === look) ?? RECT_STYLES[0]
-  const floor = minFont(form.kind, size)
-  const lay = (texts: string[][]) => layOnce(form, blocks, size, s, texts, floor)
-  const fits = (laid: Laid) => laid.rows <= size.lines && readable(laid, floor)
-  const got = settle(form, blocks, size, floor, lay, fits)
+  const f = date ? { ...form, frame: '' as const } : form
+  const floor = minFont(f.kind, size, date)
+  const lines = date ? Math.min(size.lines, dateRows(f, size)) : size.lines
+  const lay = (texts: string[][]) => (date ? layDate : layOnce)(f, blocks, size, s, texts, floor)
+  const fits = (laid: Laid) => laid.rows <= lines && readable(laid, floor)
+  // a dater whose rows are too many for the height of its areas even at any width: breaking a row only adds one
+  if (date && !readable(layDate(f, blocks, size, s, blocks.map((b) => [b.text]), floor, true), floor)) return lay(blocks.map((b) => [b.text]))
+  const got = settle(f, blocks, size, floor, lay, fits, lines)
   return s.grow && fits(got) ? grown(blocks, size, floor, lay, got) : got
 }
 
 // the rows as they hold: each block on one row; a head too long for one readable row on two; then a row of any class
-// still too long broken into as many rows as it needs
-function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, fits: (l: Laid) => boolean): RectLay {
+// still too long broken into as many rows as it needs, never past `lines`
+function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, fits: (l: Laid) => boolean, lines: number): RectLay {
   const one = lay(blocks.map((b) => [b.text]))
   // breaking only ever adds rows: past the size's rows already, nothing below can fit
-  if (fits(one) || one.rows > size.lines) return one
+  if (fits(one) || one.rows > lines) return one
   // a head too long for one readable row goes on two, before anything gets smaller than readable
   const head = blocks.find((b) => b.slot === 'head')
   if (head && splitLine(head.text)) {
@@ -322,7 +329,7 @@ function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay
     return m.w * floorFont(m.cap, floor) * NARROW
   }
   const room = frameOf(form, size).area.W
-  return breakToFit(blocks, wide, room, lay, fits, size.lines) ?? one
+  return breakToFit(blocks, wide, room, lay, fits, lines) ?? one
 }
 
 // a style that grows its details: a detail row (slots id, contact, extra) is broken into one more row while that makes
@@ -351,6 +358,138 @@ export const RECT: Shape = {
   looks: STYLES.rect,
   lay(form, blocks, size, look) {
     const { body, cap, font, rows } = layRect(form, blocks, size, look)
+    return { body, cap, font, rows }
+  },
+}
+
+// ---- the dater: the same column, cut in two around the date window ----
+
+// the air between the ink and the date window: well past the 0.2 mm the preflight lets an element reach into it
+// (validate.ts), so no rounding ever trips it
+const WINDOW_GAP = 0.6 * U
+// the unit of a dater's column found to 2^-24 of its bound: far under a hundredth of a mm, at a fraction of the work
+const DATE_STEPS = 24
+
+// a dater's date window, in mm: the shared core's one formula (validate.ts dateBandRect) - the whole width, centred
+// vertically. until the real windows are measured every dater has this one
+export function dateWindow(size: { w: number; h: number }) {
+  return dateBandRect({ width: size.w, height: size.h } as Design)
+}
+
+// the two areas of a dater: over the window and under it, inside the margins of an unframed rect stamp
+function dateAreas(form: Form, size: StampSize): [Area, Area] {
+  const { area } = frameOf(form, size)
+  const win = dateWindow(size)
+  const top = area.cy - area.H / 2
+  const bottom = area.cy + area.H / 2
+  const y0 = win.y * U - WINDOW_GAP
+  const y1 = (win.y + win.h) * U + WINDOW_GAP
+  return [
+    { cx: area.cx, cy: (top + y0) / 2, W: area.W, H: y0 - top },
+    { cx: area.cx, cy: (y1 + bottom) / 2, W: area.W, H: bottom - y1 },
+  ]
+}
+
+// more rows than this never fit a dater readably: a row takes at least a readable letter and a gap, so the rows are
+// never broken past it (an upper bound - the readable test decides below it)
+function dateRows(form: Form, size: StampSize) {
+  return dateAreas(form, size).reduce((n, a) => n + Math.max(1, Math.floor(a.H / (MIN_CAP * 1.3))), 0)
+}
+
+// rows from..to of a laid column, as a column of their own: the same sizes, the gaps between them, their own ink over
+// the first and under the last
+function part(list: Row[], col: Col, from: number, to: number): Col {
+  const rows = list.slice(from, to)
+  const size = col.size.slice(from, to)
+  const sx = col.sx.slice(from, to)
+  const gap = col.gap.slice(from, to - 1)
+  const pre = rows[0].up * size[0]
+  const post = rows[rows.length - 1].down * size[rows.length - 1]
+  return {
+    size,
+    sx,
+    gap,
+    pre,
+    post,
+    h: pre + sum(rows.map((r, i) => r.cap * size[i])) + sum(gap) + post,
+    w: Math.max(...rows.map((r, i) => r.w * size[i] * sx[i])),
+    cap: Math.min(...rows.map((r, i) => (r.text ? r.cap * size[i] : Infinity))),
+    font: Math.min(...rows.map((r, i) => (r.text ? size[i] : Infinity))),
+  }
+}
+
+// a dater: the rows in the customer's order, the first `cut` of them over the date window and the rest under it, each
+// part centred in its area; nothing is drawn in the window, and nothing has a frame. ONE column is set for all the
+// rows (setCol: one size per class of line, the same width), as big as lets both parts fit their areas, eased as rect
+// eases. the cut: among the cuts that keep the stamp readable, the one whose smallest letter can be biggest (weighed at
+// the tight end), a tie going to the cut nearest the middle (then the one with more rows over the window). one row
+// stands over the window. the mark stands on a row of its own: first, or last when it is asked at the bottom - never
+// beside the rows, so it never reaches into the window. free = the width left out: what the height alone allows
+function layDate(form: Form, blocks: Block[], size: StampSize, s: RectStyle, texts: string[][], floor: number, free = false): RectLay {
+  const [A0, B] = dateAreas(form, size)
+  const A = free ? { ...A0, W: Infinity } : A0
+  const { tops, heads, dets } = rowsOf(form, blocks, texts)
+  const mark = markOf(form)
+  const own = mark ? markRow(mark) : null
+  const last = !!own && form.iconPos === 'bottom'
+  const lead = own && !last ? 1 : 0
+  const list = [...tops, ...(own && lead ? [own] : []), ...heads, ...dets, ...(own && last ? [own] : [])]
+  const rows = tops.length + heads.length + dets.length
+  if (!list.length) return { body: '', cap: Infinity, font: Infinity, rows: 0, head: 0, detail: Infinity, texts }
+  const body = heads.length && dets.length ? tops.length + lead + heads.length : 0
+  const n = list.length
+  // a line is never bigger than on a rect stamp of the same size: the areas only bound the column from below that
+  const hi = frameOf(form, size).area.H * MAX_UNIT
+  // the column cut after row `cut`, drawn k full (rect.ts tight), as big as both parts fit
+  const colAt = (cut: number, k: number) => {
+    const o: Opts = { body, k, s, mark }
+    const both = (c: Col) => part(list, c, 0, cut).h <= A.H && (cut === n || part(list, c, cut, n).h <= B.H)
+    return setCol(form, list, A.W, most(hi, (u) => both(setCol(form, list, A.W, u, o)), DATE_STEPS), o)
+  }
+  // the cuts are weighed at the tight end, where the smallest letter is as big as the cut lets it be
+  const mid = (cut: number) => Math.abs(cut - n / 2)
+  const better = (a: { cut: number; col: Col }, b: { cut: number; col: Col }) => {
+    const ra = readable(a.col, floor)
+    if (ra !== readable(b.col, floor)) return ra
+    if (Math.abs(a.col.cap - b.col.cap) > 1e-6 * b.col.cap) return a.col.cap > b.col.cap
+    return mid(a.cut) !== mid(b.cut) ? mid(a.cut) < mid(b.cut) : a.cut > b.cut
+  }
+  // only the cuts around the balance are weighed: the parts' heights at one unit say where the two areas fill alike, and
+  // the smallest letter falls away from there on both sides (the width does not depend on the cut)
+  const ref = setCol(form, list, A.W, hi, { body, k: 0, s, mark })
+  const load = (cut: number) => Math.max(part(list, ref, 0, cut).h / A.H, cut === n ? 0 : part(list, ref, cut, n).h / B.H)
+  const all = n === 1 ? [1] : Array.from({ length: n - 1 }, (_, i) => i + 1)
+  const least = Math.min(...all.map(load))
+  const near = all.filter((c) => [c - 1, c, c + 1].some((x) => all.includes(x) && load(x) <= least + 1e-9))
+  let best: { cut: number; col: Col } | null = null
+  for (const cut of near) {
+    const t = { cut, col: colAt(cut, 0) }
+    if (!best || better(t, best)) best = t
+  }
+  if (!best) throw new Error('date layout: no cut') // near always holds the balance itself
+  const { cut } = best
+  // then drawn as full as its style starts it while it stays readable; a cut not readable even at the tight end stays there
+  const col = readable(best.col, floor) && s.start > 0 ? tight((k) => colAt(cut, k), floor, s.start, DATE_STEPS) : best.col
+  const over = air(part(list, col, 0, cut), A.H, MAX_AIR)
+  const under = cut < n ? air(part(list, col, cut, n), B.H, MAX_AIR) : null
+  const caps = (c: Cls) => list.flatMap((r, i) => (r.cls === c ? [r.cap * col.size[i]] : []))
+  return {
+    body: drawCol(list.slice(0, cut), over, A.cx, A.cy) + (under ? drawCol(list.slice(cut), under, B.cx, B.cy) : ''),
+    cap: col.cap,
+    font: col.font,
+    rows,
+    head: Math.max(0, ...caps('head')),
+    detail: Math.min(...caps('detail')),
+    texts,
+  }
+}
+
+// the layout of a dater's stamp (draw/index.ts lays a rect or a status form on a date surface with it). the styles are
+// rect's: the same records of numbers, laid around the window
+export const DATE: Shape = {
+  looks: STYLES.rect,
+  lay(form, blocks, size, look) {
+    const { body, cap, font, rows } = layRect(form, blocks, size, look, true)
     return { body, cap, font, rows }
   },
 }

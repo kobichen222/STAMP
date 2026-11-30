@@ -55,9 +55,9 @@ const BEFORE: Record<string, string> = {
 };
 
 describe('the families come from the catalog', () => {
-  it('PRINT S, the pens, the books stamps and the wedding stamp, each named for the screen', () => {
+  it('PRINT S, the daters, the pens, the books stamps and the wedding stamp, each named for the screen', () => {
     const got = Object.fromEntries(families().map((f) => [f.key, f.label]));
-    expect(got).toEqual({ 'cat-25': 'PRINT S', 'cat-30': 'עט חותמת', 'cat-31': 'חותמת לספרים', 'cat-33': 'חותמת חתונה' });
+    expect(got).toEqual({ 'cat-25': 'PRINT S', 'cat-28': 'חותמת תאריך', 'cat-30': 'עט חותמת', 'cat-31': 'חותמת לספרים', 'cat-33': 'חותמת חתונה' });
   });
 
   it('the surfaces of a family are its products sizes, small to big, with the rows their pages promise', () => {
@@ -380,7 +380,9 @@ describe('the turn', () => {
 
   it('a new stamp takes the product the visitor came from, when the bot can draw it', async () => {
     expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, PRINT_S)).form!.on).toBe(PRINT_S);
-    expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, DATER)).form!.on).toBe('');
+    // a dater is drawn since stage 3; a QR stamp is not yet
+    expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, DATER)).form!.on).toBe(DATER);
+    expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, 'חותמת-qr-דגם-1438')).form!.on).toBe('');
     expect((await turn('יוסי כהן', { text: ['יוסי כהן'] }, null, 'no-such-product')).form!.on).toBe('');
   });
 
@@ -425,6 +427,9 @@ describe('the turn', () => {
 
   it('the extract prompt lists the families from the catalog', () => {
     const sys = extractSystem({ rect: [], status: [], round: [], square: [] });
-    for (const f of families()) expect(sys).toContain(`${f.key} (${f.label}): `);
+    // a family is listed by its key and its label, or by the catalog category's own name when that holds the label
+    for (const f of families()) expect(sys).toContain(`${f.key} (${f.name.includes(f.label) ? f.name : f.label}): `);
+    expect(sys).toContain('cat-28 (חותמת תאריך / תאריכון): ');
+    expect(sys).toContain('cat-25 (PRINT S): ');
   });
 });

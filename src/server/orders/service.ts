@@ -227,7 +227,13 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     if (Math.abs(design.width - model.width) > 0.01 || Math.abs(design.height - model.height) > 0.01 || design.shape !== model.shape) {
       throw new CheckoutError(`מידות העיצוב אינן תואמות למוצר ${product.title}`);
     }
-    if (design.bot) design = assertBotLine(design, model, product, i);
+    if (design.bot) {
+      // a dater's line is marked from the product, never from the browser, before its preflight and its profile
+      const marked: Design = { ...design };
+      delete marked.dateBand;
+      if (model.dateBand) marked.dateBand = true;
+      design = assertBotLine(marked, model, product, i);
+    }
     // Prices are always recomputed on the server – never trusted from the client.
     const addons = it.addons ? Object.fromEntries(Object.entries(it.addons).filter(([k]) => ADDONS.some((a) => a.id === k))) : undefined;
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design, ink: design.inkColor, body: it.bodyColor, addons }), rules);

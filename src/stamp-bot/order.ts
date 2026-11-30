@@ -9,7 +9,7 @@ import type { Product } from '@/lib/types'
 import type { CartLine, LineAsk } from './card-types'
 import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, drawnBodies, isInk, rawForm, whyNot } from './card'
 import { drawForm, type Drawn } from './draw'
-import { familyOf, layoutOfKind, markOf, productLayout } from './families'
+import { familyOf, markOf, productLayout } from './families'
 import { cleanForm, type Form } from './form'
 import { ART_LOST, lostArt } from './art'
 
@@ -30,17 +30,17 @@ function shapeOf(form: Form): Design['shape'] {
 
 // ONE answer to "may this drawing of this form be ordered on this product" - botLine, botDrawing and so the checkout's
 // assertBotLine all ask it, so a crafted request cannot put a drawing on a body it was not drawn for. the size and the
-// layout must be the product's; same size and layout is not enough: a dater takes only the date layout and a QR product
-// only a stamp with a QR mark, and the other way round - the bot draws neither yet, so nothing it draws goes on them.
-// a stamp drawn for a chosen product goes on that product or another of its family on the same surface; one drawn in a
-// family, on a product of that family
+// layout must be the product's; same size and layout is not enough: a dater takes only a drawing laid around its date
+// window (drawn.layout 'date', which no other product's layout is), and a QR product only a stamp with a QR mark - the
+// bot draws none yet, so nothing it draws goes on one. a stamp drawn for a chosen product goes on that product or
+// another of its family on the same surface; one drawn in a family, on a product of that family
 export function orderableOn(form: Form, drawn: Drawn, product: Product): boolean {
   const model = designerModelForProduct(product)
   const wh = dims(drawn.size)
   const layout = productLayout(product)
-  if (!model || !wh || !layout || markOf(product)) return false
+  if (!model || !wh || !layout || markOf(product) === 'qr') return false
   if (Math.abs(model.width - wh[0]) > 0.01 || Math.abs(model.height - wh[1]) > 0.01) return false
-  if (model.shape !== (drawn.kind === 'round' ? 'round' : 'rect') || layout !== layoutOfKind(drawn.kind)) return false
+  if (model.shape !== (drawn.kind === 'round' ? 'round' : 'rect') || layout !== drawn.layout) return false
   if (form.on && product.slug !== form.on && !familyOf(form.on)?.slugs.includes(product.slug)) return false
   if (!form.on && form.family && familyOf(product.slug)?.key !== form.family) return false
   return true
@@ -99,6 +99,9 @@ export function botLine(ask: LineAsk): CartLine | string {
     border: { style: 'none', thickness: 0, inset: 0, gap: 0 },
     elements: [],
     inkColor: ink,
+    // a dater's line says so from the product, never from the browser: the preflight keeps its window clear and the
+    // production profile is the dater's (approved by the customer). createOrder sets it again from the product
+    ...(model.dateBand ? { dateBand: true } : {}),
     bot: { form: json, hash: drawingHash(p.svg) },
   }
   return {

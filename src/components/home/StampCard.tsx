@@ -7,7 +7,7 @@ import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends } from './stamp-box-logic';
-import { ART_ACCEPT, ATTACH_LABEL, cardTotal, confirmLabel, drawnHere, fixPlaceholder } from './stamp-card-logic';
+import { ART_ACCEPT, ATTACH_LABEL, cardTotal, confirmLabel, drawnHere, fixPlaceholder, sampleDate } from './stamp-card-logic';
 import { StampOptions, StampOptionsSkeleton, StampTypes } from './StampOptions';
 
 // a remedy button under the reason of a stamp that cannot be ordered: a quiet outlined pill, phone-size when tapped
@@ -36,6 +36,30 @@ export type StampCardData = {
 
 /** A stamp to redraw without the model: its form and ink; unpin = a cart line's form (lineStamp loosens it). */
 export type Restore = { form: string; ink: string; unpin?: boolean };
+
+/**
+ * Today's date in a dater's window, laid over the stamp's picture with the same box and the same fit (the stamp's own
+ * size as the viewBox, centred and contained like the picture), so it lands where the window is. On screen only.
+ */
+function DateSample({ stamp, className }: { stamp: Stamp; className: string }) {
+  const band = stamp.band;
+  const [w, h] = stamp.size.split('x').map(Number);
+  if (!band || !(w > 0) || !(h > 0)) return null;
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${w} ${h}`} className={`pointer-events-none text-muted ${className}`}>
+      <text
+        x={(band.x + band.w / 2) * w}
+        y={(band.y + band.h / 2) * h}
+        fontSize={band.h * h * 0.55}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="currentColor"
+      >
+        {sampleDate()}
+      </text>
+    </svg>
+  );
+}
 
 function sizeLabel(s: Stamp) {
   const [w, h] = s.size.split('x');
@@ -161,11 +185,19 @@ export function StampCard({
             className={`relative aspect-[3/2] rounded-xl bg-[#fdfcf8] ${grid ? 'sm:aspect-auto sm:min-h-[72px] sm:flex-1' : ''}`}
           >
             {stamp ? (
-              <img
-                src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stamp.svg)}
-                alt="החותמת שלכם"
-                className={`absolute inset-0 h-full w-full object-contain p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
-              />
+              <>
+                <img
+                  src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stamp.svg)}
+                  alt="החותמת שלכם"
+                  className={`absolute inset-0 h-full w-full object-contain p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
+                />
+                {stamp.band && (
+                  <DateSample
+                    stamp={stamp}
+                    className={`absolute inset-0 h-full w-full p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
+                  />
+                )}
+              </>
             ) : (
               <div aria-hidden="true" className={`absolute inset-4 rounded-lg bg-line/40 ${pulse}`} />
             )}

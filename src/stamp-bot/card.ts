@@ -5,10 +5,10 @@ import type { Body, Remedy, Stamp, StampMark, StampStyle, StampType } from './ca
 import { ART_LOST, isArtKey, lostArt } from './art'
 import { bodiesFor } from './bodies'
 import { SHAPES, drawForm, firstLook, fitSizes, fitSurfaces, surfacesOf, withLays, type Drawn } from './draw'
-import { rectFramed } from './draw/rect'
-import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type Layout, type ProductFamily, type Surface } from './families'
+import { dateWindow, rectFramed } from './draw/rect'
+import { LAYOUTS, familyBodies, familyByKey, familyLayouts, families, familyOf, familySurfaces, kindOn, layoutOfKind, onBodies, productSurface, sameSurface, surfaceName, type KindLayout, type Layout, type ProductFamily, type Surface } from './families'
 import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotValue, structure, WRITTEN, type Block, type Form } from './form'
-import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type Ink } from './kinds'
+import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type IconPos, type Ink } from './kinds'
 
 export const MAX_FORM = 8000 // as turn.ts reads a form from the browser
 
@@ -97,7 +97,7 @@ export function biggerSize(form: Form, d: Drawn): string {
   if (form.family) {
     // the next surface of the family of the same layout: its products are drawable, so it always has one
     const all = surfacesOf({ ...form, size: 'auto' }) ?? []
-    const i = all.findIndex((s) => surfaceName(s) === d.size && s.kind === layoutOfKind(d.kind))
+    const i = all.findIndex((s) => surfaceName(s) === d.size && s.kind === d.layout)
     const next = i < 0 ? undefined : all.slice(i + 1).find((s) => s.kind === all[i].kind)
     return next ? surfaceName(next) : ''
   }
@@ -178,14 +178,14 @@ export function chosen(form: Form) {
 
 // the surface a stamp that chose a product came out in. null = no product chosen
 function drawnSurface(form: Form, d: Drawn): Surface | null {
-  return (surfacesOf({ ...form, size: 'auto' }) ?? []).find((s) => surfaceName(s) === d.size && s.kind === layoutOfKind(d.kind)) ?? null
+  return (surfacesOf({ ...form, size: 'auto' }) ?? []).find((s) => surfaceName(s) === d.size && s.kind === d.layout) ?? null
 }
 
 // the products THIS drawing (its size, its layout) may be ordered on now: the bodies of its kind and size, or those of
 // the chosen product's surface. cheapest first, the chosen product first
 export function drawnBodies(form: Form, d: Drawn): Body[] {
   if (!chosen(form)) return bodiesFor(form.kind, d.size)
-  return offered(form, d).filter((b) => b.size === d.size && (b.kind ?? layoutOfKind(d.kind)) === layoutOfKind(d.kind))
+  return offered(form, d).filter((b) => b.size === d.size && (b.kind ?? d.layout) === d.layout)
 }
 
 // any form (untrusted) -> clean, drawn in one look and one size, with the products it can be ordered on. a form that
@@ -203,11 +203,13 @@ function stampOf(raw: unknown): Stamp {
   const back = chosen(clean) && d.kind !== clean.kind ? cleanForm({ ...clean, kind: d.kind }) : null
   const form = back && drawForm(back).svg === d.svg ? back : clean
   const { why, remedy } = blockOf(form, d)
-  const frame = d.kind === 'rect' ? rectFramed(form) : null
+  // the frame toggle: a plain rect stamp's (a dater has no frame)
+  const frame = d.kind === 'rect' && d.layout === 'rect' ? rectFramed(form) : null
   const bodies = offered(form, d)
   const types = typesOf(form, d, bodies)
   const styles = stylesOf(form, d)
   const mark = markRow(form, d)
+  const band = d.layout === 'date' ? bandOf(d.size) : null
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -219,11 +221,20 @@ function stampOf(raw: unknown): Stamp {
     ...(types.length ? { types } : {}),
     ...(styles.length ? { styles } : {}),
     ...(mark ? { mark } : {}),
+    ...(band ? { band } : {}),
     hash: drawingHash(d.svg),
     orderable: !why,
     why,
     ...(remedy ? { remedy } : {}),
   }
+}
+
+// a dater's date window as fractions of a stamp of this size ('41x24'): where the card shows a sample date
+function bandOf(size: string): Stamp['band'] | null {
+  const [w, h] = size.split('x').map(Number)
+  if (!(w > 0) || !(h > 0)) return null
+  const b = dateWindow({ w, h })
+  return { x: b.x / w, y: b.y / h, w: b.w / w, h: b.h / h }
 }
 
 // ---- the style row: the same text in another style of its kind ----
@@ -265,13 +276,16 @@ export function restyled(form: unknown, id: unknown): Stamp | null {
 
 // ---- the attached drawing (art.ts): attached, moved, sized, removed - no model call ----
 
+const DATE_PLACES: IconPos[] = ['top', 'bottom']
+
 // the card's row for the attached drawing: where it may stand on the kind it is drawn in (KINDS iconPos, by their Hebrew
 // names) and how big it is. a drawing with no text to stand by is the whole stamp: no places. null = no drawing, or one
 // that is not loaded (the stamp says to attach it again)
 function markRow(form: Form, d: Drawn): StampMark | null {
   if (!form.art || lostArt(form)) return null
   const alone = !structure(form).length && !form.fields.length
-  const places = alone ? [] : KINDS[d.kind].iconPos
+  // a dater sets the mark on a row of its own, over the rows or under them (draw/rect.ts layDate)
+  const places = alone ? [] : d.layout === 'date' ? DATE_PLACES : KINDS[d.kind].iconPos
   const at = places.includes(form.iconPos) ? form.iconPos : places[0]
   return { places: places.map((p) => ({ key: p, label: ICON_POS_LABELS[p], on: p === at })), size: form.iconSize }
 }
@@ -323,21 +337,21 @@ function typeRaw(raw: Record<string, unknown>, key: string): Record<string, unkn
 // the key of the type a stamp is of now: its chosen product's family (in the product's layout), or the product's layout
 // when it has no family; its family (in the layout it came out in); or its kind
 function typeKey(form: Form, d: Drawn): string {
-  const layout = layoutOfKind(d.kind)
+  const layout = d.layout
   const f = form.on ? familyOf(form.on) : form.family ? familyByKey(form.family) : null
   if (f) return familyType(f, layout)
   return form.on ? (productSurface(form.on)?.kind ?? layout) : layout
 }
 
-const KIND_LABEL = (k: Layout) => KINDS[k].label
+const KIND_LABEL = (k: KindLayout) => KINDS[k].label
 
 // a type's name: the kind's; the family's; for a layout of a family of several, the family's and the kind's
 function typeLabel(key: string, fams: ProductFamily[]): string {
-  if ((LAYOUTS as string[]).includes(key)) return KIND_LABEL(key as Layout)
+  if ((LAYOUTS as string[]).includes(key)) return KIND_LABEL(key as KindLayout)
   const [fk, layout] = key.split(':')
   const f = fams.find((x) => x.key === fk)
   if (!f) return key
-  return layout && (LAYOUTS as string[]).includes(layout) ? `${f.label} ${KIND_LABEL(layout as Layout)}` : f.label
+  return layout && (LAYOUTS as string[]).includes(layout) ? `${f.label} ${KIND_LABEL(layout as KindLayout)}` : f.label
 }
 
 // the row "סוג החותמת": the kinds rect, round and square and every family, each listed when the same text draws ok in
@@ -400,11 +414,14 @@ export function resized(form: unknown, size: unknown, kind?: unknown): Stamp | n
   if (!sizeFree(f)) return null
   if (f.on) return null // one size only
   if (f.family) {
-    const k = typeof kind === 'string' && (LAYOUTS as string[]).includes(kind) ? kind : layoutOfKind(f.kind)
+    // the layout of that body's size: one of the family's, else the one the stamp's kind is laid in there
+    const layouts: string[] = familyByKey(f.family) ? familyLayouts(familyByKey(f.family)!) : []
+    const own = layouts.includes(layoutOfKind(f.kind)) ? layoutOfKind(f.kind) : cardDraw(f).layout
+    const k = (typeof kind === 'string' && ([...LAYOUTS, 'date'] as string[]).includes(kind) ? kind : own) as Layout
     const auto = cardDraw(cleanForm({ ...f, size: 'auto' }))
-    if (size === auto.size && k === layoutOfKind(auto.kind)) return toStamp({ ...raw, size: 'auto' })
+    if (size === auto.size && k === auto.layout) return toStamp({ ...raw, size: 'auto' })
     if (!offered(f, cardDraw(f)).some((b) => b.size === size && b.kind === k)) return null
-    return toStamp({ ...raw, size, kind: f.kind === 'status' ? 'status' : k })
+    return toStamp({ ...raw, size, kind: kindOn(k, f.kind) })
   }
   if (size === autoSize(f)) return toStamp({ ...raw, size: 'auto' })
   if (!offered(f, cardDraw(f)).some((b) => b.size === size)) return null

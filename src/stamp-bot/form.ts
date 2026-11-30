@@ -5,7 +5,7 @@
 // the model only picks a template and fills its slots. code sets the lines: the same form is always the same stamp.
 // whatever the model or the browser sends is untrusted - it becomes a Form only through cleanForm
 import { INKS, KINDS, KIND_NAMES, sizeName, type Family, type IconPos, type Ink, type Kind } from './kinds'
-import { drawableProduct, familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from './families'
+import { drawableProduct, familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Surface } from './families'
 import { isIcon } from './icons'
 import { isArtKey } from './art'
 import { quotes } from './norm'
@@ -279,10 +279,10 @@ export function cleanForm(raw: unknown): Form {
   const product = drawableProduct(r.on)
   const at = product && productSurface(product.slug)
   if (product && at) {
-    const status = kind === 'status' && at.kind === 'rect'
+    const status = kind === 'status' && layoutTakes(at.kind, 'status')
     if (status || !d.kind) {
       on = product.slug
-      if (!status) kind = at.kind
+      if (!status) kind = kindOn(at.kind, kind)
     }
   }
   // the family named in words: kept while it exists and has a size for this kind (a status stamp: a rect one). a size
@@ -296,7 +296,7 @@ export function cleanForm(raw: unknown): Form {
     const want = str(d.size ?? r.size, 20)
     const same = fs.filter((s) => surfaceName(s) === want)
     pinned = same.find((s) => s.kind === layoutOfKind(kind)) ?? (same.length === 1 ? same[0] : null)
-    if (pinned && kind !== 'status' && !d.kind) kind = pinned.kind
+    if (pinned && kind !== 'status' && !d.kind) kind = kindOn(pinned.kind, kind)
   }
 
   const def = KINDS[kind]

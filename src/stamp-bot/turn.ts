@@ -31,7 +31,7 @@ import { unprintable } from './glyphs'
 import { quotes } from './norm'
 import { isIcon } from './icons'
 import { INKS, KINDS, KIND_NAMES, sizeName } from './kinds'
-import { familyByKey, familyOf, familySurfaces, layoutOfKind, productSurface, surfaceName } from './families'
+import { familyByKey, familyOf, familySurfaces, kindOn, layoutTakes, productSurface, surfaceName } from './families'
 import { extractRequest, HISTORY, LOOK_KEYS, placeRequest, type Extracted, type Placed, type Said } from './prompt'
 
 export type Outcome = 'ok' | 'look' | 'chat' | 'none' | 'unread'
@@ -203,11 +203,12 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
     // another kind than the stamp is drawn in lets the chosen product and the family go: the customer asked for that
     // kind in words. a product or a family that comes with this very message (a new stamp, a family named now) stays
     // when it has a size of that kind
-    const kindNow = prev?.kind ?? (raw.on ? productSurface(raw.on)?.kind : undefined)
+    const at = raw.on ? productSurface(raw.on) : null
+    const kindNow = prev?.kind ?? (at ? kindOn(at.kind, 'rect') : undefined)
     if (raw.on && (kindNow ?? asked) !== asked) raw.on = ''
     if (raw.family) {
       const fam = familyByKey(raw.family)
-      const has = !!fam && familySurfaces(fam, asked).some((s) => s.kind === layoutOfKind(asked))
+      const has = !!fam && familySurfaces(fam, asked).some((s) => layoutTakes(s.kind, asked))
       const fresh = !prev || (named && raw.family !== prev.family)
       if (fresh ? !has : prev?.kind !== asked) raw.family = ''
     }

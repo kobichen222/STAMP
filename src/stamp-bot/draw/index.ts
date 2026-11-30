@@ -5,21 +5,30 @@
 // never a live setting: the same form is always the same stamp. a form that chose a product walks that product's surface, or its family's (families.ts)
 import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
-import { familyByKey, familySurfaces, layoutOfKind, productSurface, surfaceName, type Surface } from '../families'
+import { familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Layout, type Surface } from '../families'
 import { minFont, readable, sheet, type Laid, type Shape } from './kit'
 import { ART_LOST, lostArt } from '../art'
-import { RECT } from './rect'
+import { DATE, RECT } from './rect'
 import { ROUND } from './seal'
 import { SQUARE, STATUS } from './plain'
 
 export const SHAPES: Record<Kind, Shape> = { rect: RECT, round: ROUND, square: SQUARE, status: STATUS }
 
-// kind = the kind it was drawn as: the form's own, or the layout of the chosen product's (or family's) surface
-export type Drawn = { svg: string; size: string; look: string; warn: string; ok: boolean; kind: Kind }
+// the shape a form of this kind is laid with on a surface of this layout: its kind's own, or the dater's layout (a rect
+// or a status form around the date window: rect.ts DATE)
+export function shapeAt(kind: Kind, layout: Layout): Shape {
+  return layout === 'date' ? DATE : SHAPES[kind]
+}
 
-// the text laid in this size holds: no more than `rows` rows, every letter readable on it (kit.ts readable)
-export function fits(laid: Laid | null, kind: Kind, size: StampSize, rows = size.lines): laid is Laid {
-  return !!laid && laid.rows <= rows && readable(laid, minFont(kind, size))
+// kind = the kind it was drawn as: the form's own, or the kind laid on the chosen product's (or family's) surface.
+// layout = the layout it was laid in: its kind's own, or the surface's ('date' = around a dater's window). what the
+// drawing may be ordered on is decided by it (order.ts orderableOn)
+export type Drawn = { svg: string; size: string; look: string; warn: string; ok: boolean; kind: Kind; layout: Layout }
+
+// the text laid in this size holds: no more than `rows` rows, every letter readable on it (kit.ts readable). band =
+// laid around a dater's window: the floor of the dater's production profile
+export function fits(laid: Laid | null, kind: Kind, size: StampSize, rows = size.lines, band = false): laid is Laid {
+  return !!laid && laid.rows <= rows && readable(laid, minFont(kind, size, band))
 }
 
 function title(blocks: Block[], form: Form) {
@@ -34,10 +43,11 @@ type Pick = { laid: Laid; size: StampSize; ok: boolean }
 // as always
 let lays: Map<string, Laid | null> | null = null
 
-function layOne(form: Form, blocks: Block[], size: StampSize, look: string): Laid | null {
-  if (!lays) return SHAPES[form.kind].lay(form, blocks, size, look)
-  const key = JSON.stringify([{ ...form, size: '', look: '', on: '', family: '' }, size.w, size.h, size.lines, size.easy, look])
-  if (!lays.has(key)) lays.set(key, SHAPES[form.kind].lay(form, blocks, size, look))
+function layOne(form: Form, blocks: Block[], size: StampSize, look: string, layout: Layout = layoutOfKind(form.kind)): Laid | null {
+  const shape = shapeAt(form.kind, layout)
+  if (!lays) return shape.lay(form, blocks, size, look)
+  const key = JSON.stringify([{ ...form, size: '', look: '', on: '', family: '' }, size.w, size.h, size.lines, size.easy, look, layout])
+  if (!lays.has(key)) lays.set(key, shape.lay(form, blocks, size, look))
   return lays.get(key)!
 }
 
@@ -82,7 +92,7 @@ function inLook(form: Form, blocks: Block[], look: string): Pick | null {
 function drawn(form: Form, blocks: Block[], look: string, p: Pick): Drawn {
   const chosen = form.size !== 'auto' && KINDS[form.kind].sizes.some((s) => sizeName(s) === form.size)
   const warn = p.ok ? '' : chosen ? 'הטקסט צפוף מדי למידה הזו. כדאי לבחור מידה גדולה יותר או לקצר' : 'יש יותר מדי טקסט לחותמת מהסוג הזה. כדאי לקצר או להוריד שורה'
-  return { svg: sheet(form, p.size, title(blocks, form), p.laid.body), size: sizeName(p.size), look, warn, ok: p.ok, kind: form.kind }
+  return { svg: sheet(form, p.size, title(blocks, form), p.laid.body), size: sizeName(p.size), look, warn, ok: p.ok, kind: form.kind, layout: layoutOfKind(form.kind) }
 }
 
 // the looks of the form's kind in the order they are tried: the asked one (or the default), then the others
@@ -118,7 +128,7 @@ function drawAny(form: Form): Drawn {
   }
   if (first) return first
   const size = KINDS[form.kind].sizes[0]
-  return { svg: sheet(form, size, title(blocks, form), ''), size: sizeName(size), look: looksOf(form)[0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: form.kind }
+  return { svg: sheet(form, size, title(blocks, form), ''), size: sizeName(size), look: looksOf(form)[0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: form.kind, layout: layoutOfKind(form.kind) }
 }
 
 // ---- a chosen product ----
@@ -134,16 +144,17 @@ export function surfacesOf(form: Form): Surface[] | null {
   if (!fam) return null
   const all = familySurfaces(fam, form.kind)
   if (!all.length) return null
-  const pinned = all.filter((s) => surfaceName(s) === form.size && s.kind === layoutOfKind(form.kind))
+  const pinned = all.filter((s) => surfaceName(s) === form.size && layoutTakes(s.kind, form.kind))
   return pinned.length ? pinned : all
 }
 
-// the form as it is laid on one surface: of that surface's kind (a status stamp stays status on a rect one), its icon
-// place and frame toggle kept when that kind takes them
+// the form as it is laid on one surface: of the kind laid there (a status stamp stays status on a rect one or a dater,
+// any other form is rect on a dater), its icon place kept when that kind takes it, its frame toggle when the surface
+// is a plain rect one (a dater has no frame)
 function formAt(form: Form, s: Surface): Form {
-  const kind: Kind = form.kind === 'status' && s.kind === 'rect' ? 'status' : s.kind
+  const kind = kindOn(s.kind, form.kind)
   const def = KINDS[kind]
-  return { ...form, kind, iconPos: def.iconPos.includes(form.iconPos) ? form.iconPos : def.iconPos[0], frame: kind === 'rect' ? form.frame : '' }
+  return { ...form, kind, iconPos: def.iconPos.includes(form.iconPos) ? form.iconPos : def.iconPos[0], frame: kind === 'rect' && s.kind === 'rect' ? form.frame : '' }
 }
 
 // the surfaces walked as the automatic walk walks a kind's sizes: small to big by the rows the product pages promise
@@ -157,13 +168,13 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
   const memo = new Map<string, Laid | null>()
   const lay = (j: number, look: string) => {
     const key = `${j}:${look}`
-    if (!memo.has(key)) memo.set(key, layOne(at[j].f, blocks, at[j].s.size, look))
+    if (!memo.has(key)) memo.set(key, layOne(at[j].f, blocks, at[j].s.size, look, at[j].s.kind))
     return memo.get(key)!
   }
   const out = (j: number, look: string, laid: Laid, ok: boolean): Drawn => {
     const { s, f } = at[j]
     const warn = ok ? '' : surfaces.length === 1 ? 'הטקסט צפוף מדי למידה הזו. כדאי לבחור סוג אחר או לקצר' : 'יש יותר מדי טקסט לחותמת מהסוג הזה. כדאי לקצר או להוריד שורה'
-    return { svg: sheet(f, s.size, title(blocks, form), laid.body), size: sizeName(s.size), look, warn, ok, kind: f.kind }
+    return { svg: sheet(f, s.size, title(blocks, form), laid.body), size: sizeName(s.size), look, warn, ok, kind: f.kind, layout: s.kind }
   }
   let first: Drawn | null = null
   const depth = Math.min(passes, Math.max(...looks.map((l) => l.length)))
@@ -173,7 +184,7 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
         const look = looks[j][i]
         if (look === undefined) continue
         const l = lay(j, look)
-        if (fits(l, at[j].f.kind, at[j].s.size, at[j].s.size[rule])) return out(j, look, l, true)
+        if (fits(l, at[j].f.kind, at[j].s.size, at[j].s.size[rule], at[j].s.kind === 'date')) return out(j, look, l, true)
       }
     }
     if (first) continue
@@ -188,7 +199,7 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
   }
   if (first) return first
   const { s, f } = at[0]
-  return { svg: sheet(f, s.size, title(blocks, form), ''), size: sizeName(s.size), look: looks[0][0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: f.kind }
+  return { svg: sheet(f, s.size, title(blocks, form), ''), size: sizeName(s.size), look: looks[0][0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: f.kind, layout: s.kind }
 }
 
 // the surfaces of a form that chose a product the text fits in by the hard rule, small to big: those where the form

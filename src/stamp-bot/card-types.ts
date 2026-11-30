@@ -4,7 +4,8 @@ import type { Design } from '@/designer/types'
 
 // one body the customer can order the stamp on: a catalog product whose stamp area is `size`
 // short = the name on the card's chip, size = '38x14'. kind = the layout of that size ('rect' | 'round' | 'square'),
-// set on the products of a family (stamp-bot/families.ts), whose sizes may be of several layouts; unset = the stamp's kind
+// set on the products of a family (stamp-bot/families.ts), whose sizes may be of several layouts ('date' = a dater's);
+// unset = the stamp's kind
 export type Body = { slug: string; title: string; short: string; price: number; size: string; kind?: string }
 
 // one entry of the card's row "סוג החותמת" (card.ts typesOf): a kind ('rect' | 'round' | 'square'), a product family
@@ -41,6 +42,10 @@ export type Stamp = {
   // the attached drawing, when the stamp has one and it is loaded. missing = none (or one that was not found: then the
   // stamp is not orderable and its remedy says to attach it again)
   mark?: StampMark
+  // a dater's date window, as fractions of the stamp's width and height (x, y from its left and top edges): the card shows
+  // a sample date there on screen only - it is never part of `svg`, which is hashed and becomes the production drawing.
+  // missing = not a dater. its presence also says the stamp stands on a dater's body (Body.kind 'date')
+  band?: { x: number; y: number; w: number; h: number }
   hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise

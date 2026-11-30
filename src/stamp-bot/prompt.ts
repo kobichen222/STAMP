@@ -139,9 +139,12 @@ export function extractSystem(looks: Looks): string {
     ? `the style: the same lines in the same order and arrangement, with other proportions. One of the styles of the kind, by id:\n${indent(lookRows)}\n  "" = the default style of the kind. The other kinds have one style - never set it for them`
     : 'no styles today - never set it'
   const icons = ICON_NAMES.map((n) => `${n} (${ICONS[n].label})`).join(', ')
-  // the product families of the catalog as it is now: key, name, the products in it
+  // the product families of the catalog as it is now: key, the name the shop calls it by, the products in it.
+  // the catalog category's own name is used when it holds the label and says more ("חותמת תאריך / תאריכון"); a
+  // category name that is another phrase ("חותמות גומי מלבניות" for PRINT S) would read as any rectangular stamp
   const fams = families()
-  const familyList = fams.length ? indent(fams.map((f) => `${f.key} (${f.label}): ${f.titles.join(', ')}`)) : '  none today - never set it'
+  const familyNames = (f: (typeof fams)[number]) => (f.name.includes(f.label) ? f.name : f.label)
+  const familyList = fams.length ? indent(fams.map((f) => `${f.key} (${familyNames(f)}): ${f.titles.join(', ')}`)) : '  none today - never set it'
 
   return `You read one message of a customer of a rubber stamp shop (חותמות). The customer writes in Hebrew.
 You do NOT design the stamp and you do NOT decide what kind of stamp it is. You write down what is written ON the stamp, in the customer's own words, and which parts of its look the customer asked to change. The shop's software does everything else.
