@@ -2,13 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { formatPrice } from '@/lib/format';
 import type { PricingRules } from '@/lib/pricing';
 import type { Stamp } from '@/stamp-bot/card-types';
 import type { Msg } from '@/stamp-bot/form';
 import { enterSends } from './stamp-box-logic';
-import { ART_ACCEPT, ATTACH_LABEL, cardTotal, confirmLabel, drawnHere, fixPlaceholder, sampleDate } from './stamp-card-logic';
-import { StampOptions, StampOptionsSkeleton, StampTypes } from './StampOptions';
+import { ART_ACCEPT, ATTACH_LABEL, confirmLabel, drawnHere, fixPlaceholder, sampleDate } from './stamp-card-logic';
+import { StampLooks, StampOptions, StampOptionsSkeleton, StampTypes } from './StampOptions';
 
 // a remedy button under the reason of a stamp that cannot be ordered: a quiet outlined pill, phone-size when tapped
 const REMEDY =
@@ -61,9 +60,27 @@ function DateSample({ stamp, className }: { stamp: Stamp; className: string }) {
   );
 }
 
-function sizeLabel(s: Stamp) {
-  const [w, h] = s.size.split('x');
-  return s.kind === 'round' ? `עגול ${w} מ״מ` : `${w}×${h} מ״מ`;
+/**
+ * The stamp at its own proportions, as large as its box lets it be with room for its size on two edges: the width under
+ * it and the height beside it (a round one: its diameter under it). The box around is a size container (cqw, cqh).
+ */
+function StampFigure({ stamp, faded }: { stamp: Stamp; faded: boolean }) {
+  const [w, h] = stamp.size.split('x').map(Number);
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stamp.svg);
+  const fade = `transition ${faded ? 'opacity-40' : ''}`;
+  if (!(w > 0) || !(h > 0)) return <img src={src} alt="החותמת שלכם" className={`absolute inset-0 h-full w-full object-contain p-4 ${fade}`} />;
+  const round = stamp.kind === 'round';
+  const edge = 'pointer-events-none absolute text-xs leading-[18px] whitespace-nowrap text-muted tabular-nums';
+  return (
+    <div className="absolute inset-0 flex items-center justify-center">
+      <div className="relative" style={{ aspectRatio: `${w} / ${h}`, width: `min(100cqw - 5rem, (100cqh - 4.5rem) * ${w / h})` }}>
+        <img src={src} alt="החותמת שלכם" className={`absolute inset-0 h-full w-full ${fade}`} />
+        {stamp.band && <DateSample stamp={stamp} className={`absolute inset-0 h-full w-full ${fade}`} />}
+        <span className={`${edge} inset-x-0 top-full mt-1.5 text-center`}>{round ? `קוטר ${w} מ״מ` : `${w} מ״מ`}</span>
+        {!round && <span className={`${edge} inset-y-0 start-full ms-1.5 flex items-center [writing-mode:vertical-rl]`}>{h} מ״מ</span>}
+      </div>
+    </div>
+  );
 }
 
 export function StampCard({
@@ -114,8 +131,6 @@ export function StampCard({
   const wantFocus = useRef(false);
   const fixOpen = card.panel === 'fix';
   const { stamp } = card;
-  const body = stamp?.bodies.find((b) => b.slug === card.body);
-  const total = cardTotal(card, rules);
   const blocked = stamp != null && !stamp.orderable;
   // The bot often says the same thing as `why`; print it once.
   const reply = blocked && card.reply.trim() === stamp?.why.trim() ? '' : card.reply;
@@ -146,10 +161,11 @@ export function StampCard({
     onFix(t);
   }
 
-  // Desktop: a low, wide card once the stamp is ready - a narrow fixed stamp column (line, stamp, messages, actions)
-  // on the right (first in RTL), the options filling the rest on the left. Both columns stretch to one height, set by
-  // the options; the stamp takes what is left. Phones: one column; the stamp column dissolves (display: contents)
-  // so `order` puts the options under the messages, and the fix form and actions after them.
+  // Desktop: once the stamp is ready the stamp column (stamp, what changes the drawing, messages, actions) takes more
+  // than half the card on the right (first in RTL), and the product side (model, ink, quantity, price) the rest on the
+  // left. Both columns stretch to one height; the stamp takes what is left in its column. Phones: one column; the stamp
+  // column dissolves (display: contents) so `order` puts the options under the messages, and the fix form and actions
+  // after them.
   // A first stamp still being made has the same shape, in grey (skeleton), so nothing jumps when it arrives.
   const wide = stamp != null && !blocked;
   // a stamp being brought back (inking with no stamp yet) has the same static skeleton
@@ -160,51 +176,24 @@ export function StampCard({
     <li
       id={domId}
       aria-busy={card.busy || skeleton}
-      className={`card flex flex-col p-4 ${grid ? 'sm:grid sm:grid-cols-[220px_minmax(0,1fr)] sm:items-stretch sm:gap-5' : ''}`}
+      className={`card flex flex-col p-4 ${grid ? 'sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] sm:items-stretch sm:gap-6' : ''}`}
     >
       <div className="contents sm:flex sm:min-h-0 sm:flex-col">
-        {wide && (
-          <p className="mb-1.5 text-xs leading-[18px] text-ink">
-            {body ? (
-              <>
-                {body.short} · {sizeLabel(stamp)}
-                {card.qty > 1 && ` · ${card.qty} יח׳`} · <span className="font-semibold tabular-nums">{formatPrice(total)}</span>
-              </>
-            ) : (
-              <span className="text-muted">המידה הזו לא זמינה כרגע</span>
-            )}
-          </p>
-        )}
-        {skeleton && (
-          <div aria-hidden="true" className={`mb-1.5 flex h-[18px] items-center ${pulse}`}>
-            <div className="h-2.5 w-36 rounded-full bg-line/40" />
-          </div>
-        )}
-
         {(stamp || skeleton) && (
-          // The image sits absolutely so it never sets the card's height; beside the options the box takes what is left.
+          // The box never takes its height from the stamp: 3:2 of the width on phones, and beside the options what the
+          // column leaves. It measures itself as a container, and the stamp is fitted inside it at its own proportions.
           <div
-            className={`relative aspect-[3/2] rounded-xl bg-[#fdfcf8] ${grid ? 'sm:aspect-auto sm:min-h-[72px] sm:flex-1' : ''}`}
+            className={`relative aspect-[3/2] rounded-xl bg-[#fdfcf8] ${grid ? 'sm:aspect-auto sm:min-h-[240px] sm:flex-1' : ''}`}
+            style={{ containerType: 'size' }}
           >
             {stamp ? (
-              <>
-                <img
-                  src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stamp.svg)}
-                  alt="החותמת שלכם"
-                  className={`absolute inset-0 h-full w-full object-contain p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
-                />
-                {stamp.band && (
-                  <DateSample
-                    stamp={stamp}
-                    className={`absolute inset-0 h-full w-full p-4 transition ${wide ? 'sm:p-3' : ''} ${card.busy || card.inking ? 'opacity-40' : ''}`}
-                  />
-                )}
-              </>
+              <StampFigure stamp={stamp} faded={still} />
             ) : (
               <div aria-hidden="true" className={`absolute inset-4 rounded-lg bg-line/40 ${pulse}`} />
             )}
           </div>
         )}
+        {wide && <StampLooks stamp={stamp} busy={still} onStyle={onStyle} onMark={onMark} />}
 
         {stamp && blocked && <p className="mt-1.5 text-sm text-ink">{stamp.why}</p>}
         {/* The remedy that needs no writing (not status text): confirm the number(s), or the next size up. */}
@@ -354,8 +343,6 @@ export function StampCard({
           onInk={onInk}
           onFrame={onFrame}
           onType={onType}
-          onStyle={onStyle}
-          onMark={onMark}
           fixedQty={fixedQty}
         />
       )}
