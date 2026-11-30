@@ -10,7 +10,7 @@ import { bodiesFor } from '../bodies'
 import { blockOf, drawnBodies, rawForm } from '../card'
 import { SHAPES, drawForm, shapeAt, surfacesOf } from '../draw'
 import type { Layout } from '../families'
-import { MIN_CAP, U, minFont, type Laid } from '../draw/kit'
+import { IDEAL_CAP, MIN_CAP, U, minFont, roomy, type Laid } from '../draw/kit'
 import { LIMITS, WRITTEN, asks, badIds, cleanForm, getTemplate, str, structure, type Block, type Form, type TailPart } from '../form'
 import { clean, traced, unprintable, type TracedLine } from '../glyphs'
 import { KINDS, sizeName, type StampSize } from '../kinds'
@@ -20,6 +20,7 @@ import type { Flag, FlagLevel, LineInfo, Report, SizeTry } from './types'
 const r3 = (v: number) => +v.toFixed(3)
 const f2 = (v: number) => v.toFixed(2)
 const MIN_CAP_MM = MIN_CAP / U
+const IDEAL_CAP_MM = IDEAL_CAP / U
 
 const ORDER: Record<FlagLevel, number> = { error: 0, warn: 1, info: 2 }
 // errors first, then warns, then infos. stable inside a level
@@ -29,29 +30,28 @@ export function sortFlags(flags: Flag[]): Flag[] {
 
 // ---- the size walk ----
 
-// one size laid in one look, and the engine's own tests on it (draw/index.ts fits): the hard one (rows <= lines,
-// every letter readable) and the one size 'auto' adds (rows <= easy, what the product page promises)
+// one size laid in one look, and the engine's own tests on it: what the size holds (draw/index.ts fits - every letter
+// readable) and what size 'auto' looks for (kit.ts roomy - the smallest letter at its ideal height)
 function trySize(form: Form, blocks: Block[], size: StampSize, look: string, layout: Layout): { t: SizeTry; laid: Laid | null } {
   const laid = shapeAt(form.kind, layout).lay(form, blocks, size, look)
   const name = sizeName(size)
   const bodies = bodiesFor(form.kind, name).map((b) => b.short)
-  const base = { size: name, w: size.w, h: size.h, maxRows: size.lines, easy: size.easy, bodies }
-  if (!laid) return { t: { ...base, rows: 0, capMm: 0, fits: false, why: 'המראה הזה לא יכול להחזיק את מבנה הטקסט באף מידה.' }, laid }
+  const base = { size: name, w: size.w, h: size.h, bodies }
+  if (!laid) return { t: { ...base, rows: 0, capMm: 0, fits: false, ideal: false, why: 'המראה הזה לא יכול להחזיק את מבנה הטקסט באף מידה.' }, laid }
   const capMm = Number.isFinite(laid.cap) ? r3(laid.cap / U) : 0 // Infinity = no text at all (an icon alone)
   const floor = minFont(form.kind, size, layout === 'date')
-  const manyRows = laid.rows > size.lines
   const tiny = !(laid.cap >= MIN_CAP - 0.01)
   const thin = !(laid.font >= floor - 0.01)
-  const over = !manyRows && laid.rows > size.easy
+  const fits = !tiny && !thin && !laid.short
+  const ideal = fits && roomy(laid)
   const why = [
-    manyRows ? `הטקסט תופס ${laid.rows} שורות, והמידה מחזיקה עד ${size.lines}.` : '',
     tiny ? `האות הקטנה יוצאת ${f2(capMm)} מ"מ, פחות מהמינימום ${MIN_CAP_MM} מ"מ.` : '',
     thin ? `הגופן הקטן יוצא ${f2(pt(laid.font))}pt, פחות מהמינימום ${f2(pt(floor))}pt למידה הזו.` : '',
-    over ? `הטקסט תופס ${laid.rows} שורות ודף המוצר מבטיח עד ${size.easy}: המידה מותרת אם הלקוח בוחר בה, ובלי מידה קבועה הבוט עובר למידה הבאה.` : '',
+    fits && !ideal ? `האות הקטנה יוצאת ${f2(capMm)} מ"מ, פחות מהאידיאלי ${IDEAL_CAP_MM} מ"מ: המידה מוצעת ללקוח, ובלי מידה קבועה הבוט לוקח את המידה הראשונה שמגיעה לאידיאלי.` : '',
   ]
     .filter(Boolean)
     .join(' ')
-  return { t: { ...base, rows: laid.rows, capMm, fits: !manyRows && !tiny && !thin, why }, laid }
+  return { t: { ...base, rows: laid.rows, capMm, fits, ideal, why }, laid }
 }
 
 // a font size in svg units -> points
@@ -237,11 +237,6 @@ export function inspect(input: unknown): Report {
   }
   if (marginMm !== null && marginMm < profile.safeMargin - 0.05) {
     flag('margin', 'warn', `הדיו מגיע ${f2(marginMm)} מ"מ מהקצה, פחות מ-${profile.safeMargin} מ"מ שוליים שהמידה הזו דורשת.`)
-  }
-  // the product page's promise is the size's easy: 'auto' never comes out above it, so this is a size the customer
-  // chose, which the drawer allows up to its lines
-  if (laid && laid.rows > size.easy) {
-    flag('rows-over-catalog', 'warn', `החותמת תופסת ${laid.rows} שורות, ודף המוצר במידה ${d.size} מבטיח עד ${size.easy} (מותר עד ${size.lines} כשהלקוח בוחר במידה הזו).`)
   }
 
   return {

@@ -11,6 +11,10 @@ import { qrEncode, type QrCode } from '../qr'
 
 export const U = 10 // svg units per mm
 export const MIN_CAP = 1.5 * U // the height of a letter of a 7pt font - lower than that does not come out readable
+// the letter height a stamp comes out with when the customer chose no size: the walk takes the first size whose
+// smallest letter is at least this high (index.ts), and every size the text is readable in is offered beside it.
+// 1.8 mm is Yehuda's number (2026-12-01). it replaced every row rule: no size has a number of rows of its own
+export const IDEAL_CAP = 1.8 * U
 // the thinnest line the laser files take: 0.2 mm. every stroke the shapes draw is at least this wide as it lands on the stamp
 export const MIN_STROKE = 2
 
@@ -32,6 +36,18 @@ export function minFont(kind: Kind, size: StampSize, band = false) {
 // the size walk and the workshop
 export function readable(t: { cap: number; font: number; short?: boolean }, floor: number) {
   return !t.short && t.cap >= MIN_CAP - 0.01 && t.font >= floor - 0.01
+}
+
+// the smallest letter is at its ideal height at least (IDEAL_CAP): the size a stamp comes out in by itself
+export function roomy(t: { cap: number }) {
+  return t.cap >= IDEAL_CAP - 0.01
+}
+
+// more rows than this never stand readably in an area this high: a row takes at least a readable letter and a gap.
+// it only stops the breaking of rows early (breakToFit) - an upper bound worked out from the letter rule, not a number
+// of rows a size has: the readable test decides below it
+export function mostRows(H: number) {
+  return Math.max(1, Math.floor(H / (MIN_CAP * 1.3)))
 }
 
 // the font size a row of text is at least set at to be readable: its letters (hebrew ones, or its digits and capitals

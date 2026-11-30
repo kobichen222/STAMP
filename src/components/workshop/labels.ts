@@ -16,7 +16,6 @@ export const FLAG_NAMES: Record<FlagCode, string> = {
   refused: 'לא נוצרה חותמת',
   'small-letter': 'אות קטנה מדי',
   margin: 'קרוב מדי לשוליים',
-  'rows-over-catalog': 'יותר שורות מהמובטח',
 };
 
 export const LEVEL_NAMES: Record<FlagLevel, string> = { error: 'תקלה', warn: 'אזהרה', info: 'לידיעה' };

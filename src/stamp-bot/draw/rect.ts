@@ -8,7 +8,7 @@ import type { Design } from '@/designer/types'
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, QR_EDGE, U, bigEnough, breakLine, breakToFit, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { MIN_CAP, MIN_STROKE, QR_EDGE, U, bigEnough, breakLine, breakToFit, floorFont, ink, markOf, minFont, mostRows, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { RECT_STYLES, STYLES, type Pair, type RectStyle } from './styles'
 
 type Weight = 'regular' | 'bold' | 'black'
@@ -331,25 +331,27 @@ export function rectFramed(form: Form) {
 
 // the blocks laid into a stamp of this size in this style (an unknown id = the default), with the letter heights the
 // layout set them at. RECT.lay is this, without the measures. date = laid around a dater's date window (layDate): no
-// frame, the floor of the dater's production profile, and no more rows than the two areas could ever hold readably
+// frame, and the floor of the dater's production profile. no size has a number of rows of its own: the readable test
+// alone says what it holds, and `lines` (the rows the text area could ever hold readably, kit.ts mostRows) only stops
+// the breaking of rows early
 export function layRect(form: Form, blocks: Block[], size: StampSize, look: string, date = false): RectLay {
   const s = RECT_STYLES.find((x) => x.id === look) ?? RECT_STYLES[0]
   const f = date ? { ...form, frame: '' as const } : form
   const floor = minFont(f.kind, size, date)
-  const lines = date ? Math.min(size.lines, dateRows(f, size)) : size.lines
+  const lines = date ? dateRows(f, size) : mostRows(frameOf(f, size).area.H)
   const lay = (texts: string[][]) => (date ? layDate : layOnce)(f, blocks, size, s, texts, floor)
   const fits = (laid: Laid) => laid.rows <= lines && readable(laid, floor)
   // a dater whose rows are too many for the height of its areas even at any width: breaking a row only adds one
   if (date && !readable(layDate(f, blocks, size, s, blocks.map((b) => [b.text]), floor, true), floor)) return lay(blocks.map((b) => [b.text]))
   const got = settle(f, blocks, size, floor, lay, fits, lines)
-  return s.grow && fits(got) ? grown(blocks, size, floor, lay, got) : got
+  return s.grow && fits(got) ? grown(blocks, floor, lay, got) : got
 }
 
 // the rows as they hold: each block on one row; a head too long for one readable row on two; then a row of any class
 // still too long broken into as many rows as it needs, never past `lines`
 function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, fits: (l: Laid) => boolean, lines: number): RectLay {
   const one = lay(blocks.map((b) => [b.text]))
-  // breaking only ever adds rows: past the size's rows already, nothing below can fit
+  // breaking only ever adds rows: past the rows the area could ever hold (lines) already, nothing below can fit
   if (fits(one) || one.rows > lines) return one
   // a head too long for one readable row goes on two, before anything gets smaller than readable
   const head = blocks.find((b) => b.slot === 'head')
@@ -371,9 +373,8 @@ function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay
 
 // a style that grows its details: a detail row (slots id, contact, extra) is broken into one more row while that makes
 // the smallest detail letter at least GROW taller, at most GROW_STEPS times, each step taking the row that gains the
-// most. the rows stay within what the size's product pages promise (easy), so the size the walk picks never moves for
-// it, and the stamp stays readable
-function grown(blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, base: RectLay): RectLay {
+// most. the stamp stays readable
+function grown(blocks: Block[], floor: number, lay: (texts: string[][]) => RectLay, base: RectLay): RectLay {
   let best = base
   for (let step = 0; step < GROW_STEPS; step++) {
     let pick: RectLay | null = null
@@ -382,7 +383,7 @@ function grown(blocks: Block[], size: StampSize, floor: number, lay: (texts: str
       const more = breakLine(blocks[i], best.texts[i].length + 1)
       if (!more) continue
       const l = lay(best.texts.map((t, j) => (j === i ? more : t)))
-      if (l.rows > size.easy || !readable(l, floor)) continue
+      if (!readable(l, floor)) continue
       if (l.detail >= best.detail * GROW && (!pick || l.detail > pick.detail)) pick = l
     }
     if (!pick) break
@@ -430,7 +431,7 @@ function dateAreas(form: Form, size: StampSize): [Area, Area] {
 // more rows than this never fit a dater readably: a row takes at least a readable letter and a gap, so the rows are
 // never broken past it (an upper bound - the readable test decides below it)
 function dateRows(form: Form, size: StampSize) {
-  return dateAreas(form, size).reduce((n, a) => n + Math.max(1, Math.floor(a.H / (MIN_CAP * 1.3))), 0)
+  return dateAreas(form, size).reduce((n, a) => n + mostRows(a.H), 0)
 }
 
 // rows from..to of a laid column, as a column of their own: the same sizes, the gaps between them, their own ink over

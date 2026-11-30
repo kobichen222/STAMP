@@ -23,10 +23,9 @@ export type FlagCode =
   | 'refused' // a turn only: the bot made no stamp (outcome none / unread)
   | 'small-letter' // a line set under the minimum font size of the site's production profile for this size
   | 'margin' // ink closer to the edge of the imprint than the safe margin of the site's production profile
-  | 'rows-over-catalog' // more rows of text than the product page of this size promises (StampSize.easy): a size the customer chose, not the default
 
 // error = the imprint is wrong, or cannot be ordered. warn = it can be ordered, but it breaks a rule the site itself
-// states (the production profile, the product page). info = worth seeing, not a fault
+// states (the production profile). info = worth seeing, not a fault
 export type FlagLevel = 'error' | 'warn' | 'info'
 // text: one short Hebrew sentence for the owner, with the numbers in it (which line, how many mm, which characters)
 export type Flag = { code: FlagCode; level: FlagLevel; text: string }
@@ -38,12 +37,11 @@ export type SizeTry = {
   size: string // '47x18'
   w: number // mm
   h: number // mm
-  maxRows: number // the most rows this size may hold (kinds.ts StampSize.lines): the allowed
-  easy: number // the rows its product pages promise (StampSize.easy): size 'auto' takes a size only when the text fits in these
   rows: number // the rows this text takes in it
   capMm: number // the height of the smallest letter, mm
-  fits: boolean // rows <= maxRows and every letter readable (the smallest letter and the size's minimum font) - the engine's own hard test
-  why: string // one short Hebrew sentence: why it does not fit (too many rows, letters too small), or why 'auto' passes over it although it fits (more rows than its product page promises). '' = nothing to say
+  fits: boolean // every letter readable (the smallest letter and the size's minimum font) - the engine's own test of what a size holds
+  ideal: boolean // it fits and its smallest letter is at the ideal height (draw/kit.ts IDEAL_CAP): size 'auto' takes the first such size
+  why: string // one short Hebrew sentence: why it does not fit (letters too small), or why 'auto' passes over it although it fits (letters under the ideal height). '' = nothing to say
   bodies: string[] // the short names of the visible products of this size, [] = none
 }
 

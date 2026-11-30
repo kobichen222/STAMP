@@ -4,7 +4,7 @@
 // one style each): the square in a single frame, the status stamp in a double one
 import type { StampSize } from '../kinds'
 import type { Block, Form } from '../form'
-import { MIN_STROKE, QR_EDGE, U, bigEnough, ink, markOf, minFont, n, readable, type Laid, type Mark, type Shape } from './kit'
+import { MIN_STROKE, QR_EDGE, U, bigEnough, ink, markOf, minFont, mostRows, n, readable, type Laid, type Mark, type Shape } from './kit'
 import { BORDERS, ISIZE, MARGIN, bestSplit, fieldItem, iconItem, stack, textItem, type Item, type Sizes, type Text, type Tried } from './seal'
 import { STYLES, type StyleInfo } from './styles'
 
@@ -91,7 +91,7 @@ function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean):
         const st = stack(items, cx, cy, room, H * part.cap, part.air, H / 2)
         return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
       }
-      const got = bestSplit(form, texts, sizes, minFont(form.kind, size), size.lines, W, lay)
+      const got = bestSplit(form, texts, sizes, minFont(form.kind, size), mostRows(H), W, lay)
       return { body: body + got.body, cap: got.cap, font: got.font, rows: got.rows }
     },
   }
@@ -131,7 +131,7 @@ function layQr(form: Form, texts: Text[], size: StampSize, mark: Mark, sizes: Si
       const st = stack(items, (x0 + x1) / 2, (y0 + y1) / 2, room, maxCap, part.air, H / 2)
       return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
     }
-    const got = bestSplit(form, texts, sizes, floor, size.lines, W, lay)
+    const got = bestSplit(form, texts, sizes, floor, mostRows(H), W, lay)
     return { ...got, body: code + got.body }
   }
   if (w > h) {
@@ -149,7 +149,7 @@ function layQr(form: Form, texts: Text[], size: StampSize, mark: Mark, sizes: Si
     return withText(code, inset, w - inset, bottom ? inset : e + s + q, bottom ? h - e - s - q : h - inset)
   }
   if (!bigEnough(mark, most)) return { ...at(most), short: true }
-  const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+  const fits = (l: Laid) => readable(l, floor)
   const least = mark.fit(mark.min, mark.min)
   const start = Math.max(mark.fit(most, (h - 2 * e) * QR_SHARE), least)
   const big = at(start)

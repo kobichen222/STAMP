@@ -3,7 +3,7 @@
 // everything here is read from the catalog at call time (getProduct / visibleProducts: the admin's hidden and added
 // products included), never from a hand-written list. kinds.ts and bodies.ts stay static: this file is the only place
 // the drawing of a form reads the live catalog, and only for a form that chose a product
-import { designerModelForProduct, parseMaxLines } from '@/designer/models'
+import { designerModelForProduct } from '@/designer/models'
 import { CATEGORIES } from '@/lib/categories'
 import { getProduct, site, visibleProducts } from '@/lib/content'
 import type { Product } from '@/lib/types'
@@ -19,9 +19,7 @@ export type KindLayout = 'rect' | 'round' | 'square'
 export type Layout = KindLayout | 'date'
 // the layouts that are kinds: the automatic choice and the kinds the card's row "חותמת" offers
 export const LAYOUTS: KindLayout[] = ['rect', 'round', 'square']
-// one stamp area of the catalog: its layout and its size. lines / easy as kinds.ts StampSize: the 12 bodies' own rows
-// when the area is one of theirs, else the most rows the product pages of that area promise (Infinity = no page says:
-// the readable test alone decides)
+// one stamp area of the catalog: its layout and its size
 export type Surface = { kind: Layout; size: StampSize }
 // key: what form.family stores and the model writes. label: the name in the prompt, and on the card unless the family
 // has a card name of its own (cardName)
@@ -98,26 +96,13 @@ function mainSlugs() {
   return new Set(BODY_IDS.map((id) => bodyById(id)!.slug))
 }
 
-// the surface of a drawable product. rows: of the 12 bodies when the area is one of theirs; else the most rows the
-// pages of the drawable products of that very area and layout promise. a dater's page counts the rows of its stamp,
-// while the two areas around the window hold what is readable in them: there the promise is only what the walk of the
-// family prefers (easy), and the readable test alone caps the rows (lines)
-function surfaceOf(p: Product, all: Product[]): Surface {
+// the surface of a drawable product: its layout and its stamp area. the size object of the 12 bodies when the area is
+// one of theirs
+function surfaceOf(p: Product): Surface {
   const kind = layoutOf(p)!
   const m = designerModelForProduct(p)!
   const own = kind === 'date' ? undefined : KIND_SIZES[kind].find((s) => s.w === m.width && s.h === m.height)
-  if (own) return { kind, size: own }
-  const rows = all
-    .filter((q) => layoutOf(q) === kind && sameArea(q, m.width, m.height))
-    .map((q) => parseMaxLines(q.rowsCount ?? null))
-    .filter((r): r is number => r !== undefined && r > 0)
-  const easy = rows.length ? Math.max(...rows) : Infinity // no page says: no row cap
-  return { kind, size: { w: m.width, h: m.height, lines: kind === 'date' ? Infinity : easy, easy } }
-}
-
-function sameArea(p: Product, w: number, h: number) {
-  const m = designerModelForProduct(p)
-  return !!m && m.width === w && m.height === h
+  return { kind, size: own ?? { w: m.width, h: m.height } }
 }
 
 // the catalog as this file reads it, worked out once per state of the catalog: a form is cleaned and drawn many times
@@ -127,10 +112,10 @@ let memo: Read | null = null
 
 function read(): Read {
   const visible = visibleProducts()
-  const key = visible.map((p) => [p.slug, p.title, p.price, p.stampArea, p.rowsCount, p.categoryIds.join(',')].join('\u0001')).join('\u0002')
+  const key = visible.map((p) => [p.slug, p.title, p.price, p.stampArea, p.categoryIds.join(',')].join('\u0001')).join('\u0002')
   if (memo && memo.key === key) return memo
   const drawn = visible.filter(canDraw)
-  const surfaces = new Map(drawn.map((p) => [p.slug, surfaceOf(p, drawn)]))
+  const surfaces = new Map(drawn.map((p) => [p.slug, surfaceOf(p)]))
   memo = { key, drawn, surfaces, families: familiesOf(drawn, surfaces) }
   return memo
 }

@@ -60,6 +60,14 @@ const BEFORE: Record<string, string> = {
   'square employee auto': 'e5689aa94c493eff',
   'status paid with a date': '98ee32dd406cb5f6',
 };
+// the forms of FIXED whose automatic size moved when the row rule gave way to the ideal letter height (2026-12-01):
+// pinned to the size they came out in before, they lay exactly as before. [the size before, the size 'auto' gives now]
+const MOVED: Record<string, [string, string]> = {
+  'rect lawyer auto': ['38x14', '47x18'],
+  'round company modern': ['30x30', '40x40'],
+  'round icon sides': ['30x30', '40x40'],
+  'status paid with a date': ['47x18', '38x14'],
+};
 
 describe('the families come from the catalog', () => {
   it('PRINT S, the daters, the pens, the books stamps, the wedding stamp and the QR stamps, each named for the screen', () => {
@@ -67,18 +75,21 @@ describe('the families come from the catalog', () => {
     expect(got).toEqual({ 'cat-25': 'PRINT S', 'cat-28': 'חותמת תאריך', 'cat-30': 'עט חותמת', 'cat-31': 'חותמת לספרים', 'cat-33': 'חותמת חתונה', 'cat-36': 'חותמת QR' });
   });
 
-  it('the surfaces of a family are its products sizes, small to big, with the rows their pages promise', () => {
+  it('the surfaces of a family are its products sizes, small to big', () => {
     const pens = families().find((f) => f.key === 'cat-30')!;
-    expect(pens.surfaces).toEqual([{ kind: 'rect', size: { w: 35, h: 7, lines: 3, easy: 3 } }]);
+    expect(pens.surfaces).toEqual([{ kind: 'rect', size: { w: 35, h: 7 } }]);
     const books = families().find((f) => f.key === 'cat-31')!;
     expect(books.surfaces.map((s) => `${s.kind} ${s.size.w}x${s.size.h}`)).toEqual(['round 30x30', 'square 30x30', 'round 40x40', 'square 40x40']);
-    // a surface of the 12 bodies keeps their rows
+    // a surface of the 12 bodies is their very size
     expect(books.surfaces[0].size).toEqual(KINDS.round.sizes[0]);
   });
 
-  it('a product with no rows on its page has no row cap', () => {
-    expect(productSurface('print-q-510')!.size.lines).toBe(Infinity);
-    expect(productSurface('print-r-510')!.size.lines).toBe(Infinity);
+  it('a surface carries only its layout and its area: the rows a product page promises are not read', () => {
+    for (const slug of ['print-q-510', 'print-r-510', PEN]) {
+      const s = productSurface(slug)!;
+      expect(Object.keys(s).sort()).toEqual(['kind', 'size']);
+      expect(Object.keys(s.size).sort()).toEqual(['h', 'w']);
+    }
   });
 
   it('a hidden product is not drawable, and its family loses it', () => {
@@ -140,18 +151,23 @@ describe('every product of the catalog', () => {
 describe('a form with no product draws as before', () => {
   for (const [name, raw] of Object.entries(FIXED)) {
     it(name, () => {
-      const form = cleanForm(raw);
+      const moved = MOVED[name];
+      const pinned = moved ? { ...raw, size: moved[0] } : raw;
+      const form = cleanForm(pinned);
       expect(form.on).toBe('');
       expect(form.family).toBe('');
       expect(hash(drawForm(form).svg)).toBe(BEFORE[name]);
-      expect(toStamp(raw).hash).toBe(BEFORE[name]);
+      expect(toStamp(pinned).hash).toBe(BEFORE[name]);
+      if (moved) expect(drawForm(cleanForm(raw)).size).toBe(moved[1]);
     });
   }
 
   it('the round stamps of 25 mm and more keep their ring text', () => {
     const form = cleanForm(lines(['עמותת אור לילדים', 'ירושלים'], { kind: 'round' }));
     for (const s of KINDS.round.sizes) expect(s.w).toBeGreaterThanOrEqual(25);
-    expect(drawForm(form).size).toBe('30x30');
+    // readable in every round size, the smallest included; by itself it comes out in the first at the ideal letter height
+    expect(fitSizes(form)).toEqual(KINDS.round.sizes.map((s) => `${s.w}x${s.h}`));
+    expect(drawForm(form).size).toBe('40x40');
   });
 });
 
@@ -502,9 +518,12 @@ describe('the type row', () => {
     });
 
     it('a text that does not fit the shape: the other types are listed as the way out', () => {
-      const s = toStamp(lines([...HILA, 'ימים א-ה 9:00-19:00', 'בתיאום מראש בלבד', 'hila.bromer.hair@example.co.il', 'www.hila-bromer-hair-design.co.il'], { kind: 'square', named: true }));
+      // eight rows in a round stamp: its smallest letter is 1.11 mm even in round 50, under the 1.5 mm a letter needs
+      const raw = lines([...HILA, 'ימים א-ה 9:00-19:00', 'בתיאום מראש בלבד', 'hila.bromer.hair@example.co.il', 'www.hila-bromer-hair-design.co.il'], { kind: 'round', named: true });
+      expect(fitSizes(cleanForm(raw))).toEqual([]);
+      const s = toStamp(raw);
       expect(s.orderable).toBe(false);
-      expect((s.types ?? []).some((t) => !t.on && layoutOf(t.key) !== 'square')).toBe(true);
+      expect((s.types ?? []).some((t) => !t.on && layoutOf(t.key) !== 'round')).toBe(true);
     });
   });
 });

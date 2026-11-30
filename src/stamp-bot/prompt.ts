@@ -192,7 +192,7 @@ Only the keys the customer asks to change - never your idea. Never a key that <l
 ${familyList}
   "color": ${INK_NAMES.map((k) => `${k} (${INK_COLORS[k].label})`).join(' | ')} - the ink
   "font": "sans" (modern, clean) | "serif" (classic, traditional)
-  "size": "auto" (the software picks the smallest the text fits in) or one of the sizes of the kind, in mm:
+  "size": "auto" (the software picks the smallest where the letters come out at a comfortable height) or one of the sizes of the kind, in mm:
 ${sizes}
   "look": ${lookList}
   "frame": "single" (with a frame) | "none" (without a frame) - only on ${FRAME_KINDS.map((k) => `"${k}" (${KINDS[k].label})`).join(', ')}; the other kinds always have their own frame - never set it for them

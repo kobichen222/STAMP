@@ -103,10 +103,7 @@ export function TriesTable({ report }: { report: Report }) {
                     {here && <span className="ms-2 rounded-full bg-blue px-2 py-0.5 text-[11px] font-medium text-white">יצאה בה</span>}
                   </td>
                   <td className={`${TD} ${t.bodies.length ? '' : 'text-muted'}`}>{t.bodies.length ? t.bodies.join(', ') : 'אין מוצר גלוי'}</td>
-                  <td className={`${TD} tabular-nums whitespace-nowrap`}>
-                    {t.rows} מתוך {t.easy}
-                    {t.easy < t.maxRows && <span className="text-muted"> (מותר {t.maxRows})</span>}
-                  </td>
+                  <td className={`${TD} tabular-nums whitespace-nowrap`}>{t.rows}</td>
                   <td className={`${TD} tabular-nums whitespace-nowrap`}>{num(t.capMm)} מ״מ</td>
                   <td className={TD}>
                     {t.fits ? <span className="text-ok">כן{t.why ? ` - ${t.why}` : ''}</span> : <span className="text-bad">לא{t.why ? ` - ${t.why}` : ''}</span>}

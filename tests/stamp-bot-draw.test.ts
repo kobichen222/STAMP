@@ -1,8 +1,9 @@
 /**
  * The bot's drawer (draw/, glyphs.ts, kinds.ts): a long row breaks into rows at the same size before the size is given
- * up, the size walk keeps to what the product page promises, the other styles are tried before a stamp that does not
- * fit, no line is set under the production profile's minimum font, the small top line is laid in every kind, every
- * letter either prints or is reported, and a form that fits in one row per line draws exactly as it did.
+ * up, a size holds a text when every letter is readable in it whatever its rows, the size walk takes the first size whose
+ * smallest letter is at its ideal height, the other styles are tried before a stamp that does not fit, no line is set
+ * under the production profile's minimum font, the small top line is laid in every kind, every letter either prints or
+ * is reported, and a form that fits in one row per line draws exactly as it did.
  * No test here calls the model.
  */
 import { createHash } from 'node:crypto';
@@ -11,7 +12,7 @@ import { profileForModel } from '@/designer/profiles';
 import { PT_TO_MM } from '@/designer/types';
 import { BODY_IDS, bodyById } from '@/stamp-bot/bodies';
 import { SHAPES, drawForm, fitSizes } from '@/stamp-bot/draw';
-import { breakLine, minFont, readable } from '@/stamp-bot/draw/kit';
+import { IDEAL_CAP, MIN_CAP, U, breakLine, minFont, readable } from '@/stamp-bot/draw/kit';
 import { badIds, checkDigit, cleanForm, getTemplate, structure, type Block, type Form } from '@/stamp-bot/form';
 import { clean, linePath, setLine, traced, unprintable } from '@/stamp-bot/glyphs';
 import { KINDS, sizeName, type Kind, type StampSize } from '@/stamp-bot/kinds';
@@ -37,20 +38,26 @@ function laid(kind: Kind, blocks: Block[], size: string, look = '', extra: Recor
   const body = out?.body ?? '';
   const seen = new Set<string>();
   const rows = lines.filter((l) => body.includes(`d="${l.d}"`) && !seen.has(l.d) && seen.add(l.d)).sort((a, b) => body.indexOf(`d="${a.d}"`) - body.indexOf(`d="${b.d}"`));
-  return { laid: out!, rows, form, size: s, ok: !!out && out.rows <= s.lines && readable(out, minFont(kind, s)) };
+  return { laid: out!, rows, form, size: s, ok: !!out && readable(out, minFont(kind, s)) };
 }
 
 const LONG_ADDRESS = 'שדרות יצחק רבין 118 קומה 14 משרד 1402 מגדל הקריה החדשה ראשון לציון'; // 66 characters, no comma
+const ADDRESS = "רח' הדוגמה 1, תל אביב";
+const SQUARE_LICENSED = { tmpl: 'licensed', slots: { name: 'משה לוי', profession: 'יועץ מס', license: '12345' }, tail: { address: ADDRESS, phones: ['031234567'] }, kind: 'square' };
+const STATUS_FIELD = { tmpl: 'written', written: [{ text: 'שולם', level: 1 }], fields: ['תאריך'], kind: 'status' };
 
 describe('a long row breaks at the same size before the size is given up', () => {
-  it('a 3-line lawyer stamp with a long address comes out in the size that holds the address on two rows, not the biggest', () => {
+  it('a 3-line lawyer stamp with a long address holds the address on two rows in the size, not in a bigger one', () => {
     const form = cleanForm({ tmpl: 'lawyer', slots: { name: 'רון אביטל', license: '51234' }, tail: { address: LONG_ADDRESS } });
-    const { d, rows } = printed(form);
-    expect(d.ok).toBe(true);
-    expect(d.size).toBe('47x18');
-    const addr = rows.filter((r) => clean(LONG_ADDRESS).includes(r.text));
-    expect(addr.length).toBe(2);
-    expect(addr.map((r) => r.text).join(' ')).toBe(clean(LONG_ADDRESS));
+    // by itself it comes out on 58x22: on 47x18 its smallest letter is 1.67 mm, readable but under the ideal 1.8
+    expect(drawForm(form).size).toBe('58x22');
+    for (const size of ['47x18', '58x22']) {
+      const { d, rows } = printed({ ...form, size });
+      expect([d.ok, d.size], size).toEqual([true, size]);
+      const addr = rows.filter((r) => clean(LONG_ADDRESS).includes(r.text));
+      expect(addr.length, size).toBe(2);
+      expect(addr.map((r) => r.text).join(' '), size).toBe(clean(LONG_ADDRESS));
+    }
     // a shape tries the rows unbroken first and keeps them when they fit: two rows here mean one was not readable in
     // this size, so before the drawer could break it this stamp went up to 75x36
   });
@@ -115,63 +122,98 @@ describe('a long row breaks at the same size before the size is given up', () =>
     }
   });
 
-  it('rows still count against the size', () => {
+  it('a size holds a text when every letter is readable in it, whatever its rows', () => {
     const blocks: Block[] = [{ slot: 'head', text: 'רון אביטל' }, { slot: 'role', text: 'עורך דין' }, { slot: 'id', text: 'מ.ר. 51234' }, { slot: 'contact', text: LONG_ADDRESS }];
     const small = laid('rect', blocks, '38x14');
-    expect(small.ok).toBe(false); // four lines and an address that needs two rows: five rows, the size holds four
+    expect(small.ok).toBe(false); // its smallest letter 0.77 mm: under the readable 1.5
+    expect(small.laid.cap).toBeLessThan(MIN_CAP);
     const big = laid('rect', blocks, '47x18');
-    expect(big.ok).toBe(true);
-    expect(big.laid.rows).toBeLessThanOrEqual(5);
+    expect([big.ok, big.laid.rows]).toEqual([true, 5]); // four lines, the address on two rows
+    // rows a size once had no room for by its count: a square stamp of 5 rows on 30x30 (it held 4), a status stamp
+    // of 2 rows on 38x14 (it held 1). both readable there, both ok
+    for (const [raw, size, rows] of [[SQUARE_LICENSED, '30x30', 5], [STATUS_FIELD, '38x14', 2]] as const) {
+      const form = cleanForm({ ...raw, size });
+      const d = drawForm(form);
+      expect([d.size, d.ok], size).toEqual([size, true]);
+      expect(SHAPES[form.kind].lay(form, structure(form), sizeOf(form.kind, size), d.look)!.rows, size).toBe(rows);
+    }
   });
 });
 
-// drawn once with the engine as it was before the drawer could break any row (commit 0f57ec6), size 'auto' unless set.
-// every one of them fits in one row per line, or on the long head's two rows: the drawing must not change by a byte
-const ADDRESS = "רח' הדוגמה 1, תל אביב";
-const FIXED: [string, Record<string, unknown>, string][] = [
-  ['rect licensed', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי', profession: 'רואה חשבון' }, tail: { phones: ['031234567'] } }, '6be445ed028f1cc8'],
+// drawn once with the engine as it was before the drawer could break any row (commit 0f57ec6), in the size given.
+// every one of them fits in one row per line, or on the long head's two rows: the drawing must not change by a byte.
+// auto = the size the form comes out in by itself since the ideal letter height (1.8 mm) replaced the rows of a size:
+// where it is not the size the form came out in before, that size is pinned and the lay is the same to the byte
+const FIXED: [string, Record<string, unknown>, string, string?][] = [
+  ['rect licensed', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי', profession: 'רואה חשבון' }, tail: { phones: ['031234567'] }, size: '38x14' }, '6be445ed028f1cc8', '47x18'],
   ['rect doctor 47x18', { tmpl: 'doctor', slots: { name: 'אבי כהן', specialty: 'רפואת משפחה', license: '12345' }, size: '47x18' }, '04340ebd3beeed0d'],
-  ['rect five lines', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי אדריכלים', profession: 'תכנון ועיצוב פנים', license: '12345' }, tail: { address: ADDRESS, phones: ['031234567', '0501234567'], email: 'office@example.co.il' } }, 'f287c4808957cb60'],
+  ['rect five lines', { tmpl: 'licensed', slots: { name: 'ישראל ישראלי אדריכלים', profession: 'תכנון ועיצוב פנים', license: '12345' }, tail: { address: ADDRESS, phones: ['031234567', '0501234567'], email: 'office@example.co.il' }, size: '58x22' }, 'f287c4808957cb60', '69x30'],
   // the split and bar looks that stood here left the engine with the styles stage (a removed look draws the default:
   // tests/stamp-bot-styles.test.ts)
   ['rect long head on two rows', { tmpl: 'written', written: [{ text: 'מרכז הישראלי לחדשנות טכנולוגית בחינוך', level: 1 }, { text: 'ע.ר. 580990018', level: 3 }], size: '38x14' }, 'fc1e8be604238b1e'],
-  ['round lawyer', { tmpl: 'lawyer', slots: { name: 'אבי כהן', license: '12345' }, tail: { address: ADDRESS }, kind: 'round' }, 'ac045192c9570e9d'],
+  ['round lawyer', { tmpl: 'lawyer', slots: { name: 'אבי כהן', license: '12345' }, tail: { address: ADDRESS }, kind: 'round', size: '30x30' }, 'ac045192c9570e9d', '40x40'],
   ['round company', { tmpl: 'company', slots: { name: 'חברה לדוגמה בע"מ', signer: 'ישראל ישראלי', position: 'מנהל כללי', number: '512345679' }, tail: { address: ADDRESS, phones: ['031234567'] }, kind: 'round' }, '6a4fcc32fc63e3ce'],
   ['square employee', { tmpl: 'employee', slots: { name: 'דנה לוי', position: 'ממונת בטיחות', org: 'חברה לדוגמה בע"מ' }, kind: 'square' }, '00810ba124b5d571'],
-  ['square licensed', { tmpl: 'licensed', slots: { name: 'משה לוי', profession: 'יועץ מס', license: '12345' }, tail: { address: ADDRESS, phones: ['031234567'] }, kind: 'square' }, '8129eaeb04ec5e4b'],
-  ['status with a field', { tmpl: 'written', written: [{ text: 'שולם', level: 1 }], fields: ['תאריך'], kind: 'status' }, '33ac58b6717795df'],
+  ['square licensed', { ...SQUARE_LICENSED, size: '40x40' }, '8129eaeb04ec5e4b', '30x30'],
+  ['status with a field', { ...STATUS_FIELD, size: '47x18' }, '33ac58b6717795df', '38x14'],
 ];
 
 describe('a form that fits in one row per line draws exactly as before', () => {
-  for (const [name, raw, want] of FIXED) {
+  for (const [name, raw, want, auto] of FIXED) {
     it(name, () => {
       expect(hash(drawForm(cleanForm(raw)).svg)).toBe(want);
+      if (auto) expect(drawForm(cleanForm({ ...raw, size: 'auto' })).size).toBe(auto);
     });
   }
 });
 
 describe('the size walk and the looks', () => {
   const FOUR = { tmpl: 'licensed', slots: { name: 'אלכסנדר ישראלי', profession: 'מהנדס בניין', license: '12345' }, tail: { phones: ['031234567'] } };
+  const capOf = (form: Form, size: string) => SHAPES[form.kind].lay(form, structure(form), sizeOf(form.kind, size), SHAPES[form.kind].looks[0].id)!.cap / U;
 
-  it('every size knows the rows its product page promises: only 38x14 promises fewer than it holds', () => {
-    for (const kind of Object.keys(KINDS) as Kind[]) {
-      for (const s of KINDS[kind].sizes) {
-        expect(s.easy).toBeLessThanOrEqual(s.lines);
-        if (kind === 'rect' && sizeName(s) === '38x14') expect([s.easy, s.lines]).toEqual([3, 4]);
-        else expect(s.easy).toBe(s.lines);
-      }
-    }
-  });
-
-  it('a stamp of 4 rows comes out on 47x18 by itself, still draws on 38x14 when that is chosen, and both are offered', () => {
-    const form = cleanForm(FOUR);
-    expect(structure(form).length).toBe(4);
-    const auto = drawForm(form);
-    expect([auto.size, auto.ok]).toEqual(['47x18', true]);
+  it("size 'auto' takes the first size whose smallest letter is at least 1.8 mm; a smaller size it is readable in is offered and draws ok", () => {
+    const form = cleanForm({ tmpl: 'licensed', slots: { name: 'ישראל ישראלי', profession: 'רואה חשבון' }, tail: { phones: ['031234567'] } });
+    expect(capOf(form, '38x14')).toBeCloseTo(1.62, 2); // readable, under the ideal
+    expect(capOf(form, '47x18')).toBeCloseTo(2.08, 2);
+    expect(MIN_CAP / U).toBe(1.5);
+    expect(IDEAL_CAP / U).toBe(1.8);
+    expect(drawForm(form).size).toBe('47x18');
     const pinned = drawForm({ ...form, size: '38x14' });
     expect([pinned.size, pinned.ok]).toEqual(['38x14', true]);
-    expect(fitSizes(form).slice(0, 2)).toEqual(['38x14', '47x18']);
+    expect(fitSizes(form)).toEqual(KINDS.rect.sizes.map(sizeName));
+  });
+
+  it('a stamp of 4 rows comes out on 58x22 by itself, still draws on 38x14 and 47x18 when chosen, and every size is offered', () => {
+    const form = cleanForm(FOUR);
+    expect(structure(form).length).toBe(4);
+    expect(capOf(form, '47x18')).toBeCloseTo(1.68, 2); // readable, under the ideal
+    expect(capOf(form, '58x22')).toBeCloseTo(2.06, 2);
+    const auto = drawForm(form);
+    expect([auto.size, auto.ok]).toEqual(['58x22', true]);
+    for (const size of ['38x14', '47x18']) {
+      const pinned = drawForm({ ...form, size });
+      expect([pinned.size, pinned.ok], size).toEqual([size, true]);
+    }
+    expect(fitSizes(form)).toEqual(KINDS.rect.sizes.map(sizeName));
     expect(fitSizes({ ...form, size: '75x36' })).toEqual(fitSizes(form)); // the form's own size is not read
+  });
+
+  it('a text no size sets at 1.8 mm comes out in the size with the biggest letters', () => {
+    const LINES = ['ישראל ישראלי', 'רואה חשבון', 'מ.ר. 12345', ADDRESS, 'טל. 03-1234567', 'נייד 050-1234567', 'office@example.co.il', 'פקס 03-7654321', 'ת.ד. 1234 תל אביב'];
+    const written = (n: number) => LINES.slice(0, n).map((text, i) => ({ text, level: i ? 3 : 1 }));
+    // nine rows on a rect stamp: readable on 69x30 (1.5 mm) and 75x36 (1.75 mm), at the ideal on neither
+    const rect = cleanForm({ tmpl: 'written', written: written(9) });
+    expect(capOf(rect, '69x30')).toBeCloseTo(1.5, 2);
+    expect(capOf(rect, '75x36')).toBeCloseTo(1.75, 2);
+    expect(fitSizes(rect)).toEqual(['69x30', '75x36']);
+    const d = drawForm(rect);
+    expect([d.size, d.ok]).toEqual(['75x36', true]);
+    // seven rows on a seal: readable on 50x50 alone (1.57 mm)
+    const round = cleanForm({ tmpl: 'written', written: written(7), kind: 'round' });
+    expect(capOf(round, '50x50')).toBeCloseTo(1.57, 2);
+    expect(fitSizes(round)).toEqual(['50x50']);
+    const r = drawForm(round);
+    expect([r.size, r.ok]).toEqual(['50x50', true]);
   });
 
   it('fitSizes lists every size the text fits by the hard rule, small to big, and none when nothing fits', () => {
@@ -186,7 +228,7 @@ describe('the size walk and the looks', () => {
     const form = cleanForm({ tmpl: 'written', written, size: '38x14', look: 'classic' });
     const d = drawForm(form);
     const classic = SHAPES.rect.lay(form, structure(form), sizeOf('rect', '38x14'), 'classic')!;
-    expect(readable(classic, minFont('rect', sizeOf('rect', '38x14'))) && classic.rows <= 4).toBe(false);
+    expect(readable(classic, minFont('rect', sizeOf('rect', '38x14')))).toBe(false);
     expect(d.ok).toBe(true);
     expect(d.look).toBe('even');
     // and when no style fits, it is the asked style's drawing that comes back

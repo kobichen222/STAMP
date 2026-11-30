@@ -150,10 +150,9 @@ function autoSize(form: Form): string {
   return form.size === 'auto' ? cardDraw(form).size : cardDraw(cleanForm({ ...form, size: 'auto' })).size
 }
 
-// the products the customer may order THIS text on (Stamp.bodies): those of the size it is drawn in, of the size 'auto'
-// gives, and of the size just under that the text also fits (fitSizes) - which exists only when the smaller size holds
-// the text but beyond what its product pages promise, or has no product. sizes small to big, inside a size cheapest
-// first. a template that fixes the size offers that size only
+// the products the customer may order THIS text on (Stamp.bodies): those of the size it is drawn in and of every size
+// the text fits (fitSizes) - the smaller ones, where its letters are readable but under their ideal height, and the
+// bigger ones. sizes small to big, inside a size cheapest first. a template that fixes the size offers that size only
 export function offered(form: Form, d: Drawn): Body[] {
   // a product chosen in advance: it and its family's other products of its surface
   if (form.on) return onBodies(form.on)
@@ -168,13 +167,7 @@ export function offered(form: Form, d: Drawn): Body[] {
       .flatMap((s) => familyBodies(fam, s))
   }
   const sizes = new Set([d.size])
-  if (sizeFree(form)) {
-    const auto = form.size === 'auto' ? d.size : autoSize(form)
-    sizes.add(auto)
-    const fit = fitSizes(form)
-    const at = fit.indexOf(auto)
-    if (at > 0) sizes.add(fit[at - 1])
-  }
+  if (sizeFree(form)) for (const s of fitSizes(form)) sizes.add(s)
   const order = KINDS[form.kind].sizes.map(sizeName)
   return [...sizes]
     .sort((a, b) => order.indexOf(a) - order.indexOf(b))

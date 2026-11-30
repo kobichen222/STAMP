@@ -11,15 +11,15 @@ export type Ink = InkColor
 export type IconPos = 'right' | 'left' | 'top' | 'bottom' | 'center' | 'sides'
 export const ICON_POS_LABELS: Record<IconPos, string> = { right: 'מימין', left: 'משמאל', top: 'למעלה', bottom: 'למטה', center: 'במרכז', sides: 'בצדדים' }
 
-// w, h in mm. lines = how many lines of text a stamp of this size holds, arcs and fields included.
-// easy = the rows the product pages of this size promise (never more than lines): a size 'auto' takes a text in only
-// when it fits in that many; up to `lines` it is a size the customer may choose, not the default (draw/index.ts)
-export type StampSize = { w: number; h: number; lines: number; easy: number }
+// w, h in mm. a size has no number of rows of its own: what it holds is what stays readable in it (draw/kit.ts
+// readable), and the size a text comes out in by itself is the first where its letters are at their ideal height
+// (kit.ts IDEAL_CAP, draw/index.ts)
+export type StampSize = { w: number; h: number }
 // the styles of every kind (its one structure, with other proportions) are in draw/styles.ts
 
 type KindDef = {
   label: string
-  sizes: StampSize[] // small to big - the engine takes the first one the text fits in
+  sizes: StampSize[] // small to big - the engine takes the first one the text stands in at its ideal letter height
   ink: Ink
   iconPos: IconPos[] // where an icon may stand on this kind. the first is where it goes when the customer named no place
 }
@@ -62,8 +62,4 @@ export const KIND_NAMES = Object.keys(KINDS) as Kind[]
 
 export function sizeName(s: StampSize) {
   return `${s.w}x${s.h}`
-}
-
-export function maxLines(kind: Kind) {
-  return Math.max(...KINDS[kind].sizes.map((s) => s.lines))
 }

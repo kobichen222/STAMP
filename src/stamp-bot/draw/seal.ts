@@ -7,7 +7,7 @@ import { linePath, setLine, type Line } from '../glyphs'
 import { star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_STROKE, U, bigEnough, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { MIN_STROKE, U, bigEnough, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, mostRows, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { STYLES } from './styles'
 
 export type Weight = Parameters<typeof setLine>[2]
@@ -217,14 +217,16 @@ export type Text = { text: string; slot: Slot; split?: boolean; parts?: string[]
 export type Tried = { body: string; cap: number; font: number; rows: number }
 
 // the texts laid as they are, then with the longest line split in two (twice at most). a split is kept when it
-// leaves the letters clearly bigger and the rows still fit. only a long line, and never between a label and its
+// leaves the letters clearly bigger and still readable. only a long line, and never between a label and its
 // number: a line with digits splits only where both halves keep some (two licenses, two phones), a line of parts only
 // between them. when none of these fits, a line of any class breaks into as many rows as it needs (kit.ts
 // breakToFit) before the size is given up. floor = the size's minimum font (kit.ts minFont), room = the widest a row
 // can be (0 = nothing in the center can make this fit: no breaking is tried)
-export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number, lines: number, room: number, lay: (texts: Text[]) => Tried): Tried {
+// most = the rows the text area could ever hold readably (kit.ts mostRows, the ring's rows added when `lay` counts
+// them): it only stops the breaking early
+export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number, most: number, room: number, lay: (texts: Text[]) => Tried): Tried {
   const own = texts
-  const fits = (t: Tried) => t.rows <= lines && readable(t, floor)
+  const fits = (t: Tried) => readable(t, floor)
   const tries = [lay(texts)]
   const cut = (t: Text) => {
     if (t.parts && t.parts.length > 1) return breakLine(t, 2)
@@ -245,11 +247,9 @@ export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number
     const m = setLine(row, form.font, sizes[t.slot].weight, 1)
     return m.w * floorFont(m.cap, floor) * NARROW
   }
-  // breaking only ever adds rows: past the size's rows already, it cannot fit
-  const broke = room <= 0 || tries[0].rows > lines ? null : breakToFit(own, wide, room, (rows) => lay(own.flatMap((t, i) => rows[i].map((text) => ({ text, slot: t.slot, split: rows[i].length > 1 })))), fits, lines)
-  if (broke) return broke
-  const inRows = tries.filter((t) => t.rows <= lines)
-  return inRows.length ? best(inRows) : tries[0]
+  // breaking only ever adds rows: past what the area could ever hold already, it cannot fit
+  const broke = room <= 0 || tries[0].rows > most ? null : breakToFit(own, wide, room, (rows) => lay(own.flatMap((t, i) => rows[i].map((text) => ({ text, slot: t.slot, split: rows[i].length > 1 })))), fits, most)
+  return broke ?? best(tries)
 }
 
 // the arcs and the center, by slot. a center left empty takes the bottom arc's line, and a head alone is the center.
@@ -396,7 +396,7 @@ function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
     const st = stack(items, cx, cy, room, r * SMALL_CAP)
     return { body: st.body, cap: st.cap, font: st.font, rows: texts.length + form.fields.length }
   }
-  const got = bestSplit(form, blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, size.lines, 2 * r, lay)
+  const got = bestSplit(form, blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, mostRows(2 * r), 2 * r, lay)
   return { body: rings + got.body, cap: got.cap, font: got.font, rows: got.rows }
 }
 
@@ -453,11 +453,11 @@ function layQr(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
       return { body: st.body, cap: Math.min(st.cap, ringCap), font: Math.min(st.font, ringFont), rows: ringRows + list.length + form.fields.length }
     }
     if (!(H > 0)) return { body: svg + code, cap: 0, font: 0, rows: ringRows + texts.length + form.fields.length }
-    const got = bestSplit(form, texts, SLOT, floor, size.lines, room(0), lay)
+    const got = bestSplit(form, texts, SLOT, floor, ringRows + mostRows(H), room(0), lay)
     return { ...got, body: svg + code + got.body }
   }
   if (short) return { ...at(most), short }
-  const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+  const fits = (l: Laid) => readable(l, floor)
   const least = mark.fit(mark.min, mark.min)
   const start = Math.max(mark.fit(most * QR_SHARE, most * QR_SHARE), least)
   const big = at(start)
@@ -542,11 +542,11 @@ function seal(): Shape {
         }
         // under a ring that is not readable no breaking of the center can make the stamp fit
         const widest = readable({ cap: ringCap, font: ringFont }, floor) ? 2 * Math.max(0, ai) : 0
-        const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, size.lines, widest, lay)
+        const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, rows + mostRows(2 * Math.max(0, bi)), widest, lay)
         return { body: svg + got.body, cap: got.cap, font: got.font, rows: got.rows }
       }
 
-      const fits = (l: Laid) => l.rows <= size.lines && readable(l, floor)
+      const fits = (l: Laid) => readable(l, floor)
       const centerIcon = pos === 'center' || pos === 'bottom'
       const fields = form.fields.length > 0
       // the placement by slot. when the ring cannot hold its bottom line readably, that line goes into the center,

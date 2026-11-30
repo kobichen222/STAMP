@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, drawForm } from '@/stamp-bot/draw';
-import { U } from '@/stamp-bot/draw/kit';
+import { U, minFont, readable } from '@/stamp-bot/draw/kit';
 import { layRect } from '@/stamp-bot/draw/rect';
 import { STYLES } from '@/stamp-bot/draw/styles';
 import { cleanForm, structure } from '@/stamp-bot/form';
@@ -20,16 +20,17 @@ import { FIXED, REMOVED } from './stamp-bot-fixed-forms';
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const mm = (v: number) => Math.round((v / U) * 100) / 100;
 
-// the size as the walk knows it, or one built like it (a size of no body of the 12: its rows given)
-function sizeOf(w: number, h: number, lines: number): StampSize {
-  return KINDS.rect.sizes.find((s) => sizeName(s) === `${w}x${h}`) ?? { w, h, lines, easy: lines };
+// the size as the walk knows it, or one built like it (a size of no body of the 12)
+function sizeOf(w: number, h: number): StampSize {
+  return KINDS.rect.sizes.find((s) => sizeName(s) === `${w}x${h}`) ?? { w, h };
 }
 
-// the letter heights the layout set, in mm: the biggest head letter and the smallest detail letter
+// the letter heights the layout set, in mm: the biggest head letter and the smallest detail letter. ok = every letter
+// readable on the size (the one rule of what a size holds)
 function letters(raw: Record<string, unknown>, size: StampSize, look: string) {
   const form = cleanForm({ ...raw, kind: 'rect' });
   const l = layRect(form, structure(form), size, look);
-  return { head: mm(l.head), detail: mm(l.detail), texts: l.texts, rows: l.rows };
+  return { head: mm(l.head), detail: mm(l.detail), texts: l.texts, rows: l.rows, ok: readable(l, minFont('rect', size)) };
 }
 
 const LAWYER = {
@@ -87,16 +88,16 @@ describe('one structure per kind', () => {
 
 describe('the style `even`: a smaller head, bigger details', () => {
   it('the lawyer on 69x30 and the doctor sample on 58x22 land on the measured numbers', () => {
-    const lawyer = sizeOf(69, 30, 7);
+    const lawyer = sizeOf(69, 30);
     expect(letters(LAWYER, lawyer, 'classic')).toMatchObject({ head: 4.43, detail: 2.37 });
     expect(letters(LAWYER, lawyer, 'even')).toMatchObject({ head: 3.95, detail: 2.76 });
-    const doctor = sizeOf(58, 22, 6);
+    const doctor = sizeOf(58, 22);
     expect(letters(SAMPLES['print-40'], doctor, 'classic')).toMatchObject({ head: 3.22, detail: 1.73 });
     expect(letters(SAMPLES['print-40'], doctor, 'even')).toMatchObject({ head: 2.9, detail: 2.03 });
   });
 
   it('a long address on 58x22 breaks into two rows, and its letters come out taller than in the default', () => {
-    const size = sizeOf(58, 22, 6);
+    const size = sizeOf(58, 22);
     const classic = letters(SHOP, size, 'classic');
     const even = letters(SHOP, size, 'even');
     const form = cleanForm({ ...SHOP, kind: 'rect' });
@@ -105,7 +106,9 @@ describe('the style `even`: a smaller head, bigger details', () => {
     expect(even.texts[at]).toHaveLength(2);
     expect(even.texts[at].join(' ')).toBe(SHOP.tail.address);
     expect(even.detail).toBeGreaterThan(classic.detail);
-    expect(even.rows).toBeLessThanOrEqual(size.easy);
+    // the extra row costs nothing a size counts: both styles stay readable on 58x22
+    expect([classic.ok, even.ok]).toEqual([true, true]);
+    expect(even.rows).toBe(classic.rows + 1);
   });
 });
 

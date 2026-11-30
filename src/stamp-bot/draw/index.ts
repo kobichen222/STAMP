@@ -6,7 +6,7 @@
 import { KINDS, sizeName, type Kind, type StampSize } from '../kinds'
 import { WRITTEN, badIds, cleanForm, structure, type Block, type Form, type Shown } from '../form'
 import { QR_FAMILY, familyByKey, familySurfaces, kindOn, layoutOfKind, layoutTakes, productSurface, surfaceName, type Layout, type Surface } from '../families'
-import { QR_LONG, minFont, qrCodeOf, readable, sheet, type Laid, type Shape } from './kit'
+import { QR_LONG, minFont, qrCodeOf, readable, roomy, sheet, type Laid, type Shape } from './kit'
 import { ART_LOST, lostArt } from '../art'
 import { DATE, RECT } from './rect'
 import { ROUND } from './seal'
@@ -25,10 +25,26 @@ export function shapeAt(kind: Kind, layout: Layout): Shape {
 // drawing may be ordered on is decided by it (order.ts orderableOn)
 export type Drawn = { svg: string; size: string; look: string; warn: string; ok: boolean; kind: Kind; layout: Layout }
 
-// the text laid in this size holds: no more than `rows` rows, every letter readable on it (kit.ts readable). band =
-// laid around a dater's window: the floor of the dater's production profile
-export function fits(laid: Laid | null, kind: Kind, size: StampSize, rows = size.lines, band = false): laid is Laid {
-  return !!laid && laid.rows <= rows && readable(laid, minFont(kind, size, band))
+// the text laid in this size holds: every letter readable on it (kit.ts readable) - the ONE rule of what a size
+// holds; no size has a number of rows of its own. band = laid around a dater's window: the floor of the dater's
+// production profile
+export function fits(laid: Laid | null, kind: Kind, size: StampSize, band = false): laid is Laid {
+  return !!laid && readable(laid, minFont(kind, size, band))
+}
+
+// the lay the automatic walk takes among those that hold the text, small to big: the first whose smallest letter is at
+// its ideal height (kit.ts IDEAL_CAP), else the one with the biggest letters (of equals the smallest size) - a text no
+// size sets at the ideal comes out as near it as it gets. the smaller sizes it holds in are offered beside it
+// (fitSizes). -1 = none holds it
+function pick(list: (Laid | null)[], holds: (l: Laid | null, i: number) => boolean): number {
+  let best = -1
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i]
+    if (!l || !holds(l, i)) continue
+    if (roomy(l)) return i
+    if (best < 0 || l.cap > list[best]!.cap + 0.01) best = i
+  }
+  return best
 }
 
 function title(blocks: Block[], form: Form) {
@@ -46,7 +62,7 @@ let lays: Map<string, Laid | null> | null = null
 function layOne(form: Form, blocks: Block[], size: StampSize, look: string, layout: Layout = layoutOfKind(form.kind)): Laid | null {
   const shape = shapeAt(form.kind, layout)
   if (!lays) return shape.lay(form, blocks, size, look)
-  const key = JSON.stringify([{ ...form, size: '', look: '', on: '', family: '' }, size.w, size.h, size.lines, size.easy, look, layout])
+  const key = JSON.stringify([{ ...form, size: '', look: '', on: '', family: '' }, size.w, size.h, look, layout])
   if (!lays.has(key)) lays.set(key, shape.lay(form, blocks, size, look))
   return lays.get(key)!
 }
@@ -62,31 +78,21 @@ export function withLays<T>(fn: () => T): T {
   }
 }
 
-// one look, the sizes walked. size 'auto': the first size where the text fits in the rows its product pages promise
-// (easy), else the first where it fits at all (lines) - a text that fits a size only above what its product page
-// promises comes out in the next size, and the smaller one is offered (fitSizes). a pinned size: only it, by lines.
+// one look, the sizes walked. size 'auto': the size `pick` takes - the first where the letters are at their ideal
+// height, and the smaller ones the text holds in are offered (fitSizes). a pinned size: only it.
 // not ok = the last size tried. null = the look cannot hold this structure in any size
 function inLook(form: Form, blocks: Block[], look: string): Pick | null {
   const sizes = KINDS[form.kind].sizes
   const chosen = sizes.find((s) => sizeName(s) === form.size)
-  const laid = new Map<StampSize, Laid | null>()
-  const lay = (s: StampSize) => {
-    if (!laid.has(s)) laid.set(s, layOne(form, blocks, s, look))
-    return laid.get(s)!
-  }
   if (chosen) {
-    const l = lay(chosen)
+    const l = layOne(form, blocks, chosen, look)
     return l && { laid: l, size: chosen, ok: fits(l, form.kind, chosen) }
   }
-  for (const rule of ['easy', 'lines'] as const) {
-    for (const size of sizes) {
-      const l = lay(size)
-      if (!l) return null
-      if (fits(l, form.kind, size, size[rule])) return { laid: l, size, ok: true }
-    }
-  }
-  const last = sizes[sizes.length - 1]
-  return { laid: lay(last)!, size: last, ok: false }
+  const laid = sizes.map((s) => layOne(form, blocks, s, look))
+  if (laid.some((l) => !l)) return null
+  const i = pick(laid, (l, j) => fits(l, form.kind, sizes[j]))
+  const at = i < 0 ? sizes.length - 1 : i
+  return { laid: laid[at]!, size: sizes[at], ok: i >= 0 }
 }
 
 function drawn(form: Form, blocks: Block[], look: string, p: Pick): Drawn {
@@ -159,9 +165,8 @@ function formAt(form: Form, s: Surface): Form {
   return { ...form, kind, iconPos: def.iconPos.includes(form.iconPos) ? form.iconPos : def.iconPos[0], frame: kind === 'rect' && s.kind === 'rect' ? form.frame : '' }
 }
 
-// the surfaces walked as the automatic walk walks a kind's sizes: small to big by the rows the product pages promise
-// (easy), then by the rows the size holds (lines). the looks: every surface in its asked look (or its kind's default)
-// first, then every surface in its kind's next look, and so on. one surface (a product, a pinned size) = by lines.
+// the surfaces walked as the automatic walk walks a kind's sizes: the one `pick` takes, small to big. the looks: every
+// surface in its asked look (or its kind's default) first, then every surface in its kind's next look, and so on.
 // not ok = the asked look on the last surface that could hold it. passes = how many looks deep to go (1 = the asked)
 function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
   const blocks = structure(form)
@@ -181,14 +186,9 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
   let first: Drawn | null = null
   const depth = Math.min(passes, Math.max(...looks.map((l) => l.length)))
   for (let i = 0; i < depth; i++) {
-    for (const rule of ['easy', 'lines'] as const) {
-      for (let j = 0; j < at.length; j++) {
-        const look = looks[j][i]
-        if (look === undefined) continue
-        const l = lay(j, look)
-        if (fits(l, at[j].f.kind, at[j].s.size, at[j].s.size[rule], at[j].s.kind === 'date')) return out(j, look, l, true)
-      }
-    }
+    const laid = at.map((_, j) => (looks[j][i] === undefined ? null : lay(j, looks[j][i])))
+    const got = pick(laid, (l, j) => fits(l, at[j].f.kind, at[j].s.size, at[j].s.kind === 'date'))
+    if (got >= 0) return out(got, looks[got][i], laid[got]!, true)
     if (first) continue
     for (let j = at.length - 1; j >= 0; j--) {
       const look = looks[j][i]
@@ -204,14 +204,14 @@ function drawOn(form: Form, surfaces: Surface[], passes = Infinity): Drawn {
   return { svg: sheet(f, s.size, title(blocks, form), ''), size: sizeName(s.size), look: looks[0][0], warn: 'לא הצלחתי לסדר את הטקסט בחותמת מהסוג הזה', ok: false, kind: f.kind, layout: s.kind }
 }
 
-// the surfaces of a form that chose a product the text fits in by the hard rule, small to big: those where the form
-// pinned to the surface draws ok. [] = none; null = no product chosen
+// the surfaces of a form that chose a product the text is readable in, small to big: those where the form pinned to
+// the surface draws ok. [] = none; null = no product chosen
 export function fitSurfaces(form: Form): Surface[] | null {
   const all = surfacesOf({ ...form, size: 'auto' })
   return all && all.filter((s) => held(form, drawOn(form, [s])).ok)
 }
 
-// every size of the form's kind the text fits in by the hard rule (rows <= lines, every letter readable), small to
+// every size of the form's kind the text fits in (every letter readable), small to
 // big: the sizes where the form pinned to that size draws ok, in the look drawForm gives it there (the asked look,
 // or the next one that holds the text in that size). so picking one of them never draws a stamp that does not fit.
 // the form's own size is not read. [] = none. a form that chose a product: the names of its surfaces that fit
