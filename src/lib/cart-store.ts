@@ -8,6 +8,8 @@ export interface CartItem {
   id: string;
   productSlug?: string;
   productName: string;
+  /** A stamp from the home page's bot card: the name the card gave its body ("עגול 40"), shown before the catalog title (line-name.ts). Never sent to the server, which derives its own. */
+  cardName?: string;
   modelId: string;
   size: string;
   design: Design;

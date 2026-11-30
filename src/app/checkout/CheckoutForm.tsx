@@ -11,6 +11,7 @@ import type { InkColor } from '@/designer/types';
 import { clearCart, useCart } from '@/lib/cart-store';
 import { CHECKOUT_FIELDS, checkoutFieldErrors, type CheckoutField, type CheckoutFieldErrors } from '@/lib/checkout-rules';
 import { ordersStore } from '@/lib/designs-store';
+import { lineName } from '@/lib/line-name';
 import { formatPrice } from '@/lib/format';
 import { addressNeed, lineInputFor, quoteCart, quoteLine, VAT_RATE, type CartQuote, type PricingRules, type ShippingMethod } from '@/lib/pricing';
 
@@ -304,13 +305,13 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       return;
     }
     ordersStore.set((l) => [
-      { id: data.id, token: data.token, createdAt: new Date().toISOString(), total: data.total, items: items.map((i) => ({ name: i.productName, size: i.size, quantity: i.quantity, previewSvg: i.previewSvg })) },
+      { id: data.id, token: data.token, createdAt: new Date().toISOString(), total: data.total, items: items.map((i) => ({ name: lineName(i), size: i.size, quantity: i.quantity, previewSvg: i.previewSvg })) },
       ...l,
     ]);
     // a copy of the summary for the payment screen, taken before the cart is cleared
     const chosen = shipping.find((s) => s.id === method);
     const paidFor: PaidFor = {
-      items: items.map((i) => ({ key: i.id, name: i.productName, size: i.size, quantity: i.quantity, svg: i.previewSvg, ink: i.ink })),
+      items: items.map((i) => ({ key: i.id, name: lineName(i), size: i.size, quantity: i.quantity, svg: i.previewSvg, ink: i.ink })),
       delivery: { label: chosen?.label ?? '', address: needsAddress ? [form.street.trim(), form.city.trim()].filter(Boolean).join(', ') : '' },
       amounts: Math.abs(q.total - data.total) < 0.005 ? { subtotal: q.subtotal, discount: q.discount, coupon: q.coupon?.code, shipping: q.shipping } : null,
     };
@@ -592,7 +593,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             <li key={i.id} id={`chk-line-${n}`} className="border-b border-line pb-3 last:border-b-0 last:pb-0">
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1 text-sm">
-                  <p className="truncate font-medium">{i.productName}</p>
+                  <p className="truncate font-medium">{lineName(i)}</p>
                   <p className="text-muted">
                     {i.size} · ×{i.quantity}
                   </p>
@@ -600,7 +601,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
                 <span className="text-sm font-semibold">{formatPrice(lineTotals[n])}</span>
               </div>
               <div className="mt-2">
-                <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={i.productName} />
+                <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={lineName(i)} />
               </div>
               {lineErr?.n === n && (
                 <p role="alert" className="mt-2 text-sm text-bad">

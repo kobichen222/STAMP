@@ -1,7 +1,9 @@
 import 'server-only';
 import { SITE } from '@/lib/config';
 import { emailDetails, emailLayout, emailP } from '@/lib/email-template';
+import { lineName } from '@/lib/line-name';
 import { escapeHtml, sendMail } from '@/lib/mail';
+import { lineCardName } from '@/stamp-bot/card-name';
 import { trackingLink } from './notifications';
 import { checkPaymentsAlive } from './payment-log';
 import { getStore } from './store';
@@ -18,6 +20,8 @@ export const ABANDON_MINUTES = 20;
 export interface CartSnapshotItem {
   productSlug?: string;
   productName: string;
+  /** A bot line's card name: never stored from the browser, added when the cart is read back (getCart, withCardNames). */
+  cardName?: string;
   modelId: string;
   size: string;
   design: unknown;
@@ -52,11 +56,21 @@ export async function markCartConverted(email: string | undefined, orderId: stri
   await sql`update s2g_carts set converted_order = ${orderId} where lower(email) = ${email.trim().toLowerCase()} and converted_order is null`;
 }
 
+/**
+ * The saved cart's lines with the card name of each bot line, derived here from its slug (stamp-bot/card-name.ts): the
+ * cart came from the browser, so a name in it is never printed. A line not made on the bot card gets none.
+ */
+export function withCardNames(items: CartSnapshotItem[]): CartSnapshotItem[] {
+  // undefined, not the browser's, when there is none: JSON drops it
+  return items.map((i) => ({ ...i, cardName: lineCardName(i.productSlug, i.design) || undefined }));
+}
+
 export async function getCart(id: string): Promise<CartSnapshotItem[] | null> {
   if (!databaseUrl() || !/^[\w-]{16,64}$/.test(id)) return null;
   const sql = await db();
   const [r] = await sql`select items from s2g_carts where id = ${id}`;
-  return r ? (r.items as CartSnapshotItem[]) : null;
+  // the restored cart names a bot stamp as the cart it came from did
+  return r ? withCardNames(r.items as CartSnapshotItem[]) : null;
 }
 
 export async function unsubscribeCart(id: string): Promise<boolean> {
@@ -90,7 +104,7 @@ export function cartEmail(c: { id: string; name?: string | null; items: CartSnap
   const restore = `${SITE.url}/cart/restore/?c=${encodeURIComponent(c.id)}`;
   const stop = `${SITE.url}/api/abandoned/stop/?c=${encodeURIComponent(c.id)}`;
   const name = first(c.name);
-  const rows = c.items.map((i) => [`${i.productName}${i.size ? ` · ${i.size}` : ""}`, i.quantity > 1 ? `${i.quantity} יח׳` : '1 יח׳'] as [string, string]);
+  const rows = withCardNames(c.items).map((i) => [`${lineName(i)}${i.size ? ` · ${i.size}` : ""}`, i.quantity > 1 ? `${i.quantity} יח׳` : '1 יח׳'] as [string, string]);
   return emailLayout({
     preheader: 'העיצוב שלך שמור – נשאר רק לסיים את ההזמנה',
     badge: '🛒 העגלה שלך מחכה',
@@ -172,7 +186,7 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
           title: `${first(o.customer.name) || 'היי'}, נשאר רק צעד אחד`,
           body:
             emailP('ההזמנה שלך נשמרה אבל התשלום עוד לא הושלם. ברגע שהתשלום יאושר, החותמת נכנסת לייצור.') +
-            emailDetails([...o.items.map((i) => [`${i.productName} · ${i.size}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`, money(i.total)] as [string, string]), ['סה״כ לתשלום', money(o.total)], ['מספר הזמנה', o.id]]) +
+            emailDetails([...o.items.map((i) => [`${lineName(i)} · ${i.size}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`, money(i.total)] as [string, string]), ['סה״כ לתשלום', money(o.total)], ['מספר הזמנה', o.id]]) +
             emailP(`משהו לא עבד בתשלום? כתבו לנו <a href="${SITE.whatsapp}" style="color:#12a150">בוואטסאפ</a> – נסדר יחד.`),
           cta: { label: 'להשלמת התשלום', url: trackingLink(o) },
         }),

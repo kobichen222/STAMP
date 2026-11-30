@@ -12,6 +12,7 @@ import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
 import { logoFiles, runProductionEngine } from '../production-engine';
 import { botDrawing, botLine } from '@/stamp-bot/order';
+import { cardNameOf, lineCardName } from '@/stamp-bot/card-name';
 import type { LineAsk } from '@/stamp-bot/card-types';
 import { loadArt } from '@/stamp-bot/art-store';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
@@ -238,10 +239,13 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     // Prices are always recomputed on the server – never trusted from the client.
     const addons = it.addons ? Object.fromEntries(Object.entries(it.addons).filter(([k]) => ADDONS.some((a) => a.id === k))) : undefined;
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design, ink: design.inkColor, body: it.bodyColor, addons }), rules);
+    // the bot card's name for the product, from the slug like the title: the cart's own is never taken
+    const cardName = lineCardName(product.slug, design);
     return {
       id: `${i + 1}`,
       productSlug: product.slug,
       productName: product.title,
+      ...(cardName ? { cardName } : {}),
       size: formatSize(model),
       width: model.width,
       height: model.height,
@@ -693,6 +697,10 @@ export async function replaceItemBot(o: Order, index: number, ask: LineAsk, acto
     // the old design's files never stay on the line: rebuilt below, or none until the preflight runs
     files: [],
   });
+  // the line is the bot's now: the customer reads it by the card's name of its (possibly new) product
+  const cardName = cardNameOf(product.slug);
+  if (cardName) it.cardName = cardName;
+  else delete it.cardName;
   const before = o.total;
   await recalcOrder(o);
   audit(o, actor, 'design_edited', {

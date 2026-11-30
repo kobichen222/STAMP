@@ -251,28 +251,16 @@ function bandOf(size: string): Stamp['band'] | null {
 
 // ---- the style row: the same text in another style of its kind ----
 
-// the row "סגנון": the styles of the stamp's kind (draw/styles.ts), each drawn as a click draws it (cardDraw of the form
-// in that style: the same product, family, size choice and frame); listed when it draws ok in that very style and its
-// drawing is not one already listed. the drawings only decide the list: the card names the styles in words, so none
-// is sent. the current style always. [] = fewer than two: a
-// kind with one style, a stamp that does not draw ok, a template that locks the look, or a form laid in another kind
-// than its own (a family walked into another layout: the style would be cleaned by the form's kind)
+// the row "סגנון": every style of the stamp's kind (draw/styles.ts), by its name, the current one on. nothing is drawn
+// to decide the list: a style is drawn when it is clicked (restyled). on the rare text both styles draw alike (one
+// detail line with no head) the click changes nothing - cheaper than drawing every style of every stamp to hide a
+// chip there. [] = no row: a kind with one style, a stamp that does not draw ok, a template that locks the look, or a
+// form laid in another kind than its own (a family walked into another layout: the style would be cleaned by the
+// form's kind)
 export function stylesOf(form: Form, d: Drawn): StampStyle[] {
   const looks = SHAPES[d.kind].looks
   if (looks.length < 2 || !d.ok || form.kind !== d.kind || lockedLook(form).includes('look')) return []
-  const seen = new Set([d.svg])
-  const out: StampStyle[] = []
-  for (const l of looks) {
-    if (l.id === d.look) {
-      out.push({ id: l.id, label: l.label, on: true })
-      continue
-    }
-    const c = cardDraw(cleanForm({ ...form, look: l.id }))
-    if (!c.ok || c.look !== l.id || seen.has(c.svg)) continue
-    seen.add(c.svg)
-    out.push({ id: l.id, label: l.label, on: false })
-  }
-  return out.length >= 2 ? out : []
+  return looks.map((l) => ({ id: l.id, label: l.label, on: l.id === d.look }))
 }
 
 // a style of the row clicked: the same text redrawn in that style of its kind, no model call - everything else of the

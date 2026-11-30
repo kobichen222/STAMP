@@ -2,7 +2,7 @@
  * The styles stage: every kind keeps one structure (its default look of before), and a style is that structure with
  * other proportions. rect has two: `classic` (the default, drawing exactly what it drew) and `even` (a smaller head,
  * bigger details, a long detail row broken to grow them). A look that no longer exists is cleaned to the default.
- * The card offers the styles that draw differently as a row of small drawings, and a click redraws with no model call.
+ * The card names every style of the stamp's kind in a row of words, and a click redraws with no model call.
  * No test here calls the model.
  */
 import { createHash } from 'node:crypto';
@@ -110,7 +110,7 @@ describe('the style `even`: a smaller head, bigger details', () => {
 });
 
 describe('the row "סגנון" of the card', () => {
-  it('lists both styles of a rect stamp where they draw differently, the current one marked', () => {
+  it('lists both styles of a rect stamp, the current one marked', () => {
     const s = toStamp(LAWYER);
     expect(s.styles?.map((x) => [x.id, x.label, x.on])).toEqual([
       ['classic', 'רגיל', true],
@@ -124,13 +124,17 @@ describe('the row "סגנון" of the card', () => {
     expect(even.styles?.find((x) => x.on)?.id).toBe('even');
   });
 
-  it('no row for a kind with one style, nor when the styles draw the same stamp', () => {
+  it('no row for a kind with one style; a rect stamp always lists both, with nothing drawn to decide it', () => {
     expect(toStamp({ ...LAWYER, kind: 'round' }).styles).toBeUndefined();
     expect(toStamp({ tmpl: 'status', slots: { word: 'שולם' } }).styles).toBeUndefined();
-    // one word as a detail line: no head to make smaller, no gap, nothing to break - both styles draw it the same
+    // one word as a detail line: no head to make smaller, no gap, nothing to break - both styles draw it the same.
+    // the row lists both all the same: a click there changes nothing
     const one = { tmpl: 'written', written: [{ text: 'שלום', level: 3 }] };
     expect(drawForm(cleanForm({ ...one, look: 'even' })).svg).toBe(drawForm(cleanForm(one)).svg);
-    expect(toStamp(one).styles).toBeUndefined();
+    expect(toStamp(one).styles?.map((x) => [x.id, x.on])).toEqual([
+      ['classic', true],
+      ['even', false],
+    ]);
   });
 
   it('a click redraws in that style with no model call, keeping the product chosen and the frame', () => {

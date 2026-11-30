@@ -24,7 +24,7 @@ import { ROUND } from '@/stamp-bot/draw/seal';
 import { reframed, reinked, resized, retyped, toStamp, unpinned } from '@/stamp-bot/card';
 import { checkBotDesign, botLine, orderableOn } from '@/stamp-bot/order';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
-import { drawable, families, familyOf, markOf, productSurface } from '@/stamp-bot/families';
+import { cardName, drawable, familyBodies, families, familyOf, markOf, onBodies, productSurface } from '@/stamp-bot/families';
 import { KINDS } from '@/stamp-bot/kinds';
 import { BODY_IDS, bodyById } from '@/stamp-bot/bodies';
 import type { Stamp } from '@/stamp-bot/card-types';
@@ -248,6 +248,26 @@ describe('the chosen product travels with the form', () => {
       expect(checkBotDesign({ ...l.design, modelId: R530 }, designerModelForProduct(r530)!, r530)).toBeTypeOf('string');
       await expect(createOrder(input(R530, { ...l.design, modelId: R530 }))).rejects.toBeInstanceOf(CheckoutError);
     }, 30_000);
+
+    it('a body sold twice: a line on the lawyer twin passes the order checks wherever its plain product does', async () => {
+      const pens = families().find((f) => f.key === 'cat-30')!;
+      const twin = getProduct(pens.slugs[pens.titles.indexOf(`${getProduct(PEN)!.title} לעורך דין`)])!;
+      expect(twin).toBeTruthy();
+      const m = designerModelForProduct(twin)!;
+      // built from the twin's own page: the line is on the twin
+      const own = lineOn(twin.slug, toStamp(lines(['יוסי כהן'], { on: twin.slug })).form);
+      expect(own.productSlug).toBe(twin.slug);
+      expect(checkBotDesign(own.design, m, twin)).toBeNull();
+      expect((await createOrder(input(twin.slug, own.design))).items[0].productSlug).toBe(twin.slug);
+      // a line of the pens' family put on the twin (as one built before the card listed the body once): the drawing is
+      // orderable on it as on the plain pen
+      const form = toStamp(lines(['יוסי כהן'], { family: 'cat-30' })).form;
+      const l = lineOn(PEN, form);
+      const f = cleanForm(JSON.parse(l.design.bot!.form));
+      expect(orderableOn(f, drawForm(f), twin)).toBe(true);
+      expect(checkBotDesign({ ...l.design, modelId: twin.slug }, m, twin)).toBeNull();
+      expect((await createOrder(input(twin.slug, { ...l.design, modelId: twin.slug }))).items[0].productSlug).toBe(twin.slug);
+    }, 30_000);
   });
 });
 
@@ -399,6 +419,41 @@ describe('the type row', () => {
 
   it('is not listed when a template locks the kind', () => {
     expect(toStamp({ tmpl: 'status', slots: { word: 'שולם' } }).types).toBeUndefined();
+  });
+});
+
+describe('the products of the families on the card', () => {
+  const fam = (key: string) => families().find((f) => f.key === key)!;
+  const shorts = (key: string) => fam(key).surfaces.flatMap((s) => familyBodies(fam(key), s).map((b) => b.short));
+
+  it('are named by what they are: the daters "תאריכון", a theme by its shape and side, the pens by their title', () => {
+    expect(new Set(shorts('cat-28'))).toEqual(new Set(['תאריכון']));
+    expect(cardName(fam('cat-28'))).toBe('תאריכון');
+    expect(fam('cat-28').label).toBe('חותמת תאריך');
+    expect(shorts('cat-31').sort()).toEqual(['ספרים מרובע 30', 'ספרים מרובע 40', 'ספרים עגול 30', 'ספרים עגול 40'].sort());
+    expect(shorts('cat-33')).toEqual(['חתונה עגול 40']);
+    expect(shorts('cat-36').sort()).toEqual(['QR מלבן', 'QR מרובע 14', 'QR מרובע 40', 'QR עגול 40'].sort());
+    expect(shorts('cat-30').sort()).toEqual(['עט כסף קלאסי', 'עט מנומר אדום', 'עט קלאסי ושחור מוזהב'].sort());
+  });
+
+  it('a body sold twice under a lawyer\'s title is listed once, and its own page still offers it first', () => {
+    let twins = 0;
+    for (const key of ['cat-28', 'cat-30']) {
+      const f = fam(key);
+      const listed = f.surfaces.flatMap((s) => familyBodies(f, s));
+      expect(listed.some((b) => b.title.includes('לעורך דין'))).toBe(false);
+      for (const [i, title] of f.titles.entries()) {
+        if (!title.includes(' לעורך דין')) continue;
+        twins++;
+        const plain = title.replace(' לעורך דין', '');
+        expect(listed.some((b) => b.title === plain)).toBe(true);
+        const on = onBodies(f.slugs[i]);
+        expect(on[0].slug).toBe(f.slugs[i]);
+        expect(on.some((b) => b.title === plain)).toBe(false);
+        expect(new Set(on.map((b) => b.slug)).size).toBe(on.length);
+      }
+    }
+    expect(twins).toBe(5);
   });
 });
 

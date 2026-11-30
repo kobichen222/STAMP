@@ -214,7 +214,7 @@ describe('ordering: a date drawing only on a dater', () => {
   it('a stamp with a date line lists the daters as a type when the text fits, and a click draws one', () => {
     const s = toStamp(lines(TWO, { fields: ['תאריך'] }));
     const t = (s.types ?? []).find((x) => x.key === 'cat-28');
-    expect(t?.label).toBe('חותמת תאריך');
+    expect(t?.label).toBe('תאריכון'); // the card name; the family's label in the prompt stays 'חותמת תאריך'
     const next = retyped(s.form, 'cat-28')!;
     expect(next.band).toBeDefined();
     expect(JSON.parse(next.form).family).toBe('cat-28');

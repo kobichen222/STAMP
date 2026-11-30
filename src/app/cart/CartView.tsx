@@ -10,6 +10,7 @@ import { INK_COLORS } from '@/designer/types';
 import { cartStore, removeCartItem, updateCartItem, duplicateCartItem, useCart, type CartItem } from '@/lib/cart-store';
 import { saveDesign } from '@/lib/designs-store';
 import { formatPrice } from '@/lib/format';
+import { lineName } from '@/lib/line-name';
 import { ADDONS, lineInputFor, quoteCart, quoteLine, type PricingRules } from '@/lib/pricing';
 import { useUndo, type Removed } from '@/lib/use-undo';
 import { cartDeliveryText, cartStatusText, insertAt } from './cart-logic';
@@ -95,10 +96,10 @@ export function CartView({ rules }: { rules: PricingRules }) {
                 {stripsAt(n)}
                 <li className="card shadow-soft flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
                   <div className="w-full shrink-0 sm:w-56">
-                    <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={i.productName} />
+                    <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={lineName(i)} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold">{i.productName}</p>
+                    <p className="font-semibold">{lineName(i)}</p>
                     <p className="mt-1 text-sm text-muted">
                       {i.size} · דיו {INK_COLORS[i.ink].label}
                       {i.bodyColor ? ` · גוף ${i.bodyColor}` : ''}

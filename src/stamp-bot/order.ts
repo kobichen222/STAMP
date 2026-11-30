@@ -105,9 +105,13 @@ export function botLine(ask: LineAsk): CartLine | string {
     ...(model.dateBand ? { dateBand: true } : {}),
     bot: { form: json, hash: drawingHash(p.svg) },
   }
+  // the name the card showed the body by goes with the line, so the cart names it as the card did; the catalog title
+  // stays the line's productName
+  const cardName = body.short.trim()
   return {
     productSlug: body.slug,
     productName: body.title,
+    ...(cardName && cardName !== body.title ? { cardName } : {}),
     modelId: body.slug,
     size: formatSize(model),
     design,

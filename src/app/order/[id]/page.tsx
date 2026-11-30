@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon';
 import { INK_COLORS } from '@/designer/types';
 import { SITE } from '@/lib/config';
 import { formatDate, formatPrice } from '@/lib/format';
+import { lineName } from '@/lib/line-name';
 import { loadOrder, verifyToken } from '@/server/orders/service';
 import { orderSteps, statusLabel, STATUS_LABEL, STOPPED_STATUSES } from '@/server/orders/types';
 import { headers } from 'next/headers';
@@ -139,10 +140,10 @@ export default async function OrderPage({ params, searchParams }: Props) {
           {order.items.map((it, i) => (
             <li key={it.id} className="flex items-center gap-4 py-4">
               <div className="grid h-20 w-28 shrink-0 place-items-center rounded-lg bg-[#fdfcf8] p-2">
-                <img src={`/api/orders/${order.id}/preview/?t=${order.token}&i=${i + 1}`} alt={`הגהה – ${it.productName}`} className="max-h-full max-w-full" />
+                <img src={`/api/orders/${order.id}/preview/?t=${order.token}&i=${i + 1}`} alt={`הגהה – ${lineName(it)}`} className="max-h-full max-w-full" />
               </div>
               <div className="flex-1 text-sm">
-                <p className="font-semibold">{it.productName}</p>
+                <p className="font-semibold">{lineName(it)}</p>
                 <p className="text-muted">
                   {it.size} · דיו {INK_COLORS[it.ink].label} · כמות {it.quantity}
                 </p>

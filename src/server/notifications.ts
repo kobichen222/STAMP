@@ -2,6 +2,7 @@ import 'server-only';
 import { SITE } from '@/lib/config';
 import { escapeHtml, MailNotConfiguredError, sendMail } from '@/lib/mail';
 import { emailDetails, emailHighlight, emailLayout, emailP, emailSteps, type EmailParts } from '@/lib/email-template';
+import { lineName } from '@/lib/line-name';
 import type { Order } from './orders/types';
 import { whatsappCustomer, whatsappStaff } from './whatsapp';
 
@@ -118,17 +119,18 @@ export function orderCreatedCustomer(o: Order): { parts: EmailParts; text: strin
           ['כתובת', a ? [a.street, a.city, a.zip].filter(Boolean).join(', ') : ''],
         ].filter(([, v]) => v) as [string, string][]);
 
-  const itemLine = (it: Order['items'][number]) => `${it.productName} · ${it.size} · כמות ${it.quantity} · ${money(it.total)}`;
+  // the customer reads a bot stamp by its card name too (lineName); the studio's e-mail keeps the catalog title
+  const itemLine = (it: Order['items'][number]) => `${lineName(it)} · ${it.size} · כמות ${it.quantity} · ${money(it.total)}`;
   const pictures = o.items.map((_, i) => stampPicture(o, i));
   const stampsHtml = pictures.some(Boolean)
     ? o.items
         .map(
           (it, i) =>
             pictures[i] +
-            `<p style="margin:0 0 16px;text-align:center;font:14px/1.6 ${FONT};color:#1c2a44"><strong style="color:#0b1426">${escapeHtml(it.productName)}</strong><br>${escapeHtml(`${it.size} · כמות ${it.quantity} · ${money(it.total)}`)}</p>`,
+            `<p style="margin:0 0 16px;text-align:center;font:14px/1.6 ${FONT};color:#1c2a44"><strong style="color:#0b1426">${escapeHtml(lineName(it))}</strong><br>${escapeHtml(`${it.size} · כמות ${it.quantity} · ${money(it.total)}`)}</p>`,
         )
         .join('')
-    : emailDetails(o.items.map((it) => [`${it.productName} · ${it.size}`, `כמות ${it.quantity} · ${money(it.total)}`]));
+    : emailDetails(o.items.map((it) => [`${lineName(it)} · ${it.size}`, `כמות ${it.quantity} · ${money(it.total)}`]));
 
   const totals: [string, string | null][] = [
     ['סכום ביניים', money(o.subtotal)],
@@ -294,12 +296,15 @@ function build(event: NotifyEvent, o: Order): Built {
 export function whatsappText(event: NotifyEvent, o: Order): { customer?: string; staff?: string } {
   const name = o.customer.name.trim().split(/\s+/)[0] || o.customer.name;
   const link = trackingLink(o);
-  const items = o.items.map((i) => `• ${i.productName} ${i.size}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join('\n');
+  const list = (named: (i: Order['items'][number]) => string) => o.items.map((i) => `• ${named(i)} ${i.size}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join('\n');
+  // the studio reads the catalog title; the customer reads a bot stamp by its card name too (lineName)
+  const items = list((i) => i.productName);
+  const customerItems = list(lineName);
   const sign = `\n\n${SITE.name}`;
   switch (event) {
     case 'order.created':
       return {
-        customer: `שלום ${name}, תודה! ההזמנה *${o.id}* התקבלה ✅\n${items}\nסה״כ: ${money(o.total)}\n${shippingText(o)}\n\nמעקב אחר ההזמנה:\n${link}${sign}`,
+        customer: `שלום ${name}, תודה! ההזמנה *${o.id}* התקבלה ✅\n${customerItems}\nסה״כ: ${money(o.total)}\n${shippingText(o)}\n\nמעקב אחר ההזמנה:\n${link}${sign}`,
         staff: `🛒 *הזמנה חדשה* ${o.id} · ${money(o.total)}\n${o.customer.name} · ${o.customer.phone}\n${items}\n${shippingText(o)}\n${SITE.url}/admin/orders/${o.id}/`,
       };
     case 'order.awaiting_approval':

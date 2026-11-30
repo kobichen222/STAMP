@@ -34,9 +34,17 @@ const QR_CATEGORY = 36 // the QR stamps: a stamp with a QR code (form.qr) is ord
 // the family of the QR stamps: a form with a QR is drawn in it, whatever else it named (form.ts cleanForm)
 export const QR_FAMILY = `cat-${QR_CATEGORY}`
 
-// a family whose catalog name is a model code is named on the card by what it is: PRINT S are the taller rect stamps.
-// the label stays the catalog's (the prompt and the customer's words use it); only the card reads these
-const CARD_NAMES: Record<string, string> = { 'cat-25': 'מלבן גבוה' }
+// a family whose catalog name is a model code or a long phrase is named on the card by what it is: PRINT S are the
+// taller rect stamps, the daters are "תאריכון". every product of it carries that one name (the chip adds the size when
+// two share it, the heading always writes it). the label stays the catalog's (the prompt and the customer's words use
+// it); only the card reads these
+const CARD_NAMES: Record<string, string> = { 'cat-25': 'מלבן גבוה', 'cat-28': 'תאריכון' }
+
+// a family whose products are one theme in several shapes is named on the card by the theme and the shape, as the 12
+// bodies are ("עגול 40"): "ספרים עגול 30", "QR מלבן". the shape and the number come from the product's surface, not its
+// title, so a product added to the family later is named by the same rule
+const THEMES: Record<string, string> = { 'cat-31': 'ספרים', 'cat-33': 'חתונה', [QR_FAMILY]: 'QR' }
+const SHAPE_WORDS: Record<KindLayout, string> = { rect: 'מלבן', square: 'מרובע', round: 'עגול' }
 
 // a family's name on the card: its card name, else its label
 export function cardName(f: ProductFamily): string {
@@ -193,12 +201,18 @@ export function familyOf(slug: unknown): ProductFamily | null {
 }
 
 // the name on a product's chip: a body's own short name; the card name of its family when it has one (every PRINT S
-// product is "מלבן גבוה": the card tells them apart by size); else its title without the words every stamp title has
-function shortOf(p: Product) {
+// product is "מלבן גבוה": the card tells them apart by size); the theme of its family and the shape of its surface
+// (THEMES: a square or round one with its side, a rect one without - the heading and the chip write its size); else
+// its title without the words every stamp title has
+function shortOf(p: Product, s: Surface) {
   const body = BODY_IDS.map((id) => bodyById(id)!).find((b) => b.slug === p.slug)
   if (body) return body.short
   const f = read().families.find((x) => x.slugs.includes(p.slug)) // as familyOf: the first family that holds it
   if (f && Object.hasOwn(CARD_NAMES, f.key)) return CARD_NAMES[f.key]
+  if (f && Object.hasOwn(THEMES, f.key) && s.kind !== 'date') {
+    const shape = `${THEMES[f.key]} ${SHAPE_WORDS[s.kind]}`
+    return s.kind === 'rect' ? shape : `${shape} ${s.size.w}`
+  }
   const short = p.title
     .split(' ')
     .filter((w) => w !== 'חותמת' && w !== 'אישית' && w !== 'דגם')
@@ -207,27 +221,46 @@ function shortOf(p: Product) {
 }
 
 export function bodyOf(p: Product, s: Surface): Body {
-  return { slug: p.slug, title: p.title, short: shortOf(p), price: p.price as number, size: name(s.size), kind: s.kind }
+  return { slug: p.slug, title: p.title, short: shortOf(p, s), price: p.price as number, size: name(s.size), kind: s.kind }
 }
 
-// the products of a family on one of its surfaces, cheapest first (stable: an equal price keeps the catalog's order)
-export function familyBodies(f: ProductFamily, s: Surface): Body[] {
+// the drawable products of a family on one of its surfaces, in the catalog's order
+function onSurface(f: ProductFamily, s: Surface): Product[] {
   const { drawn, surfaces } = read()
-  return f.slugs
-    .map((slug) => drawn.find((p) => p.slug === slug))
-    .filter((p): p is Product => !!p && sameSurface(surfaces.get(p.slug)!, s))
+  return f.slugs.map((slug) => drawn.find((p) => p.slug === slug)).filter((p): p is Product => !!p && sameSurface(surfaces.get(p.slug)!, s))
+}
+
+// the catalog sells some bodies twice, once more under a lawyer's title ("חותמת עט כסף קלאסי לעורך דין"): the same
+// stamp on the same surface at the same price. the card lists such a body once. the plain product a product is a twin
+// of: one of the same family and surface (ps) whose title is its title without the lawyer's words, at the same price.
+// undefined = it is no twin. the twin stays orderable (order.ts orderableOn reads the family's slugs, not this list)
+const LAWYER = ' לעורך דין'
+function plainOf(q: Product, ps: Product[]): Product | undefined {
+  if (!q.title.includes(LAWYER)) return undefined
+  const plain = q.title.replace(LAWYER, '')
+  return ps.find((p) => p !== q && p.title === plain && p.price === q.price)
+}
+
+// the products of a family on one of its surfaces, a body sold twice listed once (plainOf), cheapest first (stable: an
+// equal price keeps the catalog's order)
+export function familyBodies(f: ProductFamily, s: Surface): Body[] {
+  const ps = onSurface(f, s)
+  return ps
+    .filter((p) => !plainOf(p, ps))
     .map((p) => bodyOf(p, s))
     .sort((a, b) => a.price - b.price)
 }
 
 // the products a stamp drawn for a chosen product may be ordered on: that product first, then the other products of
-// its family on the same surface, cheapest first (three pens of one size). [] = the product is not drawable now
+// its family on the same surface, cheapest first (three pens of one size). a twin chosen on its own page is offered
+// itself, without the plain product it duplicates (plainOf). [] = the product is not drawable now
 export function onBodies(slug: string): Body[] {
   const p = drawableProduct(slug)
   if (!p) return []
   const s = productSurface(p.slug)!
   const f = familyOf(p.slug)
-  const rest = f ? familyBodies(f, s).filter((b) => b.slug !== p.slug) : []
+  const plain = f ? plainOf(p, onSurface(f, s))?.slug : undefined
+  const rest = f ? familyBodies(f, s).filter((b) => b.slug !== p.slug && b.slug !== plain) : []
   return [bodyOf(p, s), ...rest]
 }
 

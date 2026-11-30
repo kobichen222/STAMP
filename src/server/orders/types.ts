@@ -177,6 +177,13 @@ export interface OrderItem {
   id: string; // item index based id
   productSlug?: string;
   productName: string;
+  /**
+   * A stamp-bot line (design.bot): the name the bot card gave its product ("עגול 40"), derived on the server from the
+   * slug (stamp-bot/card-name.ts), never taken from the browser. Only what the customer reads shows it, before the
+   * catalog title (lib/line-name.ts); staff, production, payments and reports keep productName. Missing = none
+   * (a line from the editor, or an order from before it).
+   */
+  cardName?: string;
   size: string;
   width: number;
   height: number;

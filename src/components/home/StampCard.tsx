@@ -148,11 +148,17 @@ export function StampCard({
     onFix(t);
   }
 
-  // Desktop (lg): a wide card once the stamp is ready - a 300px stamp column (title, stamp, messages, actions) on the
-  // right (first in RTL), the options filling the rest on the left, both from the top. Phones and tablets: one column;
-  // the stamp column dissolves (display: contents) so `order` puts the options under the messages, and the fix form
-  // and actions after them. A first stamp still being made has the same shape, in grey (skeleton), so nothing jumps
-  // when it arrives.
+  // Three states share one DOM. Phones and tablets: always one column - the stamp column dissolves (display:
+  // contents) so `order` puts a ready stamp's options under its messages, and the fix form and actions after them.
+  // Desktop (lg), two columns from the top, the 300px stamp column on the right (first in RTL):
+  // - ready (`wide`): title, stamp, messages and actions in the stamp column; the options fill the rest.
+  // - being made (`skeleton`): the ready card's shape in grey, so nothing jumps when the stamp arrives.
+  // - cannot be ordered yet (`blocked`): the stamp and its actions in the stamp column, and what the customer reads and
+  //   does to fix it (reason, remedies, another type, errors, fix form) fills the rest - not the picture stretched over
+  //   the whole card. The stamp column dissolves on lg too, so the stamp, the messages and the actions are grid items:
+  //   the messages span both rows, and row 2 is 1fr so their height grows that row only and the actions stay right
+  //   under the stamp.
+  // A card with no stamp (only a reply or an error) is one column at every width.
   const wide = stamp != null && !blocked;
   // a stamp being brought back (inking with no stamp yet) has the same static skeleton
   const skeleton = stamp == null && (card.busy || card.inking);
@@ -162,9 +168,9 @@ export function StampCard({
     <li
       id={domId}
       aria-busy={card.busy || skeleton}
-      className={`card flex flex-col p-4 lg:p-5 ${grid ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-x-8' : ''}`}
+      className={`card flex flex-col p-4 lg:p-5 ${grid || blocked ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-x-8' : ''} ${blocked ? 'lg:grid-rows-[auto_1fr]' : ''}`}
     >
-      <div className="contents lg:flex lg:min-w-0 lg:flex-col">
+      <div className={blocked ? 'contents' : 'contents lg:flex lg:min-w-0 lg:flex-col'}>
         {wide &&
           (body ? (
             <div className="mb-3 flex items-baseline gap-3">
@@ -187,7 +193,7 @@ export function StampCard({
 
         {(stamp || skeleton) && (
           // The image sits absolutely so it never sets the box's height: the box is one fixed height in every state.
-          <div className="relative h-[150px] rounded-xl bg-[#fdfcf8] lg:h-[200px]">
+          <div className={`relative h-[150px] rounded-xl bg-[#fdfcf8] lg:h-[200px] ${blocked ? 'lg:col-start-1 lg:row-start-1' : ''}`}>
             {stamp ? (
               <>
                 <img
@@ -208,89 +214,95 @@ export function StampCard({
           </div>
         )}
 
-        {stamp && blocked && <p className="mt-1.5 text-sm text-ink">{stamp.why}</p>}
-        {/* The remedy that needs no writing (not status text): confirm the number(s), or the next size up. */}
-        {(remedy?.kind === 'confirm' || (remedy?.kind === 'dense' && remedy.bigger)) && (
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            {remedy.kind === 'confirm' ? (
-              <button type="button" disabled={still} onClick={onConfirm} className={REMEDY}>
-                {confirmLabel(remedy.numbers)}
-              </button>
-            ) : (
-              <button type="button" disabled={still} onClick={onBigger} className={REMEDY}>
-                מידה גדולה יותר
-              </button>
-            )}
-          </div>
-        )}
-        {/* Too much text for this stamp: another type that holds it is the way out (a product chosen in advance has
-            one size, so it offers no bigger one). */}
-        {stamp && (remedy?.kind === 'dense' || remedy?.kind === 'other') && stamp.types?.some((t) => !t.on) && (
-          <div className="mt-3">
-            <StampTypes stamp={stamp} base={stamp.types?.find((t) => t.on)?.price ?? null} rules={rules} busy={still} onType={onType} />
-          </div>
-        )}
-        {card.orderErr && <p className="mt-1.5 text-sm font-medium text-bad">{card.orderErr}</p>}
-
-        {/* While a turn runs the faded image or the grey skeleton says the stamp is being made. */}
-        {!card.busy &&
-          (card.err ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3">
-              <p className="text-sm font-medium text-bad">{card.err}</p>
-              {card.retry && (
-                <button type="button" onClick={onRetry} className="min-h-10 text-sm font-medium text-blue hover:underline sm:min-h-0">
-                  נסו שוב
+        {/* The messages: inside the stamp column (contents) everywhere but a blocked card on lg, where they are the
+            second column. */}
+        <div className={blocked ? 'contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col' : 'contents'}>
+          {/* on lg the reason heads its own column, level with the top of the stamp */}
+          {stamp && blocked && <p className="mt-1.5 text-sm text-ink lg:mt-0">{stamp.why}</p>}
+          {/* The remedy that needs no writing (not status text): confirm the number(s), or the next size up. */}
+          {(remedy?.kind === 'confirm' || (remedy?.kind === 'dense' && remedy.bigger)) && (
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {remedy.kind === 'confirm' ? (
+                <button type="button" disabled={still} onClick={onConfirm} className={REMEDY}>
+                  {confirmLabel(remedy.numbers)}
+                </button>
+              ) : (
+                <button type="button" disabled={still} onClick={onBigger} className={REMEDY}>
+                  מידה גדולה יותר
                 </button>
               )}
             </div>
-          ) : (
-            // the bot's question (or refusal) is what the customer answers next: content, not a muted note
-            reply && <p className="mt-1.5 text-[16px] leading-6 text-ink">{reply}</p>
-          ))}
-
-        {fixOpen && (
-          <form
-            className="order-2 mt-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-ink">
-              מה לשנות בחותמת הזו?
-            </label>
-            <div className="flex items-end gap-2 rounded-xl border border-line bg-white p-1.5 ps-3 transition focus-within:border-blue focus-within:ring-4 focus-within:ring-blue/10">
-              <textarea
-                ref={area}
-                id={inputId}
-                rows={1}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (enterSends(e)) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={placeholder}
-                className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted/70 focus-visible:outline-none"
-              />
-              {/* On a touch screen an invisible 44px ring around the 32px circle takes the tap; the circle stays as drawn. */}
-              <button
-                type="submit"
-                disabled={card.busy || card.inking}
-                aria-label="שליחת התיקון"
-                className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue text-white transition after:absolute after:rounded-full hover:bg-blue-600 active:scale-[0.96] disabled:opacity-60 pointer-coarse:after:-inset-1.5"
-              >
-                <Icon name="arrowLeft" size={16} strokeWidth={2.25} />
-              </button>
+          )}
+          {/* Too much text for this stamp: another type that holds it is the way out (a product chosen in advance has
+              one size, so it offers no bigger one). */}
+          {stamp && (remedy?.kind === 'dense' || remedy?.kind === 'other') && stamp.types?.some((t) => !t.on) && (
+            <div className="mt-3">
+              <StampTypes stamp={stamp} base={stamp.types?.find((t) => t.on)?.price ?? null} rules={rules} busy={still} onType={onType} />
             </div>
-          </form>
-        )}
+          )}
+          {card.orderErr && <p className="mt-1.5 text-sm font-medium text-bad">{card.orderErr}</p>}
 
-        {/* On phones a ready stamp's actions come after its options, a line between them. */}
+          {/* While a turn runs the faded image or the grey skeleton says the stamp is being made. */}
+          {!card.busy &&
+            (card.err ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3">
+                <p className="text-sm font-medium text-bad">{card.err}</p>
+                {card.retry && (
+                  <button type="button" onClick={onRetry} className="min-h-10 text-sm font-medium text-blue hover:underline sm:min-h-0">
+                    נסו שוב
+                  </button>
+                )}
+              </div>
+            ) : (
+              // the bot's question (or refusal) is what the customer answers next: content, not a muted note
+              reply && <p className="mt-1.5 text-[16px] leading-6 text-ink">{reply}</p>
+            ))}
+
+          {fixOpen && (
+            <form
+              className="order-2 mt-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                send();
+              }}
+            >
+              <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-ink">
+                מה לשנות בחותמת הזו?
+              </label>
+              <div className="flex items-end gap-2 rounded-xl border border-line bg-white p-1.5 ps-3 transition focus-within:border-blue focus-within:ring-4 focus-within:ring-blue/10">
+                <textarea
+                  ref={area}
+                  id={inputId}
+                  rows={1}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (enterSends(e)) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder={placeholder}
+                  className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted/70 focus-visible:outline-none"
+                />
+                {/* On a touch screen an invisible 44px ring around the 32px circle takes the tap; the circle stays as drawn. */}
+                <button
+                  type="submit"
+                  disabled={card.busy || card.inking}
+                  aria-label="שליחת התיקון"
+                  className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue text-white transition after:absolute after:rounded-full hover:bg-blue-600 active:scale-[0.96] disabled:opacity-60 pointer-coarse:after:-inset-1.5"
+                >
+                  <Icon name="arrowLeft" size={16} strokeWidth={2.25} />
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* On phones a ready stamp's actions come after its options, a line between them. A blocked stamp's actions sit
+            under the stamp on lg, as a ready one's do. */}
         <div
-          className={`order-2 mt-3 flex flex-wrap items-center gap-x-5 text-sm leading-5 ${wide ? 'border-t border-line pt-1 lg:border-0 lg:pt-0' : ''}`}
+          className={`order-2 mt-3 flex flex-wrap items-center gap-x-5 text-sm leading-5 ${wide ? 'border-t border-line pt-1 lg:border-0 lg:pt-0' : ''} ${blocked ? 'lg:col-start-1 lg:row-start-2' : ''}`}
         >
           <button
             type="button"
@@ -335,7 +347,7 @@ export function StampCard({
                 </button>
               </>
             ))}
-          <button type="button" onClick={onRemove} className={`min-h-11 text-muted hover:text-ink hover:underline lg:min-h-0 ${grid ? 'ms-auto' : ''}`}>
+          <button type="button" onClick={onRemove} className={`min-h-11 text-muted hover:text-ink hover:underline lg:min-h-0 ${grid ? 'ms-auto' : blocked ? 'lg:ms-auto' : ''}`}>
             הסרה
           </button>
         </div>
