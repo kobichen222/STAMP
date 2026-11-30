@@ -504,12 +504,14 @@ export const CASES: Case[] = [
       { text: 'תעשה את השם באדום ואת התפקיד בכחול', want: { outcome: 'chat', same: true, say: CANT } },
     ],
   },
+  // site: a logo is attached with the card's button (2026-11-30) - the bot used to answer that it is not possible.
+  // the stamp does not change: the bot cannot attach the file itself, it names the button
   {
-    name: 'impossible: logo upload',
-    group: 'impossible',
+    name: 'logo: asked in words, attached with the button',
+    group: 'look',
     turns: [
       { text: 'חותמת לפיצוחים בעם, ח.פ. 514174358', want: { outcome: 'ok', tmpl: 'company', lines: ['פיצוחים בעם', NUTS] } },
-      { text: 'אפשר להעלות את הלוגו שלי ושיופיע בחותמת?', want: { outcome: 'chat', same: true, say: CANT } },
+      { text: 'אפשר להעלות את הלוגו שלי ושיופיע בחותמת?', want: { outcome: 'chat', same: true, say: /צירוף לוגו/ } },
     ],
   },
   {
