@@ -339,4 +339,25 @@ describe('the turn names the daters', () => {
     expect([d.ok, d.kind, d.layout]).toEqual([true, 'status', 'rect']);
     expect(structure(t.form!).map((b) => b.text)).toEqual(['נתקבל']);
   });
+
+  // the owner's report (2026-11-30): "אני רוצה תאריכון" gave a card whose row offered plain stamps, and a click on one
+  // left no dater to come back to. a dater asked for in words is the customer's choice: the row lists the daters alone
+  it('a dater asked for in words: the row lists the daters alone, and a later correction keeps it so', async () => {
+    const LAWYER = { tmpl: 'lawyer', slots: { name: 'משה כהן', license: '354425' }, tail: { address: '', phones: [], email: '', web: '', extra: [] } };
+    const t = await turn('אני רוצה תאריכון, משה כהן, עו"ד, מ.ר. 354425', { text: ['משה כהן', 'עו"ד', 'מ.ר. 354425'], look: { family: 'cat-28' } }, LAWYER);
+    expect(t.form).toMatchObject({ family: 'cat-28', named: true });
+    const s = toStamp(t.form);
+    expect(s.band).toBeDefined();
+    expect((s.types ?? []).map((x) => [x.key, x.on])).toEqual([['cat-28', true]]);
+    expect(s.bodies.every((b) => b.kind === 'date')).toBe(true);
+
+    // the next message changes the text and names no family: code carries the mark
+    const again = await runTurn([{ role: 'user', text: 'תוסיף טלפון 050-1234567', form: s.form }], {
+      extract: async () => JSON.stringify({ text: ['משה כהן', 'עו"ד', 'מ.ר. 354425', 'טלפון 050-1234567'], fields: null, look: {}, exact: false, confirm: false, say: '' }),
+      place: async () => JSON.stringify({ ...LAWYER, tail: { ...LAWYER.tail, phones: [{ label: 'טלפון', number: '050-1234567' }] } }),
+    });
+    if ('err' in again) throw new Error(again.err);
+    expect(again.form).toMatchObject({ family: 'cat-28', named: true });
+    expect((toStamp(again.form).types ?? []).map((x) => x.key)).toEqual(['cat-28']);
+  });
 });

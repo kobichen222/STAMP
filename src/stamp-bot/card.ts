@@ -359,12 +359,20 @@ function familyType(f: ProductFamily, layout: Layout): string {
 // null = no such kind, family, or layout of the family
 function typeRaw(raw: Record<string, unknown>, key: string): Record<string, unknown> | null {
   const base = { ...raw, on: '', size: 'auto', look: '', frame: '' }
-  if ((LAYOUTS as string[]).includes(key)) return { ...base, kind: key, family: '' }
+  if ((LAYOUTS as string[]).includes(key)) return { ...base, kind: key, family: '', named: false }
   const [fk, layout] = key.split(':')
   const f = familyByKey(fk)
   if (!f) return null
-  if (layout === undefined) return { ...base, family: f.key }
-  return (familyLayouts(f) as string[]).includes(layout) ? { ...base, family: f.key, kind: layout } : null
+  // another layout of the family the customer asked for stays their own choice; any other family is a click
+  const named = ownFamily(cleanForm(raw)) === f.key
+  if (layout === undefined) return { ...base, family: f.key, named }
+  return (familyLayouts(f) as string[]).includes(layout) ? { ...base, family: f.key, kind: layout, named } : null
+}
+
+// the family the customer asked for themselves: the one named in words (form.named), or the family of the product
+// they came from (form.on, when it is of a family). '' = none: the stamp's type is the bot's choice or a click on the row
+function ownFamily(form: Form): string {
+  return form.on ? (familyOf(form.on)?.key ?? '') : form.named ? form.family : ''
 }
 
 // the key of the type a stamp is of now: its chosen product's family (in the product's layout), or the product's layout
@@ -402,8 +410,10 @@ function typeLabel(key: string, fams: ProductFamily[], b: Body | undefined): str
 // offered on in it (StampType.bodies): the row shows them as when the stamp is of that kind, so the same chips stand
 // in the same places whichever is chosen. a dater is a different product, offered only to a
 // stamp that asks for a date: the daters' family is listed for a status stamp or one with a hand-fill line for a date
-// (docs/HOME_PAGE.md: the dater is offered in the row to the customer who asked for a place for a date). [] = a
-// template that locks the kind, or nothing to print
+// (docs/HOME_PAGE.md: the dater is offered in the row to the customer who asked for a place for a date). a family the
+// customer asked for themselves (ownFamily) is not the bot's guess: while the text draws ok in it the row lists that
+// family alone (its other layouts are types of it), and the other types come back only as the way out of a text that
+// does not fit it. [] = a template that locks the kind, or nothing to print
 export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   if (lockedLook(form).includes('kind')) return []
   if (!structure(form).length && !form.fields.length && !form.icon && !form.art && !form.qr) return []
@@ -424,11 +434,13 @@ export function typesOf(form: Form, d: Drawn, bodies: Body[]): StampType[] {
   // its size, and the customer who chose the books stamps must still find it in the row. the row keeps its own order
   const fk = current.split(':')[0]
   const mine = keys.filter((k) => k !== current && k.split(':')[0] === fk && !(LAYOUTS as string[]).includes(k))
+  const alone = d.ok && ownFamily(form) === fk // the family the customer asked for, and the text fits it
   for (const key of [...mine, ...keys.filter((k) => !mine.includes(k))]) {
     if (key === current) {
       out.push(entry(key, bodies, d, true))
       continue
     }
+    if (alone && !mine.includes(key)) continue
     // the QR stamps take only a stamp with a QR code: a stamp with none is not offered on them (its text alone could
     // not be ordered there)
     if (!form.qr && key.split(':')[0] === QR_FAMILY) continue

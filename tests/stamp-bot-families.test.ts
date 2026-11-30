@@ -342,9 +342,9 @@ describe('the type row', () => {
   });
 
   it('a click redraws the same text in that type, the product let go', () => {
-    const s = toStamp(lines(['יוסי כהן'], { on: PRINT_S }));
-    const pen = (s.types ?? []).find((t) => t.key === 'cat-30');
+    const pen = (toStamp(lines(['יוסי כהן'])).types ?? []).find((t) => t.key === 'cat-30');
     expect(pen).toBeTruthy();
+    const s = toStamp(lines(['יוסי כהן'], { on: PRINT_S }));
     const next = retyped(s.form, 'cat-30')!;
     const form = JSON.parse(next.form);
     expect([form.on, form.family, next.size]).toEqual(['', 'cat-30', '35x7']);
@@ -419,6 +419,56 @@ describe('the type row', () => {
 
   it('is not listed when a template locks the kind', () => {
     expect(toStamp({ tmpl: 'status', slots: { word: 'שולם' } }).types).toBeUndefined();
+  });
+
+  // the owner's decision (2026-11-30): a family the customer asked for is not the bot's guess, so the row lists it alone
+  describe('a family the customer asked for themselves', () => {
+    const keys = (s: Stamp) => (s.types ?? []).map((t) => `${t.key}${t.on ? '*' : ''}`);
+
+    it('named in words: the row lists that family alone', () => {
+      for (const family of ['cat-28', 'cat-30', 'cat-25', 'cat-33']) {
+        const s = toStamp(lines(['יוסי כהן'], { family, named: true }));
+        expect(s.orderable).toBe(true);
+        expect(keys(s)).toEqual([`${family}*`]);
+        expect(JSON.parse(s.form).named).toBe(true);
+      }
+    });
+
+    it('reached by a click on the row: every other type stays listed, and a click on one clears the mark', () => {
+      const s = retyped(toStamp(lines(['יוסי כהן'])).form, 'cat-30')!;
+      expect(JSON.parse(s.form)).toMatchObject({ family: 'cat-30', named: false });
+      expect(keys(s)).toEqual(expect.arrayContaining(['rect', 'round', 'cat-30*']));
+      // out of a named family, through the way out of a text that does not fit: the row is whole again
+      const out = retyped(JSON.stringify(cleanForm({ ...lines(['יוסי כהן']), family: 'cat-30', named: true })), 'rect')!;
+      expect(JSON.parse(out.form)).toMatchObject({ family: '', named: false });
+      expect(keys(out)).toEqual(expect.arrayContaining(['rect*', 'round', 'cat-30']));
+    });
+
+    it('its other layout is a type of it, and stays the customer\'s choice after a click', () => {
+      const s = toStamp({ ...lines(['מהספרים של', 'משפחת כהן']), family: 'cat-31', kind: 'round', named: true });
+      expect(keys(s).sort()).toEqual(['cat-31:round*', 'cat-31:square']);
+      const square = retyped(s.form, 'cat-31:square')!;
+      expect(JSON.parse(square.form)).toMatchObject({ family: 'cat-31', named: true });
+      expect(keys(square).sort()).toEqual(['cat-31:round', 'cat-31:square*']);
+    });
+
+    it('a text that does not fit it: the other types are listed as the way out', () => {
+      const s = toStamp({ ...lines(['הילה ברומר', 'מעצבת שיער', 'נתן 19 רמת ישי', 'טל. 050-8545745']), family: 'cat-30', named: true });
+      expect(s.orderable).toBe(false);
+      expect((s.types ?? []).some((t) => !t.on)).toBe(true);
+    });
+
+    it('a family product chosen on its page: the row lists its family alone; one of the 12 bodies keeps the whole row', () => {
+      expect(keys(toStamp(lines(['יוסי כהן'], { on: PRINT_S })))).toEqual(['cat-25*']);
+      const body = toStamp(lines(['יוסי כהן'], { on: bodyById('print-30')!.slug }));
+      expect(keys(body)).toEqual(expect.arrayContaining(['rect*', 'round']));
+    });
+
+    it('the mark lives only with a family', () => {
+      expect(cleanForm({ ...lines(['יוסי כהן']), named: true }).named).toBe(false);
+      expect(cleanForm({ ...lines(['יוסי כהן']), family: 'cat-30', named: 'yes' }).named).toBe(false);
+      expect(cleanForm({ ...lines(['יוסי כהן']), family: 'cat-30' }).named).toBe(false);
+    });
   });
 });
 

@@ -205,6 +205,7 @@ function withLook(prev: Form | null, form: Form, look: Extracted['look']): Form 
   const named = r.family === '' || !!familyByKey(r.family)
   if (named) {
     raw.family = r.family as string
+    raw.named = !!r.family // the customer's own words: the card's row lists this family alone (card.ts typesOf)
     if (raw.on && r.family && familyOf(raw.on)?.key !== r.family) raw.on = ''
   }
   if (KIND_NAMES.includes(r.kind as Kind)) {
@@ -434,8 +435,9 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
     const all = text ?? prevText
     const words = [...all, ...fields]
     // the look as it is (the frame among its keys); carried by code, never by the model: the confirmed numbers, the
-    // product chosen in advance, the drawing the customer attached (the model only moves and sizes it: iconPos, iconSize)
-    const base = { ...lookOf(prev), confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '', art: prev?.art ?? '' }
+    // product chosen in advance, that the family is the customer's own words, the drawing the customer attached (the
+    // model only moves and sizes it: iconPos, iconSize)
+    const base = { ...lookOf(prev), confirmed: prev?.confirmed ?? [], fields, on: prev ? prev.on : typeof start.on === 'string' ? start.on : '', named: prev?.named ?? false, art: prev?.art ?? '' }
     // the customer's lines as they are: station 1's lines in order, at the levels station 2 gave, or the first line the
     // main one and the rest details
     const asWritten = (levels: Level[] | null | undefined) => {
