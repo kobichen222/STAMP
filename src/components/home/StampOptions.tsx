@@ -44,7 +44,10 @@ function ChipFace({ on, name, size, diff }: { on: boolean; name: string; size?: 
   return on ? (
     <>
       <Icon name="check" size={14} strokeWidth={2} />
-      <span className="truncate">{name}</span>
+      <span className="truncate">
+        {name}
+        {size && <span className="tabular-nums"> {size}</span>}
+      </span>
     </>
   ) : (
     <>
@@ -272,7 +275,7 @@ export function StampOptions({
   const modelChip = (b: Body, group: Body[], disabled: boolean, onPick: () => void) => {
     const on = b.slug === body;
     const diff = !on && sel ? diffText(unit(b.price) - unit(sel.price)) : '';
-    const size = !on && group.some((o) => o !== b && o.short === b.short) ? chipSize(b.kind ?? stamp.kind, b.size) : '';
+    const size = group.some((o) => o !== b && o.short === b.short) ? chipSize(b.kind ?? stamp.kind, b.size) : '';
     return (
       <RadioChip
         key={b.slug}
