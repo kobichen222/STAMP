@@ -767,9 +767,11 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
 
   return (
     <div>
+      {/* The box and its status keep the width of a message; the cards under them take the whole width they are given. */}
       <form
         data-stamp-box
         hidden={!boxOpen}
+        className="mx-auto max-w-2xl"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -827,7 +829,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
           {ATTACH_LABEL}
         </button>
       </form>
-      <div aria-live="polite">
+      <div aria-live="polite" className="mx-auto max-w-2xl">
         {status && <p className="mt-4 text-center text-sm text-muted">{status}</p>}
         {!splitting && splitErr && <p className="mt-4 text-center text-sm font-medium text-ink">{splitErr}</p>}
       </div>

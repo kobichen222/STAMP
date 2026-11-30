@@ -175,9 +175,11 @@ function StampStyles({ stamp, busy, onStyle }: { stamp: Stamp; busy: boolean; on
               aria-label={s.label}
               className="peer sr-only"
             />
+            {/* Flex, not grid: the drawing has a viewBox but no width or height, and a grid row would size itself from
+                the browser's default 300x150 image and let the drawing spill past the frame. */}
             <span
               aria-hidden="true"
-              className={`${STYLE_BOX} grid place-items-center rounded-lg border border-line bg-white p-1.5 transition peer-checked:border-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
+              className={`${STYLE_BOX} flex items-center justify-center rounded-lg border border-line bg-white p-1.5 transition peer-checked:border-blue peer-focus-visible:ring-2 peer-focus-visible:ring-blue peer-focus-visible:ring-offset-2 peer-disabled:opacity-60`}
             >
               <img src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.svg)} alt="" className="h-full w-full object-contain" />
             </span>
