@@ -10,14 +10,14 @@ import { ReviewRotator } from './ReviewRotator';
  */
 export function GoogleReviewsSection({ rating, count, reviews }: { rating: number | null; count: number | null; reviews: GoogleReview[] }) {
   return (
-    <section className="bg-white py-12 sm:py-16" aria-labelledby="reviews-title">
+    <section className="band bg-white" aria-labelledby="reviews-title">
       <div className="container-x">
         {/* Heading and summary are rendered here (server HTML); the rotator places them beside its controls. */}
         <ReviewRotator
           reviews={reviews}
           header={
             <>
-              <h2 id="reviews-title" className="text-3xl font-extrabold sm:text-4xl">
+              <h2 id="reviews-title" className="section-title">
                 מה הלקוחות אומרים עלינו
               </h2>
               <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-2">
@@ -29,7 +29,7 @@ export function GoogleReviewsSection({ rating, count, reviews }: { rating: numbe
                     <span className="text-sm text-muted">{count} ביקורות בגוגל</span>
                   </>
                 )}
-                <Link href="/reviews/" className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-blue hover:underline">
+                <Link href="/reviews/" className="text-link whitespace-nowrap">
                   לכל הביקורות <Icon name="arrowLeft" size={15} />
                 </Link>
               </p>

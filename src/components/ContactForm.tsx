@@ -23,7 +23,7 @@ export function ContactForm({ compact }: { compact?: boolean }) {
 
   if (state === 'sent') {
     return (
-      <div className="flex animate-pop items-center gap-3 rounded-xl bg-ok/10 p-5 text-ok">
+      <div className="flex items-center gap-3 rounded-xl bg-ok/10 p-5 text-ok">
         <Icon name="check" size={24} />
         <p className="font-medium">תודה! קיבלנו את הפנייה ונחזור אליכם בהקדם.</p>
       </div>

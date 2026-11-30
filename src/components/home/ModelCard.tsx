@@ -12,7 +12,7 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
   const p = getProduct(m.slug);
   const lines = p ? productFacts(p).maxLines : null; // the same number the product page shows
   return (
-    <Link href={`/stamp/${m.slug}/`} className="block w-full rounded-2xl bg-white p-5 transition duration-200 [--imprint-k:1] shadow-soft hover:-translate-y-px hover:shadow-lift sm:w-[378px] sm:[--imprint-k:1.18]">
+    <Link href={`/stamp/${m.slug}/`} className="card-soft card-hover block w-full p-5 [--imprint-k:1] sm:w-[378px] sm:[--imprint-k:1.18]">
       <div className="mb-[10px] flex h-[119px] items-center justify-center gap-[26px] sm:mb-3 sm:h-[140px] sm:gap-[31px]">
         {/* Trailing slash: the site's URLs end with "/", so this skips a redirect. ?v= is the drawing's fingerprint:
             the address changes when the drawing does, so a browser never shows an imprint it kept from before. */}
@@ -22,8 +22,8 @@ export function ModelCard({ m, maxW, maxH }: { m: CatalogRow; maxW: number; maxH
         </div>
       </div>
       {/* The card is the site's card (rounded-2xl, white) without its border line: white on the section's surface grey
-          is what sets it apart. It is flat at rest and only gets the soft shadow on hover: a constant shadow, and a
-          hover that lifted the card under the big shadow, were both tried and read as too much.
+          is what sets it apart. It has a constant soft shadow at rest and on hover rises 1px under the big shadow:
+          the card-soft and card-hover utilities.
           From sm up the card has the review card's padding (ReviewRotator's Card: p-5) and is 378px wide:
           three cards and two 20px gaps are 1174, inside the 1240 container's inner width of 1176. The imprint and the
           body photo are 18% bigger than the phone sizes (378 / 320); the imprint's box is scaled by --imprint-k. The

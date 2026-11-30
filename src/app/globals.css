@@ -83,6 +83,26 @@
 @utility card {
   @apply rounded-2xl border border-line bg-white;
 }
+/* Vertical padding of a page section. */
+@utility band {
+  @apply py-12 sm:py-16;
+}
+/* A section's h2. */
+@utility section-title {
+  @apply text-3xl font-extrabold sm:text-4xl;
+}
+/* A secondary action is a text link, never a button. */
+@utility text-link {
+  @apply inline-flex items-center gap-1 text-sm font-medium text-blue hover:underline;
+}
+/* A card on a bg-surface band: white, no border line, soft shadow. */
+@utility card-soft {
+  @apply rounded-2xl bg-white shadow-soft;
+}
+/* A card that is a link: a 1px rise and the big shadow on hover. */
+@utility card-hover {
+  @apply transition duration-200 hover:-translate-y-px hover:shadow-lift;
+}
 @utility eyebrow {
   @apply text-[13px] font-semibold tracking-wide text-blue;
 }

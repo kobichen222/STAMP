@@ -15,9 +15,9 @@ export interface CategoryCardData {
 
 export function CategoryCard({ c }: { c: CategoryCardData }) {
   return (
-    <Link href={`/stamps/${c.slug}/`} className="group card flex flex-col overflow-hidden transition duration-300 hover:-translate-y-0.5 hover:shadow-lift">
+    <Link href={`/stamps/${c.slug}/`} className="card card-hover flex flex-col overflow-hidden shadow-soft">
       <div className="aspect-[5/4] overflow-hidden bg-surface">
-        {c.image && <Img image={c.image} className="h-full w-full object-contain p-5 mix-blend-multiply transition duration-500 group-hover:scale-[1.05]" />}
+        {c.image && <Img image={c.image} className="h-full w-full object-contain p-5 mix-blend-multiply" />}
       </div>
       <div className="flex flex-1 flex-col p-4">
         <h3 className="font-semibold">{c.name}</h3>

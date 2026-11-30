@@ -149,7 +149,7 @@ export function ProductVisual({ model, images, title }: { model: StampModel | nu
           className="relative grid aspect-[4/3] w-full cursor-zoom-in place-items-center bg-gradient-to-b from-surface to-white p-8"
           aria-label="הגדלת תמונה"
         >
-          <div key={index} className="grid h-full w-full animate-fade-up place-items-center">
+          <div key={index} className="grid h-full w-full place-items-center">
             {render(slide)}
           </div>
         </button>

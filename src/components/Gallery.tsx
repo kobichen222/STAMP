@@ -84,7 +84,7 @@ export function Gallery({ images, variant }: { images: ImageRef[]; variant: 'car
         }}
       >
         <button type="button" className="block w-full cursor-zoom-in" onClick={() => setZoom(true)} aria-label="הגדלת תמונה">
-          <Img key={index} image={images[index]} className="mx-auto aspect-[4/3] w-full animate-fade-up object-contain" />
+          <Img key={index} image={images[index]} className="mx-auto aspect-[4/3] w-full object-contain" />
         </button>
         <button type="button" onClick={() => go(-1)} aria-label="הקודם" className="absolute top-1/2 right-3 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 shadow-soft">
           <Icon name="arrowRight" size={18} />

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <>
-      <PageHero eyebrow="צור קשר" title="נשמח לעזור" lead="שאלה על דגם, הזמנה גדולה לחברה או קובץ מיוחד? השאירו פרטים או התקשרו." crumbs={[{ label: 'צור קשר' }]} />
+      <PageHero title="נשמח לעזור" lead="שאלה על דגם, הזמנה גדולה לחברה או קובץ מיוחד? השאירו פרטים או התקשרו." crumbs={[{ label: 'צור קשר' }]} />
       <div className="container-x grid gap-10 py-14 lg:grid-cols-[1.2fr_1fr]">
         <div className="card p-6 sm:p-8">
           <ContactForm />

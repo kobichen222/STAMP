@@ -156,7 +156,7 @@ export function CatalogBrowser({ products, initialSeries }: { products: ProductS
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="סינון">
           <div className="absolute inset-0 bg-ink/30" onClick={() => setOpen(false)} />
-          <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] animate-fade-up overflow-y-auto rounded-t-3xl bg-white p-5 pb-8">
+          <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-white p-5 pb-8">
             <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" />
             {filters}
             <button type="button" className="btn-primary btn-lg mt-6 w-full" onClick={() => setOpen(false)}>

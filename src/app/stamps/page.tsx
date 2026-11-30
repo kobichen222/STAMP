@@ -17,7 +17,7 @@ export default async function StampsPage() {
   const featured = CATEGORIES.filter((c) => c.featured).map(categoryCard);
   return (
     <>
-      <PageHero eyebrow="קטלוג" title="כל החותמות" lead="בחרו סוג ומידה, והתחילו לעצב ישירות מהכרטיס. כל המחירים כוללים מע״מ." crumbs={[{ label: 'חותמות' }]} />
+      <PageHero title="כל החותמות" lead="בחרו סוג ומידה, והתחילו לעצב ישירות מהכרטיס. כל המחירים כוללים מע״מ." crumbs={[{ label: 'חותמות' }]} />
       <div className="container-x py-12">
         <h2 className="text-2xl font-bold">לפי שימוש</h2>
         <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">

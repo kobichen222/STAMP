@@ -57,7 +57,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
   };
 
   const strip = (r: Removed<CartItem>) => (
-    <li key={`removed-${r.key}`} className="flex animate-fade-up items-center justify-between gap-3 rounded-xl bg-surface px-4 py-2.5 text-sm text-muted" role="status">
+    <li key={`removed-${r.key}`} className="flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-2.5 text-sm text-muted" role="status">
       <span>החותמת הוסרה מהסל</span>
       <button type="button" className="font-medium text-blue underline underline-offset-4 hover:text-blue-600" onClick={() => undo(r.key)}>
         ביטול
@@ -71,7 +71,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
     <div className="container-x pt-24 pb-20">
       <h1 className="text-3xl font-extrabold">סל הקניות</h1>
       {status && items.length > 0 && (
-        <p className="mt-4 flex animate-pop items-center gap-2 rounded-xl bg-ok/10 px-4 py-3 text-sm font-medium text-ok" role="status">
+        <p className="mt-4 flex items-center gap-2 rounded-xl bg-ok/10 px-4 py-3 text-sm font-medium text-ok" role="status">
           <Icon name="check" size={18} /> {status}
         </p>
       )}
@@ -93,7 +93,7 @@ export function CartView({ rules }: { rules: PricingRules }) {
             {items.map((i, n) => (
               <Fragment key={i.id}>
                 {stripsAt(n)}
-                <li className="card flex animate-fade-up flex-col gap-4 p-4 sm:flex-row sm:items-start">
+                <li className="card flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
                   <div className="w-full shrink-0 sm:w-56">
                     <StampProof svg={i.previewSvg} ink={i.ink} design={i.design} name={i.productName} />
                   </div>

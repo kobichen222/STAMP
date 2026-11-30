@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function TemplatesPage() {
   return (
     <>
-      <PageHero eyebrow="תבניות" title="תבניות מוכנות" lead="בחרו תבנית, החליפו את הטקסט – והחותמת מוכנה להזמנה. כל תבנית מתאימה את עצמה לגודל החותמת שתבחרו." crumbs={[{ label: 'תבניות' }]} />
+      <PageHero title="תבניות מוכנות" lead="בחרו תבנית, החליפו את הטקסט – והחותמת מוכנה להזמנה. כל תבנית מתאימה את עצמה לגודל החותמת שתבחרו." crumbs={[{ label: 'תבניות' }]} />
       <div className="container-x py-12">
         <TemplateGallery items={TEMPLATE_ITEMS} filters={TEMPLATE_CATEGORIES} />
       </div>

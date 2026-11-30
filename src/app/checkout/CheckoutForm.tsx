@@ -455,7 +455,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             הזמנה לחברה / עסק
           </label>
           {b2b && (
-            <div className="mt-4 grid animate-fade-up gap-4 sm:grid-cols-3">
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <div>
                 <label htmlFor={fid('company')} className="label">
                   שם החברה
@@ -505,7 +505,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             ))}
           </div>
           {need === 'city' && (
-            <div className="mt-4 grid animate-fade-up gap-4 sm:grid-cols-[1fr_2fr]">
+            <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_2fr]">
               <div>
                 <label htmlFor={fid('city')} className="label">
                   עיר *
@@ -524,7 +524,7 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             </div>
           )}
           {need === 'full' && (
-            <div className="mt-4 grid animate-fade-up gap-4 sm:grid-cols-[2fr_1fr_1fr]">
+            <div className="mt-4 grid gap-4 sm:grid-cols-[2fr_1fr_1fr]">
               <div>
                 <label htmlFor={fid('street')} className="label">
                   רחוב ומספר *

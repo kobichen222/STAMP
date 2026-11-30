@@ -45,7 +45,7 @@ export default async function CategoryPage({ params }: Props) {
 
   return (
     <>
-      <PageHero eyebrow="חותמות" title={cat.name} lead={cat.intro} crumbs={[{ label: 'חותמות', href: '/stamps/' }, { label: cat.name }]}>
+      <PageHero title={cat.name} lead={cat.intro} crumbs={[{ label: 'חותמות', href: '/stamps/' }, { label: cat.name }]}>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link href={products.find((p) => p.designable) ? `/designer/${products.find((p) => p.designable)!.slug}/` : '/designer/'} className="btn-primary btn-lg">
             התחילו לעצב

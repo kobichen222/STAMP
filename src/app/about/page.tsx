@@ -23,7 +23,7 @@ export default function AboutPage() {
   const history = getPage('היסטוריה');
   return (
     <>
-      <PageHero eyebrow="אודות" title="כך אנחנו הופכים עיצוב דיגיטלי לחותמת אמיתית" lead="חותמות זה הדבר היחיד שאנחנו מייצרים – ואת זה אנחנו עושים הכי טוב, כבר למעלה מ־20 שנה." crumbs={[{ label: 'אודות' }]} />
+      <PageHero title="כך אנחנו הופכים עיצוב דיגיטלי לחותמת אמיתית" lead="חותמות זה הדבר היחיד שאנחנו מייצרים – ואת זה אנחנו עושים הכי טוב, כבר למעלה מ־20 שנה." crumbs={[{ label: 'אודות' }]} />
       <section className="container-x py-16">
         <h2 className="text-3xl font-extrabold">תהליך העבודה</h2>
         <ol className="mt-8 grid gap-4 md:grid-cols-4">

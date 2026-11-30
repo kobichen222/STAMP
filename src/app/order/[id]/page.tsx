@@ -70,8 +70,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
         </div>
       )}
       {isNew && !(unpaid && !verifying) && (
-        <div className="mb-8 animate-fade-up text-center">
-          <span className="mx-auto grid h-16 w-16 animate-pop place-items-center rounded-full bg-ok/10 text-ok">
+        <div className="mb-8 text-center">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-ok/10 text-ok">
             <Icon name="check" size={32} />
           </span>
           {verifying && <PaymentWatcher />}

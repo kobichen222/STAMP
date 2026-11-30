@@ -44,7 +44,7 @@ export default async function PrivacyPage() {
   ] as const;
   return (
     <>
-      <PageHero eyebrow="מידע משפטי" title="מדיניות פרטיות ועוגיות" lead={`עודכן לאחרונה: ${UPDATED}`} crumbs={[{ label: 'מדיניות פרטיות' }]} />
+      <PageHero title="מדיניות פרטיות ועוגיות" lead={`עודכן לאחרונה: ${UPDATED}`} crumbs={[{ label: 'מדיניות פרטיות' }]} />
       <div className="container-x grid gap-10 py-14 lg:grid-cols-[220px_1fr]">
         <nav aria-label="תוכן העניינים" className="lg:sticky lg:top-24 lg:self-start">
           <ul className="flex flex-wrap gap-2 lg:flex-col">

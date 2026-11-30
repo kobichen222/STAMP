@@ -39,7 +39,7 @@ const FILTERS = [
 export default function ExamplesPage() {
   return (
     <>
-      <PageHero eyebrow="השראה" title="דוגמאות" lead="עיצובים אמיתיים שנבנו במעצב. מצאתם משהו שאהבתם? לחצו ״עצב חותמת דומה״ והתחילו ממנו." crumbs={[{ label: 'דוגמאות' }]} />
+      <PageHero title="דוגמאות" lead="עיצובים אמיתיים שנבנו במעצב. מצאתם משהו שאהבתם? לחצו ״עצב חותמת דומה״ והתחילו ממנו." crumbs={[{ label: 'דוגמאות' }]} />
       <div className="container-x py-12">
         <TemplateGallery items={EXAMPLES} filters={FILTERS} cta="עצב חותמת דומה" />
       </div>

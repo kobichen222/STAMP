@@ -5,7 +5,7 @@ import { HomeHero } from '@/components/home/HomeHero';
 import { ModelCard } from '@/components/home/ModelCard';
 import { StartBlock } from '@/components/home/StartBlock';
 import { StartBar } from '@/components/home/StartBar';
-import { HomeFaq } from '@/components/home/HomeFaq';
+import { FaqList } from '@/components/site/FaqList';
 import { Icon } from '@/components/ui/Icon';
 import { site, visibleProducts } from '@/lib/content';
 import { SITE } from '@/lib/config';
@@ -26,9 +26,6 @@ export const metadata: Metadata = {
 
 // Six existing questions: price, timing, unsure about the text, the preview, logo, a single stamp.
 const HOME_FAQ = ['המהירות מייקרת את החותמת?', 'מתי ההזמנה נשלחת?', 'לא בטוחים מה לכתוב או איך לעצב?', 'האם התצוגה המקדימה מדויקת?', 'איזה פורמט לוגו הכי טוב?', 'אפשר להזמין חותמת אחת בלבד?'];
-
-// The site's usual text-link style (blue, arrow); these stay text links, never buttons.
-const SECTION_LINK = 'inline-flex items-center gap-1 text-sm font-medium text-blue hover:underline';
 
 /** Price shown as "החל מ-X ₪", or null when nothing has a price. */
 function priceLabel(prices: (number | null | undefined)[]): string | null {
@@ -61,11 +58,11 @@ export default async function HomePage() {
       {/* The first screen ends with the white promise band; the bands below alternate surface and white. */}
       <HomeHero fromPrice={fromPrice} announcement={!!SITE.announcement} rules={rules} />
 
-      <section id="stamps" className="scroll-mt-28 bg-surface py-12 sm:py-16">
+      <section id="stamps" className="band scroll-mt-28 bg-surface">
         <div className="container-x">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <h2 className="text-3xl font-extrabold sm:text-4xl">איזו חותמת אתם צריכים?</h2>
-            <Link href="/stamps/" className={SECTION_LINK}>
+            <h2 className="section-title">איזו חותמת אתם צריכים?</h2>
+            <Link href="/stamps/" className="text-link">
               לכל החותמות <Icon name="arrowLeft" size={15} />
             </Link>
           </div>
@@ -81,19 +78,19 @@ export default async function HomePage() {
 
       <GoogleReviewsSection rating={rating} count={count} reviews={homeReviews()} />
 
-      <section className="bg-surface py-12 sm:py-16" aria-labelledby="faq-title">
+      <section className="band bg-surface" aria-labelledby="faq-title">
         <div className="container-x">
           <div className="mx-auto max-w-3xl">
             <div className="flex flex-wrap items-end justify-between gap-4">
-              <h2 id="faq-title" className="text-3xl font-extrabold sm:text-4xl">
+              <h2 id="faq-title" className="section-title">
                 שאלות נפוצות
               </h2>
-              <Link href="/faq/" className={SECTION_LINK}>
+              <Link href="/faq/" className="text-link">
                 לכל השאלות <Icon name="arrowLeft" size={15} />
               </Link>
             </div>
             <div className="mt-8">
-              <HomeFaq items={faq} />
+              <FaqList items={faq} schema={false} />
             </div>
           </div>
         </div>

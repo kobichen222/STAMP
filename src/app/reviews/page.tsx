@@ -16,7 +16,7 @@ export default function ReviewsPage() {
   const spread = ratingSpread();
   return (
     <>
-      <PageHero eyebrow="לקוחות מספרים" title="ביקורות מגוגל" lead="כל הביקורות שלקוחות כתבו עלינו בגוגל – הטובות וגם הפחות טובות." crumbs={[{ label: 'ביקורות' }]} />
+      <PageHero title="ביקורות מגוגל" lead="כל הביקורות שלקוחות כתבו עלינו בגוגל – הטובות וגם הפחות טובות." crumbs={[{ label: 'ביקורות' }]} />
       <div className="container-x py-10 sm:py-14">
         <div className="grid gap-5 rounded-3xl border border-line bg-white p-5 shadow-soft sm:grid-cols-[auto_1fr_auto] sm:items-center sm:gap-8 sm:p-7">
           <div className="flex items-center gap-4">

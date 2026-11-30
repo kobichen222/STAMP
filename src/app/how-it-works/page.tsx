@@ -13,7 +13,6 @@ export default function HowItWorksPage() {
   return (
     <>
       <PageHero
-        eyebrow="איך זה עובד"
         title="מעיצוב אונליין לחותמת ביד"
         lead="לא צריך Photoshop, Illustrator או Corel – ולא צריך להזמין מראש. בוחרים, מעצבים, מאשרים, והחותמת מוכנה תוך 2 דקות."
         crumbs={[{ label: 'איך זה עובד' }]}

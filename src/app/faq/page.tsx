@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function FaqPage() {
   return (
     <>
-      <PageHero eyebrow="עזרה" title="שאלות נפוצות" crumbs={[{ label: 'שאלות נפוצות' }]} />
+      <PageHero title="שאלות נפוצות" crumbs={[{ label: 'שאלות נפוצות' }]} />
       <div className="container-x grid gap-10 py-14 lg:grid-cols-[220px_1fr]">
         <nav aria-label="נושאים" className="lg:sticky lg:top-24 lg:self-start">
           <ul className="flex flex-wrap gap-2 lg:flex-col">

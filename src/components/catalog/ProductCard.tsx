@@ -6,10 +6,10 @@ import type { ProductSummary } from './types';
 
 export function ProductCard({ product: p }: { product: ProductSummary }) {
   return (
-    <article className="group card flex flex-col overflow-hidden transition duration-300 hover:-translate-y-0.5 hover:shadow-lift">
+    <article className="card card-hover flex flex-col overflow-hidden shadow-soft">
       <Link href={`/stamp/${p.slug}/`} className="relative block aspect-[4/3] overflow-hidden bg-surface">
         {p.image ? (
-          <Img image={p.image} className="h-full w-full object-contain p-4 mix-blend-multiply transition duration-500 group-hover:scale-[1.04]" />
+          <Img image={p.image} className="h-full w-full object-contain p-4 mix-blend-multiply" />
         ) : (
           <div className="grid h-full place-items-center text-muted">
             <Icon name="image" size={32} />
