@@ -7,7 +7,7 @@ import { linePath, setLine, type Line } from '../glyphs'
 import { star } from '../icons'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_STROKE, U, bigEnough, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, mostRows, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { IDEAL_CAP, MIN_STROKE, U, bigEnough, breakLine, breakToFit, curve, floorFont, ink, markOf, minFont, mostRows, n, readable, roomy, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { STYLES } from './styles'
 
 export type Weight = Parameters<typeof setLine>[2]
@@ -222,9 +222,9 @@ export type Tried = { body: string; cap: number; font: number; rows: number }
 // between them. when none of these fits, a line of any class breaks into as many rows as it needs (kit.ts
 // breakToFit) before the size is given up. floor = the size's minimum font (kit.ts minFont), room = the widest a row
 // can be (0 = nothing in the center can make this fit: no breaking is tried)
-// most = the rows the text area could ever hold readably (kit.ts mostRows, the ring's rows added when `lay` counts
-// them): it only stops the breaking early
-export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number, most: number, room: number, lay: (texts: Text[]) => Tried): Tried {
+// most(cap) = the rows the text area could ever hold at letters this high - the readable ones when no cap is given
+// (kit.ts mostRows, the ring's rows added when `lay` counts them): it only stops the breaking early
+export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number, most: (cap?: number) => number, room: number, lay: (texts: Text[]) => Tried): Tried {
   const own = texts
   const fits = (t: Tried) => readable(t, floor)
   const tries = [lay(texts)]
@@ -242,14 +242,28 @@ export function bestSplit(form: Form, texts: Text[], sizes: Sizes, floor: number
     tries.push(lay(texts))
   }
   const best = (list: Tried[]) => list.reduce((a, b) => (b.cap > a.cap * 1.15 ? b : a))
-  if (tries.some(fits)) return best(tries.filter(fits))
+  // the rows are broken toward the IDEAL letter, not only the readable one (as rect.ts settle): the lay as always
+  // when its letters are at their ideal height, else the first split that gets them there, else the first breaking
+  // of rows that does - and when nothing gets there, what was taken before
+  const ideal = (t: Tried) => fits(t) && roomy(t)
+  const ok = tries.filter(fits)
+  const held = ok.length ? best(ok) : null
+  if (held && roomy(held)) return held
+  const split = ok.find(roomy)
+  if (split) return split
+  // a readable lay with as many rows as could ever stand at the ideal letter is not broken further
+  if (held && tries[0].rows >= most(IDEAL_CAP)) return held
+  if (held && room <= 0) return held
   const wide = (t: Text, row: string) => {
     const m = setLine(row, form.font, sizes[t.slot].weight, 1)
     return m.w * floorFont(m.cap, floor) * NARROW
   }
-  // breaking only ever adds rows: past what the area could ever hold already, it cannot fit
-  const broke = room <= 0 || tries[0].rows > most ? null : breakToFit(own, wide, room, (rows) => lay(own.flatMap((t, i) => rows[i].map((text) => ({ text, slot: t.slot, split: rows[i].length > 1 })))), fits, most)
-  return broke ?? best(tries)
+  const relay = (rows: string[][]) => lay(own.flatMap((t, i) => rows[i].map((text) => ({ text, slot: t.slot, split: rows[i].length > 1 }))))
+  // breaking only ever adds rows: past what the area could ever hold already, it cannot fit. with a readable lay in
+  // hand the rows are broken for the ideal letter only, no further than it could ever stand
+  const top = most(IDEAL_CAP)
+  const broke = room <= 0 || tries[0].rows > most() ? null : held ? breakToFit(own, wide, room, relay, ideal, top) : breakToFit(own, wide, room, relay, fits, most(), { ok: ideal, lines: top })
+  return broke && ideal(broke) ? broke : (held ?? broke ?? best(tries))
 }
 
 // the arcs and the center, by slot. a center left empty takes the bottom arc's line, and a head alone is the center.
@@ -396,7 +410,7 @@ function small(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
     const st = stack(items, cx, cy, room, r * SMALL_CAP)
     return { body: st.body, cap: st.cap, font: st.font, rows: texts.length + form.fields.length }
   }
-  const got = bestSplit(form, blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, mostRows(2 * r), 2 * r, lay)
+  const got = bestSplit(form, blocks.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, (cap) => mostRows(2 * r, cap), 2 * r, lay)
   return { body: rings + got.body, cap: got.cap, font: got.font, rows: got.rows }
 }
 
@@ -453,7 +467,7 @@ function layQr(form: Form, blocks: Block[], size: StampSize, rings: string, cx: 
       return { body: st.body, cap: Math.min(st.cap, ringCap), font: Math.min(st.font, ringFont), rows: ringRows + list.length + form.fields.length }
     }
     if (!(H > 0)) return { body: svg + code, cap: 0, font: 0, rows: ringRows + texts.length + form.fields.length }
-    const got = bestSplit(form, texts, SLOT, floor, ringRows + mostRows(H), room(0), lay)
+    const got = bestSplit(form, texts, SLOT, floor, (cap) => ringRows + mostRows(H, cap), room(0), lay)
     return { ...got, body: svg + code + got.body }
   }
   if (short) return { ...at(most), short }
@@ -542,7 +556,7 @@ function seal(): Shape {
         }
         // under a ring that is not readable no breaking of the center can make the stamp fit
         const widest = readable({ cap: ringCap, font: ringFont }, floor) ? 2 * Math.max(0, ai) : 0
-        const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, rows + mostRows(2 * Math.max(0, bi)), widest, lay)
+        const got = bestSplit(form, center.map((b) => ({ text: b.text, slot: b.slot, parts: b.parts })), SLOT, floor, (cap) => rows + mostRows(2 * Math.max(0, bi), cap), widest, lay)
         return { body: svg + got.body, cap: got.cap, font: got.font, rows: got.rows }
       }
 

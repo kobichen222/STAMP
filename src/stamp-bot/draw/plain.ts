@@ -91,7 +91,7 @@ function plain(looks: StyleInfo[], frame: Frame, sizes: Sizes, status: boolean):
         const st = stack(items, cx, cy, room, H * part.cap, part.air, H / 2)
         return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
       }
-      const got = bestSplit(form, texts, sizes, minFont(form.kind, size), mostRows(H), W, lay)
+      const got = bestSplit(form, texts, sizes, minFont(form.kind, size), (cap) => mostRows(H, cap), W, lay)
       return { body: body + got.body, cap: got.cap, font: got.font, rows: got.rows }
     },
   }
@@ -131,7 +131,7 @@ function layQr(form: Form, texts: Text[], size: StampSize, mark: Mark, sizes: Si
       const st = stack(items, (x0 + x1) / 2, (y0 + y1) / 2, room, maxCap, part.air, H / 2)
       return { body: st.body, cap: st.cap, font: st.font, rows: list.length + form.fields.length }
     }
-    const got = bestSplit(form, texts, sizes, floor, mostRows(H), W, lay)
+    const got = bestSplit(form, texts, sizes, floor, (cap) => mostRows(H, cap), W, lay)
     return { ...got, body: code + got.body }
   }
   if (w > h) {

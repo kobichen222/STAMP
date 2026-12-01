@@ -8,7 +8,7 @@ import type { Design } from '@/designer/types'
 import { linePath, setLine } from '../glyphs'
 import type { StampSize } from '../kinds'
 import type { Block, Form, IconSize, Slot } from '../form'
-import { MIN_CAP, MIN_STROKE, QR_EDGE, U, bigEnough, breakLine, breakToFit, floorFont, ink, markOf, minFont, mostRows, n, readable, splitLine, type Laid, type Mark, type Shape } from './kit'
+import { IDEAL_CAP, MIN_CAP, MIN_STROKE, QR_EDGE, U, bigEnough, breakLine, breakToFit, floorFont, ink, markOf, minFont, mostRows, n, readable, roomy, splitLine, type Laid, type Mark, type Shape } from './kit'
 import { RECT_STYLES, STYLES, type Pair, type RectStyle } from './styles'
 
 type Weight = 'regular' | 'bold' | 'black'
@@ -45,8 +45,9 @@ type Row = { w: number; cap: number; seen: number; up: number; down: number; cls
 // mark = the form's mark (kit.ts markOf)
 type Opts = { body: number; k: number; s: RectStyle; mark: Mark | null }
 // a column at a unit: size and sx per row, gap under every row but the last, pre/post = ink over the first / under the last.
-// cap = its smallest letter, font = its smallest font size
-type Col = { size: number[]; sx: number[]; gap: number[]; pre: number; post: number; h: number; w: number; cap: number; font: number }
+// cap = its smallest letter, font = its smallest font size. pinch = the width holds a class of lines under the height
+// its place in the hierarchy gives it: only then can breaking a row leave the letters bigger
+type Col = { size: number[]; sx: number[]; gap: number[]; pre: number; post: number; h: number; w: number; cap: number; font: number; pinch: boolean }
 
 function sum(list: number[]) {
   return list.reduce((a, b) => a + b, 0)
@@ -164,6 +165,7 @@ function setCol(form: Form, list: Row[], W: number, u: number, o: Opts): Col {
     w,
     cap: Math.min(...list.map((r, i) => (r.text ? r.cap * size[i] : Infinity))),
     font: Math.min(...list.map((r, i) => (r.text ? size[i] : Infinity))),
+    pinch: room('head') < u * at(s.head, k) || room('sub') < u * at(REL.sub, k) || room('role') < u * at(REL.role, k) || room('detail') < u || room('top') < u * at(REL.top, k),
   }
 }
 
@@ -212,8 +214,9 @@ type Area = { cx: number; cy: number; W: number; H: number }
 // a lay as the layout knows it: the stamp, and the letter heights of its classes - head = the biggest letter of the
 // head's lines (0 = none), detail = the smallest letter of the detail lines (Infinity = none) - and the rows each block
 // was set on
-export type RectLay = Laid & { head: number; detail: number; texts: string[][] }
-type Out = { body: string; cap: number; font: number; rows: number; head: number; detail: number }
+// pinch = the column's (Col.pinch); none was laid = not held back by the width
+export type RectLay = Laid & { head: number; detail: number; texts: string[][]; pinch?: boolean }
+type Out = { body: string; cap: number; font: number; rows: number; head: number; detail: number; pinch: boolean }
 
 // the lines one under another, as big as the area lets them be. the small lines over everything come first
 function stack(form: Form, s: RectStyle, tops: Row[], heads: Row[], dets: Row[], a: Area, floor: number): Out {
@@ -235,6 +238,7 @@ function stack(form: Form, s: RectStyle, tops: Row[], heads: Row[], dets: Row[],
     rows: tops.length + heads.length + dets.length,
     head: Math.max(0, ...caps('head')),
     detail: Math.min(...caps('detail')),
+    pinch: col.pinch,
   }
 }
 
@@ -338,26 +342,36 @@ export function layRect(form: Form, blocks: Block[], size: StampSize, look: stri
   const s = RECT_STYLES.find((x) => x.id === look) ?? RECT_STYLES[0]
   const f = date ? { ...form, frame: '' as const } : form
   const floor = minFont(f.kind, size, date)
-  const lines = date ? dateRows(f, size) : mostRows(frameOf(f, size).area.H)
+  const rows = (cap: number) => (date ? dateRows(f, size, cap) : mostRows(frameOf(f, size).area.H, cap))
+  const lines = rows(MIN_CAP)
   const lay = (texts: string[][]) => (date ? layDate : layOnce)(f, blocks, size, s, texts, floor)
   const fits = (laid: Laid) => laid.rows <= lines && readable(laid, floor)
   // a dater whose rows are too many for the height of its areas even at any width: breaking a row only adds one
   if (date && !readable(layDate(f, blocks, size, s, blocks.map((b) => [b.text]), floor, true), floor)) return lay(blocks.map((b) => [b.text]))
-  const got = settle(f, blocks, size, floor, lay, fits, lines)
+  const got = settle(f, blocks, size, floor, lay, fits, lines, rows(IDEAL_CAP))
   return s.grow && fits(got) ? grown(blocks, floor, lay, got) : got
 }
 
-// the rows as they hold: each block on one row; a head too long for one readable row on two; then a row of any class
-// still too long broken into as many rows as it needs, never past `lines`
-function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, fits: (l: Laid) => boolean, lines: number): RectLay {
+// the rows as they hold: each block on one row; a head too long for one row on two; then a row of any class still too
+// long broken into as many rows as it needs, never past `lines`. the rows are broken toward the IDEAL letter, not only
+// the readable one (Yehuda, 2026-12-01): the first of these lays whose smallest letter is at its ideal height
+// (kit.ts roomy) is taken, so a long row breaks in this size before the stamp goes up a size; when none gets there,
+// the first readable one, as before. top = the rows the area could ever hold at the ideal letter (as `lines` at the
+// readable one): a readable lay with that many rows already is not broken further, nor one the width does not hold
+// back (RectLay.pinch) - there one more row only leaves every letter smaller
+function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay: (texts: string[][]) => RectLay, fits: (l: Laid) => boolean, lines: number, top: number): RectLay {
+  const ideal = (l: Laid) => fits(l) && roomy(l)
   const one = lay(blocks.map((b) => [b.text]))
   // breaking only ever adds rows: past the rows the area could ever hold (lines) already, nothing below can fit
-  if (fits(one) || one.rows > lines) return one
-  // a head too long for one readable row goes on two, before anything gets smaller than readable
+  if (ideal(one) || one.rows > lines) return one
+  let held = fits(one) ? one : null
+  if (held && (one.rows >= top || !one.pinch)) return held
+  // a head too long for one row goes on two, before anything gets smaller
   const head = blocks.find((b) => b.slot === 'head')
   if (head && splitLine(head.text)) {
     const two = lay(blocks.map((b) => (CLS[b.slot] === 'head' ? splitLine(b.text) || [b.text] : [b.text])))
-    if (fits(two)) return two
+    if (ideal(two)) return two
+    if (fits(two)) held ??= two
   }
   // then a row of any class that is still too long breaks into as many rows as it needs: the same size with one
   // more row comes before the next size. a row is measured at its smallest readable letter, with narrow letters
@@ -368,7 +382,9 @@ function settle(form: Form, blocks: Block[], size: StampSize, floor: number, lay
   }
   const mark = markOf(form)
   const room = mark?.kind === 'qr' ? qrPlan(form, size, mark).area.W : frameOf(form, size).area.W
-  return breakToFit(blocks, wide, room, lay, fits, lines) ?? one
+  // with a readable lay in hand the rows are broken for the ideal letter only, no further than it could ever stand
+  const broke = held ? breakToFit(blocks, wide, room, lay, ideal, top) : breakToFit(blocks, wide, room, lay, fits, lines, { ok: ideal, lines: top })
+  return broke && ideal(broke) ? broke : (held ?? broke ?? one)
 }
 
 // a style that grows its details: a detail row (slots id, contact, extra) is broken into one more row while that makes
@@ -430,8 +446,8 @@ function dateAreas(form: Form, size: StampSize): [Area, Area] {
 
 // more rows than this never fit a dater readably: a row takes at least a readable letter and a gap, so the rows are
 // never broken past it (an upper bound - the readable test decides below it)
-function dateRows(form: Form, size: StampSize) {
-  return dateAreas(form, size).reduce((n, a) => n + mostRows(a.H), 0)
+function dateRows(form: Form, size: StampSize, cap = MIN_CAP) {
+  return dateAreas(form, size).reduce((n, a) => n + mostRows(a.H, cap), 0)
 }
 
 // rows from..to of a laid column, as a column of their own: the same sizes, the gaps between them, their own ink over
@@ -453,6 +469,7 @@ function part(list: Row[], col: Col, from: number, to: number): Col {
     w: Math.max(...rows.map((r, i) => r.w * size[i] * sx[i])),
     cap: Math.min(...rows.map((r, i) => (r.text ? r.cap * size[i] : Infinity))),
     font: Math.min(...rows.map((r, i) => (r.text ? size[i] : Infinity))),
+    pinch: col.pinch,
   }
 }
 
@@ -519,6 +536,7 @@ function layDate(form: Form, blocks: Block[], size: StampSize, s: RectStyle, tex
     head: Math.max(0, ...caps('head')),
     detail: Math.min(...caps('detail')),
     texts,
+    pinch: col.pinch,
   }
 }
 

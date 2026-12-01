@@ -45,9 +45,10 @@ export function roomy(t: { cap: number }) {
 
 // more rows than this never stand readably in an area this high: a row takes at least a readable letter and a gap.
 // it only stops the breaking of rows early (breakToFit) - an upper bound worked out from the letter rule, not a number
-// of rows a size has: the readable test decides below it
-export function mostRows(H: number) {
-  return Math.max(1, Math.floor(H / (MIN_CAP * 1.3)))
+// of rows a size has: the readable test decides below it. cap = the letter the rows are to stand at: IDEAL_CAP bounds
+// the breaking of rows toward the ideal letter the same way
+export function mostRows(H: number, cap = MIN_CAP) {
+  return Math.max(1, Math.floor(H / (cap * 1.3)))
 }
 
 // the font size a row of text is at least set at to be readable: its letters (hebrew ones, or its digits and capitals
@@ -403,7 +404,10 @@ export function breakLine(b: Breakable, n: number, fit?: (row: string) => boolea
 // a shape's rows broken until the stamp fits this size, before the size is given up: each step breaks the row that is
 // widest at its smallest readable letter into one more row, and lays again. the first lay that fits is taken; the rows
 // never go past `lines`. wide(b, row) = the row's width at its smallest readable letter, room = the width there is
-// for a row (a row wider than it does not fit even at that letter). null = no way of breaking fits
+// for a row (a row wider than it does not fit even at that letter). null = no way of breaking fits.
+// want = what the breaking goes on for past the first lay that fits (the letters at their ideal height): the first lay
+// on the same way that passes it is taken, and when none does, the first that fits. want.lines = the rows past which
+// nothing passes it: with a lay that fits in hand, the breaking stops there
 export function breakToFit<B extends Breakable, T extends { rows: number }>(
   blocks: B[],
   wide: (b: B, row: string) => number,
@@ -411,7 +415,9 @@ export function breakToFit<B extends Breakable, T extends { rows: number }>(
   lay: (rows: string[][]) => T,
   ok: (t: T) => boolean,
   lines: number,
+  want?: { ok: (t: T) => boolean; lines: number },
 ): T | null {
+  let held: T | null = null
   const rows = blocks.map((b) => [b.text])
   const count = blocks.map(() => 1)
   const widths = blocks.map(() => new Map<string, number>())
@@ -434,12 +440,16 @@ export function breakToFit<B extends Breakable, T extends { rows: number }>(
       next = more
       widest = w
     }
-    if (pick < 0 || !next) return null
+    if (pick < 0 || !next) return held
     rows[pick] = next
     count[pick]++
     const t = lay(rows)
-    if (t.rows > lines) return null
-    if (ok(t)) return t
+    if (t.rows > lines) return held
+    if (ok(t)) {
+      if (!want || want.ok(t)) return t
+      held ??= t
+    }
+    if (held && t.rows >= want!.lines) return held
   }
-  return null
+  return held
 }

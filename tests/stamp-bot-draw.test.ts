@@ -198,6 +198,35 @@ describe('the size walk and the looks', () => {
     expect(fitSizes({ ...form, size: '75x36' })).toEqual(fitSizes(form)); // the form's own size is not read
   });
 
+  it('a long row is broken to bring the letters to 1.8 mm in a size, before the stamp goes up a size', () => {
+    const at = (form: Form, size: string) => {
+      const l = SHAPES[form.kind].lay(form, structure(form), sizeOf(form.kind, size), SHAPES[form.kind].looks[0].id)!;
+      return [l.rows, Math.round((l.cap / U) * 100) / 100];
+    };
+    // a long company name over its number: on 47x18 one row for the name leaves 1.78 mm, two rows 1.85 mm
+    const company = cleanForm({ tmpl: 'company', slots: { name: 'חברת הגליל לבנייה בע"מ', number: '512907346' } });
+    expect(at(company, '47x18')).toEqual([3, 1.85]);
+    expect(drawForm(company).size).toBe('47x18');
+    // no breaking brings it to 1.8 mm on 38x14: it stays as it was, readable on its two rows
+    expect(at(company, '38x14')).toEqual([2, 1.5]);
+    // a name with its phone that came out on 69x30 with the name on one row
+    const school = cleanForm({ tmpl: 'business', slots: { name: 'בית הספר היסודי "נרקיסים" בנתניה' }, tail: { phones: ['09-8334455'] } });
+    expect(at(school, '47x18')).toEqual([3, 1.95]);
+    expect(drawForm(school).size).toBe('47x18');
+    // rows the width does not hold back are never broken: one more row would only leave every letter smaller
+    const short = cleanForm({ tmpl: 'licensed', slots: { name: 'עינת ברק', profession: 'רו"ח', license: '5544' } });
+    expect(at(short, '38x14')).toEqual([3, 1.74]);
+    expect(drawForm(short).size).toBe('47x18');
+    // the same on a seal and on a square stamp: the rows the customer wrote break in the smaller size
+    const written = [1, 2, 3, 4].map((i) => ({ text: `שורה מספר ${i} של הלקוח`, level: 3 }));
+    const round = cleanForm({ tmpl: 'written', written, kind: 'round' });
+    expect(at(round, '40x40')).toEqual([6, 2]);
+    expect(drawForm(round).size).toBe('40x40');
+    const square = cleanForm({ tmpl: 'written', written, kind: 'square' });
+    expect(at(square, '30x30')).toEqual([8, 1.86]);
+    expect(drawForm(square).size).toBe('30x30');
+  });
+
   it('a text no size sets at 1.8 mm comes out in the size with the biggest letters', () => {
     const LINES = ['ישראל ישראלי', 'רואה חשבון', 'מ.ר. 12345', ADDRESS, 'טל. 03-1234567', 'נייד 050-1234567', 'office@example.co.il', 'פקס 03-7654321', 'ת.ד. 1234 תל אביב'];
     const written = (n: number) => LINES.slice(0, n).map((text, i) => ({ text, level: i ? 3 : 1 }));
