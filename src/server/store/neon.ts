@@ -1,5 +1,6 @@
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import type { Order } from '../orders/types';
+import { isLocalDatabase, localSql } from './local-pg';
 import type { ListOptions, OrderStore, RewardCoupon } from './types';
 
 /**
@@ -125,7 +126,7 @@ export function databaseUrl(): string | undefined {
 export async function db(): Promise<NeonQueryFunction<false, false>> {
   const url = databaseUrl();
   if (!url) throw new Error('DATABASE_URL is not configured');
-  const sql = neon(url);
+  const sql = isLocalDatabase(url) ? localSql(url) : neon(url);
   // One round trip for the whole schema (the database is far from some regions – one call, not 25).
   // The advisory lock makes instances that start together take turns: two schema runs side by side
   // both hold a table's shared lock (create index) and then wait on each other for its exclusive lock (alter table).
