@@ -13,7 +13,7 @@ import { claimMessages, dueReminderOrders, finishMessages, hasLaterPaidOrReminde
 const REMINDER = 'payment.reminder';
 
 /**
- * Abandoned checkout: the checkout saves the cart once a valid e-mail is typed.
+ * Abandoned checkout: the cart is saved once the checkout draft holds a valid e-mail (POST /api/me/, customer.ts).
  * 20 minutes later, if no order came in for that e-mail, the customer gets one
  * reminder with a link that puts the same cart back. Card orders that were
  * created but never paid get one "complete your payment" reminder instead.
@@ -36,19 +36,25 @@ export interface CartSnapshotItem {
   previewSvg?: string;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** An e-mail good enough to remind. */
+export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const money = (n: number) => `₪${Math.round(n * 100) / 100}`;
 const first = (name?: string | null) => escapeHtml((name ?? '').trim().split(/\s+/)[0] || '');
 
-export async function saveCart(c: { id: string; email: string; name?: string; phone?: string; items: CartSnapshotItem[]; total?: number }) {
+/**
+ * SQL: true when the e-mail `ref` (a lower-case value or column) asked to stop reminders, on any customer's contact.
+ * Someone who asked to stop never gets another reminder; the row is still saved, so the leads screen shows it.
+ */
+const stopped = (ref: string) => `exists (select 1 from s2g_customer_contacts k where k.kind = 'email' and k.value = ${ref} and k.reminders_off_at is not null)`;
+
+export async function saveCart(c: { id: string; email: string; name?: string; phone?: string; items: CartSnapshotItem[]; total?: number; customerId?: string }) {
   if (!EMAIL.test(c.email) || !/^[\w-]{16,64}$/.test(c.id) || !c.items.length) return;
   const sql = await db();
   const email = c.email.trim().toLowerCase();
-  // Someone who asked to stop never gets another reminder.
-  const [stop] = await sql`select 1 from s2g_carts where lower(email) = ${email} and unsubscribed limit 1`;
-  await sql`insert into s2g_carts (id, email, name, phone, items, total, unsubscribed)
-    values (${c.id}, ${email}, ${c.name || null}, ${c.phone || null}, ${JSON.stringify(c.items)}::jsonb, ${c.total ?? null}, ${!!stop})
-    on conflict (id) do update set email = excluded.email, name = excluded.name, phone = excluded.phone, items = excluded.items, total = excluded.total, updated_at = now()
+  await sql`insert into s2g_carts (id, email, name, phone, items, total, customer_id)
+    values (${c.id}, ${email}, ${c.name || null}, ${c.phone || null}, ${JSON.stringify(c.items)}::jsonb, ${c.total ?? null}, ${c.customerId ?? null})
+    on conflict (id) do update set email = excluded.email, name = excluded.name, phone = excluded.phone, items = excluded.items, total = excluded.total,
+      customer_id = coalesce(excluded.customer_id, s2g_carts.customer_id), updated_at = now()
     where s2g_carts.sent_at is null and s2g_carts.converted_order is null`;
 }
 
@@ -76,18 +82,37 @@ export async function getCart(id: string): Promise<CartSnapshotItem[] | null> {
   return r ? withCardNames(r.items as CartSnapshotItem[]) : null;
 }
 
+/**
+ * "Don't send me reminders": every contact with this e-mail, at every customer, stops. When there is none yet, the
+ * contact is made at the row's customer, or at a new customer for an old row that has none.
+ */
 export async function unsubscribeCart(id: string): Promise<boolean> {
   if (!/^[\w-]{16,64}$/.test(id)) return false;
   const sql = await db();
-  const [r] = await sql`select email from s2g_carts where id = ${id}`;
+  const [r] = await sql`select email, customer_id from s2g_carts where id = ${id}`;
   if (!r) return false;
-  await sql`update s2g_carts set unsubscribed = true where lower(email) = ${String(r.email)}`;
+  const email = String(r.email).trim().toLowerCase();
+  const off = await sql`update s2g_customer_contacts set reminders_off_at = coalesce(reminders_off_at, now())
+    where kind = 'email' and value = ${email} returning id`;
+  if (off.length) return true;
+  const [owner] = r.customer_id ? await sql`select id from s2g_customers where id = ${String(r.customer_id)}` : [];
+  if (owner) {
+    await sql`insert into s2g_customer_contacts (customer_id, kind, value, reminders_off_at) values (${String(owner.id)}, 'email', ${email}, now())
+      on conflict (customer_id, kind, value) do update set reminders_off_at = coalesce(s2g_customer_contacts.reminders_off_at, now())`;
+  } else {
+    await sql`with c as (insert into s2g_customers (id) values ('CUS-' || substr(md5(random()::text || clock_timestamp()::text), 1, 12)) returning id)
+      insert into s2g_customer_contacts (customer_id, kind, value, reminders_off_at) select id, 'email', ${email}::text, now() from c`;
+  }
   return true;
 }
 
 export async function listCarts(limit = 50) {
   const sql = await db();
-  const rows = await sql`select id, email, name, phone, items, total, updated_at, sent_at, converted_order, unsubscribed from s2g_carts order by updated_at desc limit ${limit}`;
+  const rows = await sql.query(
+    `select id, email, name, phone, items, total, updated_at, sent_at, converted_order, ${stopped('lower(email)')} as unsubscribed
+     from s2g_carts order by updated_at desc limit $1`,
+    [limit],
+  );
   return rows.map((r) => ({
     id: String(r.id),
     email: String(r.email),
@@ -132,15 +157,18 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
   const sql = await db();
 
   // 1) Carts left at checkout.
-  const due = await sql`update s2g_carts set sent_at = now()
-    where id in (
-      select id from s2g_carts
-      where sent_at is null and converted_order is null and not unsubscribed
-        and updated_at < now() - make_interval(mins => ${ABANDON_MINUTES})
-        and updated_at > now() - interval '2 days'
-      order by updated_at limit 20
-    ) and sent_at is null
-    returning id, email, name, items, total`;
+  const due = await sql.query(
+    `update s2g_carts set sent_at = now()
+     where id in (
+       select id from s2g_carts
+       where sent_at is null and converted_order is null and not ${stopped('lower(s2g_carts.email)')}
+         and updated_at < now() - make_interval(mins => $1::int)
+         and updated_at > now() - interval '2 days'
+       order by updated_at limit 20
+     ) and sent_at is null
+     returning id, email, name, items, total`,
+    [ABANDON_MINUTES],
+  );
   for (const r of due) {
     const email = String(r.email);
     // An order for the same e-mail since the cart was saved means it wasn't abandoned.
@@ -165,7 +193,7 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
   for (const o of pending) {
     if (!o.customer.email) continue;
     const email = o.customer.email.toLowerCase();
-    const [stop] = await sql`select 1 from s2g_carts where lower(email) = ${email} and unsubscribed limit 1`;
+    const [{ stop }] = await sql.query(`select ${stopped('$1')} as stop`, [email.trim()]);
     // Already reminded about another order, or paid a later one (a retry that went through).
     const dup = seen.has(email) || (await hasLaterPaidOrReminded(email, o.id));
     seen.add(email);

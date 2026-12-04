@@ -285,6 +285,8 @@ export function Editor({ product: initialProduct, products, initialDesign, desig
 
   // ---------------------------------------------------------------- autosave (local draft + versions)
   const persist = (snapshot: boolean) => {
+    // An order's design is saved into the order only (saveToOrder), never into "my designs" or the server sync.
+    if (orderEdit) return;
     setActiveDraft(designId);
     const firstText = design.elements.find((e): e is TextElement => e.type === 'text')?.text.split('\n')[0];
     saveDesign(

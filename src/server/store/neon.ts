@@ -75,8 +75,7 @@ export const SCHEMA = [
     total            numeric(10,2),
     updated_at       timestamptz not null default now(),
     sent_at          timestamptz,
-    converted_order  text,
-    unsubscribed     boolean not null default false
+    converted_order  text
   )`,
   `create index if not exists s2g_carts_due_idx on s2g_carts (updated_at) where sent_at is null and converted_order is null`,
   `create index if not exists s2g_carts_email_idx on s2g_carts (lower(email))`,
@@ -251,6 +250,59 @@ export const SCHEMA = [
          from s2g_order_items i where i.order_id = o.id),
       (select string_agg(n.text, ' ') from s2g_order_notes n where n.order_id = o.id))
     from s2g_orders o where o.id = oid $f$`,
+  // ---- customers (phase 2): the device cookie's sessions, the customer's cart, checkout draft and designs, and the
+  // phones and e-mails they gave. s2g_contacts is the contact-form table, hence s2g_customer_contacts.
+  `create table if not exists s2g_customers (
+    id            text primary key,
+    created_at    timestamptz not null default now(),
+    cart          jsonb not null default '[]'::jsonb,
+    draft         jsonb,
+    cart_lead_id  text
+  )`,
+  `create table if not exists s2g_sessions (
+    token_hash   text primary key,
+    customer_id  text not null references s2g_customers(id) on delete cascade,
+    created_at   timestamptz not null default now()
+  )`,
+  `create index if not exists s2g_sessions_customer_idx on s2g_sessions (customer_id)`,
+  // A value may sit with several customers while unverified; a verified one belongs to one customer.
+  `create table if not exists s2g_customer_contacts (
+    id                bigserial primary key,
+    customer_id       text not null references s2g_customers(id) on delete cascade,
+    kind              text not null check (kind in ('phone', 'email')),
+    value             text not null,
+    verified_at       timestamptz,
+    reminders_off_at  timestamptz,
+    created_at        timestamptz not null default now(),
+    unique (customer_id, kind, value)
+  )`,
+  `create unique index if not exists s2g_customer_contacts_verified_idx on s2g_customer_contacts (kind, value) where verified_at is not null`,
+  `create index if not exists s2g_customer_contacts_value_idx on s2g_customer_contacts (kind, value)`,
+  `create table if not exists s2g_designs (
+    customer_id  text not null references s2g_customers(id) on delete cascade,
+    id           text not null,
+    updated_at   timestamptz not null default now(),
+    design       jsonb not null,
+    primary key (customer_id, id)
+  )`,
+  `alter table s2g_orders add column if not exists customer_id text`,
+  `create index if not exists s2g_orders_customer_idx on s2g_orders (customer_id, created_at desc) where customer_id is not null`,
+  `alter table s2g_carts add column if not exists customer_id text`,
+  // The old "stop reminders" flag on each cart row becomes reminders_off_at on the e-mail contact: once, while the
+  // column is still there (in this schema: each test file runs in its own), then the column is dropped.
+  `do $$
+    declare r record; cid text;
+    begin
+      if exists (select 1 from information_schema.columns
+                 where table_schema = current_schema() and table_name = 's2g_carts' and column_name = 'unsubscribed') then
+        for r in execute 'select distinct lower(trim(email)) as email from s2g_carts where unsubscribed' loop
+          cid := 'CUS-' || substr(md5(random()::text || clock_timestamp()::text || r.email), 1, 12);
+          insert into s2g_customers (id) values (cid);
+          insert into s2g_customer_contacts (customer_id, kind, value, reminders_off_at) values (cid, 'email', r.email, now());
+        end loop;
+        alter table s2g_carts drop column unsubscribed;
+      end if;
+    end $$`,
 ];
 
 /**

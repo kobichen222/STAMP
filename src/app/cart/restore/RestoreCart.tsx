@@ -4,8 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Design, InkColor } from '@/designer/types';
 import { cartStore, type CartItem } from '@/lib/cart-store';
-
-const LEAD_KEY = 's2g-cart-lead';
+import { syncReady } from '@/lib/server-sync';
 
 /** The reminder e-mail's link: put the saved cart back and continue to checkout. */
 export function RestoreCart() {
@@ -14,8 +13,10 @@ export function RestoreCart() {
     const id = new URLSearchParams(location.search).get('c') ?? '';
     fetch(`/api/cart-lead/?c=${encodeURIComponent(id)}`)
       .then((r) => r.json())
-      .then((d: { ok: boolean; items?: (Omit<CartItem, 'id' | 'addedAt' | 'previewSvg' | 'design' | 'ink'> & { design: Design; ink: InkColor; previewSvg?: string })[] }) => {
+      .then(async (d: { ok: boolean; items?: (Omit<CartItem, 'id' | 'addedAt' | 'previewSvg' | 'design' | 'ink'> & { design: Design; ink: InkColor; previewSvg?: string })[] }) => {
         if (!d.ok || !d.items?.length) return setState('missing');
+        // The server's cart fills an empty device first; merging before that would overwrite the server's cart.
+        await syncReady;
         const now = new Date().toISOString();
         const current = cartStore.get();
         // Keep what is already in this browser's cart; add the saved stamps that aren't there.
@@ -24,11 +25,6 @@ export function RestoreCart() {
           .filter((x) => !current.some((c) => sameDesign(c.design, x.design)))
           .map((x, i) => ({ ...x, previewSvg: x.previewSvg ?? '', id: `c-${Date.now().toString(36)}-${i}`, addedAt: now }));
         cartStore.set([...current, ...added]);
-        try {
-          localStorage.setItem(LEAD_KEY, id);
-        } catch {
-          /* ignore */
-        }
         location.replace('/checkout/');
       })
       .catch(() => setState('missing'));

@@ -5,6 +5,7 @@ import { Header } from '@/components/site/Header';
 import { Footer } from '@/components/site/Footer';
 import { AnnouncementBar } from '@/components/site/AnnouncementBar';
 import { RouteMemory } from '@/components/site/RouteMemory';
+import { ServerSync } from '@/components/site/ServerSync';
 import { Suspense } from 'react';
 import { AccessibilityMenu } from '@/components/a11y/AccessibilityMenu';
 import { WhatsAppFab } from '@/components/site/WhatsAppFab';
@@ -68,6 +69,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <WhatsAppFab href={SITE.whatsapp} />
         <Suspense>
           <RouteMemory />
+          <ServerSync />
         </Suspense>
         <Suspense>
           <GoogleAnalytics />

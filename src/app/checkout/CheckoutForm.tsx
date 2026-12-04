@@ -8,16 +8,20 @@ import { StampProof } from '@/components/StampProof';
 import { StampThumb } from '@/components/StampThumb';
 import { Icon } from '@/components/ui/Icon';
 import type { InkColor } from '@/designer/types';
-import { clearCart, useCart } from '@/lib/cart-store';
+import { cartStore, clearCart, useCart } from '@/lib/cart-store';
 import { CHECKOUT_FIELDS, checkoutFieldErrors, type CheckoutField, type CheckoutFieldErrors } from '@/lib/checkout-rules';
-import { ordersStore } from '@/lib/designs-store';
+import { checkoutStore } from '@/lib/checkout-store';
 import { lineName } from '@/lib/line-name';
 import { formatPrice } from '@/lib/format';
+import type { CheckoutDraft } from '@/lib/me-types';
 import { addressNeed, lineInputFor, quoteCart, quoteLine, VAT_RATE, type CartQuote, type PricingRules, type ShippingMethod } from '@/lib/pricing';
+import { forgetDevice, markCheckoutOpened, syncReady, withSyncLock } from '@/lib/server-sync';
 
-const DRAFT_KEY = 's2g-checkout';
-const LEAD_KEY = 's2g-cart-lead';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** The fields the checkout keeps between visits (checkout-store); PO number and notes belong to one order only. */
+const DRAFT_FIELDS = ['name', 'phone', 'email', 'company', 'companyId', 'street', 'city', 'zip'] as const;
+type DraftField = (typeof DRAFT_FIELDS)[number];
+const isDraftField = (k: string): k is DraftField => (DRAFT_FIELDS as readonly string[]).includes(k);
 
 // Delivery options are shown in three groups, decided by the method id (an id the admin added goes under "courier").
 const PICKUP_IDS = ['pickup', 'locker'];
@@ -70,66 +74,50 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
   // a refusal that belongs to one line of the order (a stamp of the bot): said under that line, by its index
   const [lineErr, setLineErr] = useState<{ n: number; msg: string } | null>(null);
   const [pay, setPay] = useState<{ url: string; id: string; token: string; total: number; paidFor: PaidFor } | null>(null);
+  // The form opened filled with saved details (this device's or the server's): "זה לא אני" is offered.
+  const [filled, setFilled] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
+  const [forgetError, setForgetError] = useState('');
   const idem = useRef<string>('');
   const formRef = useRef<HTMLFormElement>(null);
+  const formNow = useRef(form);
+  useEffect(() => {
+    formNow.current = form;
+  }, [form]);
   const lock = state === 'sending';
 
+  // The draft fills only the fields still empty, so what was typed before the server answered stays.
+  // Reading the draft never writes it: opening the checkout alone sends nothing.
   useEffect(() => {
     idem.current = `chk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    try {
-      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-      if (d) setForm((f) => ({ ...f, ...d }));
-      if (d?.notes) setNotesOpen(true);
-    } catch {
-      /* ignore */
-    }
+    const fill = (d: CheckoutDraft) => {
+      const add: Partial<Record<FormKey, string>> = {};
+      for (const k of DRAFT_FIELDS) if (!formNow.current[k] && d[k]) add[k] = d[k];
+      if (Object.keys(add).length) {
+        setForm((f) => ({ ...f, ...add }));
+        setFilled(true);
+      }
+      if (d.b2b) setB2b(true);
+    };
+    fill(checkoutStore.get());
+    let alive = true;
+    syncReady.then(() => {
+      if (!alive) return;
+      const d = checkoutStore.get();
+      fill(d);
+      // Abandoned-checkout reminder: the server saves this cart for a valid e-mail.
+      if (EMAIL_RE.test((d.email ?? '').trim()) && cartStore.get().length) markCheckoutOpened();
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
-  useEffect(() => {
-    try {
-      const { name, phone, email, company, companyId, street, city, zip } = form;
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, phone, email, company, companyId, street, city, zip }));
-    } catch {
-      /* ignore */
-    }
-  }, [form]);
 
   const lineTotals = useMemo(() => items.map((i) => (i.unitPrice == null ? 0 : quoteLine(lineInputFor({ basePrice: i.unitPrice, quantity: i.quantity, design: i.design, ink: i.ink, body: i.bodyColor, addons: i.addons }), rules).total)), [items, rules]);
   const localQuote = quoteCart(lineTotals, { shippingId: method });
   const q = serverQuote ?? localQuote;
   // The amount on the button is the server's quote only; none yet -> no amount.
   const quoted = typeof serverQuote?.total === 'number' ? serverQuote.total : null;
-
-  // Abandoned-checkout reminder: once a valid e-mail is typed, save this cart (debounced).
-  useEffect(() => {
-    if (!items.length || !EMAIL_RE.test(form.email.trim())) return;
-    const t = window.setTimeout(() => {
-      let id = '';
-      try {
-        id = localStorage.getItem(LEAD_KEY) || '';
-        if (!id) {
-          id = `cl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 8)}`;
-          localStorage.setItem(LEAD_KEY, id);
-        }
-      } catch {
-        return;
-      }
-      fetch('/api/cart-lead/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        keepalive: true,
-        body: JSON.stringify({
-          id,
-          email: form.email.trim(),
-          name: form.name.trim() || undefined,
-          phone: form.phone.trim() || undefined,
-          total: q.total || undefined,
-          items: items.map((i) => ({ productSlug: i.productSlug, productName: i.productName, modelId: i.modelId, size: i.size, design: i.design, ink: i.ink, bodyColor: i.bodyColor, quantity: i.quantity, unitPrice: i.unitPrice, addons: i.addons, previewSvg: !i.design.bot && i.previewSvg?.length < 80000 ? i.previewSvg : undefined })), // a bot drawing alone exceeds the 64 KiB keepalive cap
-        }),
-      }).catch(() => undefined);
-    }, 1800);
-    return () => window.clearTimeout(t);
-  }, [items, form.email, form.name, form.phone, q.total]);
-
 
   useEffect(() => {
     let alive = true;
@@ -208,10 +196,25 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
   };
 
   const set = (k: FormKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const next = { ...form, [k]: e.target.value };
+    const v = e.target.value;
+    const next = { ...form, [k]: v };
     setForm(next);
+    // The draft is written per field, only from what the customer typed.
+    if (isDraftField(k)) checkoutStore.set((d) => ({ ...d, [k]: v }));
     recheck(valuesOf(next, method, applied));
   };
+
+  /** "זה לא אני": the server forgets this device and the device forgets the customer (the page reloads). */
+  async function notMe() {
+    setForgetError('');
+    setForgetting(true);
+    try {
+      await forgetDevice();
+    } catch {
+      setForgetting(false);
+      setForgetError('לא הצלחנו לנקות את הפרטים. בדקו את החיבור ונסו שוב.');
+    }
+  }
 
   const pickMethod = (id: string) => {
     setMethod(id);
@@ -269,18 +272,21 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
     }
     setErrors({});
     setState('sending');
-    const res = await fetch('/api/orders/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        idempotencyKey: idem.current,
-        customer: { name: form.name, phone: form.phone, email: form.email, company: form.company || undefined, companyId: form.companyId || undefined, poNumber: form.poNumber || undefined },
-        shipping: { method, address: needsAddress ? { street: form.street, city: form.city, zip: need === 'full' ? form.zip : undefined } : undefined },
-        couponCode: applied,
-        notes: form.notes || undefined,
-        items: items.map((i) => ({ productSlug: i.productSlug, design: i.design, ink: i.ink, bodyColor: i.bodyColor, quantity: i.quantity, addons: i.addons })),
-      }),
-    }).catch(() => null);
+    // Inside the sync's lock: a first order and a first write of this device never create two customers.
+    const res = await withSyncLock(() =>
+      fetch('/api/orders/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idempotencyKey: idem.current,
+          customer: { name: form.name, phone: form.phone, email: form.email, company: form.company || undefined, companyId: form.companyId || undefined, poNumber: form.poNumber || undefined },
+          shipping: { method, address: needsAddress ? { street: form.street, city: form.city, zip: need === 'full' ? form.zip : undefined } : undefined },
+          couponCode: applied,
+          notes: form.notes || undefined,
+          items: items.map((i) => ({ productSlug: i.productSlug, design: i.design, ink: i.ink, bodyColor: i.bodyColor, quantity: i.quantity, addons: i.addons })),
+        }),
+      }).catch(() => null),
+    ).catch(() => null);
     const data = await res?.json().catch(() => null);
     if (!res?.ok || !data?.id) {
       // Field problems go next to their fields; anything else stays one line under the button.
@@ -304,10 +310,6 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       setState('error');
       return;
     }
-    ordersStore.set((l) => [
-      { id: data.id, token: data.token, createdAt: new Date().toISOString(), total: data.total, items: items.map((i) => ({ name: lineName(i), size: i.size, quantity: i.quantity, previewSvg: i.previewSvg })) },
-      ...l,
-    ]);
     // a copy of the summary for the payment screen, taken before the cart is cleared
     const chosen = shipping.find((s) => s.id === method);
     const paidFor: PaidFor = {
@@ -316,11 +318,6 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       amounts: Math.abs(q.total - data.total) < 0.005 ? { subtotal: q.subtotal, discount: q.discount, coupon: q.coupon?.code, shipping: q.shipping } : null,
     };
     clearCart();
-    try {
-      localStorage.removeItem(LEAD_KEY);
-    } catch {
-      /* ignore */
-    }
     if (data.paymentUrl) {
       // Card payment inside the checkout.
       setPay({ url: data.paymentUrl, id: data.id, token: data.token, total: data.total, paidFor });
@@ -420,7 +417,19 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
       <div className="space-y-6">
         <h1 className="page-title">קופה</h1>
         <section className="card shadow-soft p-6">
-          <h2 className="font-bold">פרטים</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold">פרטים</h2>
+            {filled && (
+              <button type="button" className="text-link min-h-11 disabled:opacity-50" disabled={lock || forgetting} onClick={notMe}>
+                זה לא אני
+              </button>
+            )}
+          </div>
+          {forgetError && (
+            <p role="alert" className="mt-2 text-sm text-bad">
+              {forgetError}
+            </p>
+          )}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor={fid('name')} className="label">
@@ -452,7 +461,17 @@ export function CheckoutForm({ shipping, rules, paymentLabel, manual }: { shippi
             </div>
           </div>
           <label className="mt-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" className="h-4 w-4 accent-blue" checked={b2b} disabled={lock} onChange={(e) => setB2b(e.target.checked)} />
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-blue"
+              checked={b2b}
+              disabled={lock}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setB2b(on);
+                checkoutStore.set((d) => ({ ...d, b2b: on }));
+              }}
+            />
             הזמנה לחברה / עסק
           </label>
           {b2b && (

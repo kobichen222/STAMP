@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { INK_COLORS, type InkColor } from '@/designer/types';
-import { saveDesign } from '@/lib/designs-store';
+import { handOrderEditDesign } from '@/lib/designs-store';
 import { addressNeed, ADDONS, lineInputFor, quoteCart, quoteLine, type PricingRules } from '@/lib/pricing';
 import type { Order } from '@/server/orders/types';
 import { Preview } from '../../../components';
@@ -64,7 +64,7 @@ export function OrderEditor({ order: o, rules, basePrices }: { order: Order; rul
   const editDesign = (it: Order['items'][number]) => {
     if (!it.productSlug) return;
     const id = `ord-${o.id}-${it.id}`;
-    saveDesign({ id, name: `${o.id} · ${it.productName}`, productSlug: it.productSlug, productName: it.productName, size: it.size, design: it.design, previewSvg: '' }, false);
+    handOrderEditDesign({ id, name: `${o.id} · ${it.productName}`, productSlug: it.productSlug, productName: it.productName, size: it.size, design: it.design, previewSvg: '' });
     window.location.href = `/designer/${encodeURIComponent(it.productSlug)}/?design=${encodeURIComponent(id)}&orderEdit=${encodeURIComponent(o.id)}&item=${encodeURIComponent(it.id)}&rev=${it.rev}`;
   };
 

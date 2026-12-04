@@ -6,7 +6,8 @@ import { adaptToModel } from '@/designer/compose';
 import { Editor, type DesignerProduct } from '@/designer/editor/Editor';
 import type { InkColor } from '@/designer/types';
 import { getActiveDraft } from '@/lib/active-draft';
-import { designsStore } from '@/lib/designs-store';
+import { designsStore, orderEditDesign } from '@/lib/designs-store';
+import { syncReady } from '@/lib/server-sync';
 
 function supported() {
   try {
@@ -35,7 +36,23 @@ export function DesignerClient({ product: requested, products, generic = false }
     return id ? designsStore.get().find((d) => d.id === id && d.design.elements.length > 0) : undefined;
   });
   const [designId] = useState(() => designParam || draft?.id || `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
-  const saved = useMemo(() => (designParam ? designsStore.get().find((d) => d.id === designParam) : draft), [designParam, draft]);
+  const orderEditId = params.get('orderEdit');
+  // A design asked for by id that this device does not hold yet may come from the server: wait for the sync's load.
+  const [synced, setSynced] = useState(() => !designParam || !!orderEditId || designsStore.get().some((d) => d.id === designParam));
+  useEffect(() => {
+    if (synced) return;
+    let alive = true;
+    syncReady.then(() => alive && setSynced(true));
+    return () => {
+      alive = false;
+    };
+  }, [synced]);
+  const saved = useMemo(() => {
+    if (!designParam) return draft;
+    // An order's design comes from the admin's order editor through this tab's session, never from "my designs".
+    if (orderEditId) return orderEditDesign(designParam);
+    return synced ? designsStore.get().find((d) => d.id === designParam) : undefined;
+  }, [designParam, draft, orderEditId, synced]);
   // Plain /designer/ continues the draft on its own product; a chosen product/size gets the draft carried over.
   const product = (generic && draft && products.find((p) => p.slug === draft.productSlug)) || requested;
   // A saved design for another stamp (product switch) is carried over, not dropped.
@@ -48,7 +65,7 @@ export function DesignerClient({ product: requested, products, generic = false }
   }, [saved, product.model]);
   useEffect(() => setOk(supported()), []);
 
-  if (ok === null) return <div className="fixed inset-0 grid place-items-center bg-[#F5F7FA] text-sm text-muted">טוען את העורך…</div>;
+  if (ok === null || !synced) return <div className="fixed inset-0 grid place-items-center bg-[#F5F7FA] text-sm text-muted">טוען את העורך…</div>;
   if (!ok) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center">

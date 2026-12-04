@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server';
 import { markCartConverted } from '@/server/abandoned';
 import { logPayment } from '@/server/payment-log';
 import { checkoutFieldErrors, type CheckoutFieldErrors } from '@/lib/checkout-rules';
+import { takeOrder } from '@/server/customer';
 import { checkoutSchema, CheckoutError, createOrder, pricingRulesFor } from '@/server/orders/service';
 import { getPaymentProvider } from '@/server/payments';
 import { rateLimit } from '@/server/rate-limit';
@@ -49,6 +50,8 @@ export async function POST(req: Request) {
   }
   try {
     const order = await createOrder(parsed.data);
+    // The order becomes this device's customer's; the order itself never fails on it.
+    await takeOrder(order).catch((e) => console.error('[me] order', order.id, e));
     after(() => markCartConverted(order.customer.email, order.id).catch((e) => console.error('[abandoned] convert', e)));
     // Card payment: the browser continues to the payment page.
     const provider = getPaymentProvider();

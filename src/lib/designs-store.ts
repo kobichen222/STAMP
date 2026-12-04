@@ -39,7 +39,28 @@ export function saveDesign(entry: Omit<SavedDesign, 'updatedAt' | 'versions'>, s
   });
 }
 
-export const deleteDesign = (id: string) => designsStore.set((l) => l.filter((d) => d.id !== id));
+// The admin's order editor hands a line's design to the designer through this tab's session, not through
+// "my designs": an order's design never enters the staff browser's library nor the server sync.
+const orderEditKey = (id: string) => `s2g-order-edit:${id}`;
+
+export function handOrderEditDesign(entry: Omit<SavedDesign, 'updatedAt' | 'versions'>) {
+  const now = new Date().toISOString();
+  try {
+    sessionStorage.setItem(orderEditKey(entry.id), JSON.stringify({ ...entry, updatedAt: now, versions: [] }));
+  } catch {
+    /* private mode: the designer opens without the design */
+  }
+}
+
+export function orderEditDesign(id: string): SavedDesign | undefined {
+  try {
+    return JSON.parse(sessionStorage.getItem(orderEditKey(id)) || 'null') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const deleteDesign =(id: string) => designsStore.set((l) => l.filter((d) => d.id !== id));
 
 export function duplicateDesign(id: string, name?: string) {
   const src = designsStore.get().find((d) => d.id === id);
