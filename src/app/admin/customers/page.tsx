@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getStore } from '@/server/store';
 import { requireStaff } from '@/server/staff';
 import { statusLabel, STATUS_LABEL, type Order } from '@/server/orders/types';
+import { normalizePhone } from '@/lib/phone';
 
 import { PageHead, Stats } from '../blocks';
 
@@ -19,7 +20,6 @@ interface CustomerRow {
   last: string;
 }
 
-const phoneKey = (p: string) => p.replace(/\D/g, '').replace(/^972/, '0').slice(-10);
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string; c?: string }> }) {
   await requireStaff(['admin']);
@@ -27,7 +27,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const orders = await getStore().listOrders({ limit: 2000 });
   const map = new Map<string, CustomerRow>();
   for (const o of orders) {
-    const key = phoneKey(o.customer.phone) || o.customer.email || o.id;
+    const key = normalizePhone(o.customer.phone) || o.customer.email || o.id;
     const row = map.get(key) ?? { key, name: o.customer.name, phone: o.customer.phone, email: o.customer.email, company: o.customer.company, orders: [], total: 0, last: o.createdAt };
     row.orders.push(o);
     if (o.status !== 'CANCELLED') row.total += o.total;

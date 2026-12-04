@@ -1,12 +1,5 @@
 import type { NextConfig } from 'next';
 
-/**
- * Where images that were not downloaded into /public/wp-content/uploads are
- * fetched from. Once scripts/download-media.mjs has been run and the files are
- * deployed, this fallback is never hit.
- */
-const MEDIA_ORIGIN = (process.env.WP_MEDIA_ORIGIN || 'https://www.stamp2go.co.il').replace(/\/$/, '');
-
 const nextConfig: NextConfig = {
   // WordPress URLs end with "/" – keep the exact same URL structure for SEO.
   trailingSlash: true,
@@ -44,14 +37,6 @@ const nextConfig: NextConfig = {
       { source: '/:slug/feed/:path*', destination: '/:slug/', statusCode: 301 },
       { source: '/', has: [{ type: 'query', key: 'attachment_id' }], destination: '/', statusCode: 301 },
     ];
-  },
-  async rewrites() {
-    return {
-      beforeFiles: [],
-      afterFiles: [],
-      // Only used when a file is missing from /public (see download-media script).
-      fallback: [{ source: '/wp-content/:path*', destination: `${MEDIA_ORIGIN}/wp-content/:path*` }],
-    };
   },
   async headers() {
     return [

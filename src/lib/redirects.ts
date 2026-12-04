@@ -12,7 +12,7 @@ const index = legacy as LegacyIndex;
 
 /**
  * Products no longer sold (the pocket stamp line). Every URL they had, on the WordPress site and on this one, goes
- * to the catalogue instead of a 404; scripts/import-wordpress.mjs skips them so a re-import does not bring them back.
+ * to the catalogue instead of a 404.
  */
 export const RETIRED_PRODUCTS = ['חותמת-כיס-20', 'חותמת-כיס-30', 'חותמת-כיס-עגולה-קוטר-עד-40-ממ', 'חותמת-לעורך-דין-כיס-20', 'חותמת-לעורך-דין-כיס-30'];
 const RETIRED_PATHS = [

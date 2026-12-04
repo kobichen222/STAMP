@@ -3,7 +3,7 @@ import { SITE } from '@/lib/config';
 import { emailDetails, emailLayout, emailP } from '@/lib/email-template';
 import { sendMail } from '@/lib/mail';
 import type { Order } from './orders/types';
-import { databaseUrl, db } from './store/neon';
+import { db } from './store/neon';
 import { whatsappStaff } from './whatsapp';
 
 /**
@@ -85,7 +85,6 @@ function safeDetail(f: Record<string, string>) {
 }
 
 export async function logPayment(e: { orderId?: string | null; kind: 'start' | 'notify' | 'return' | 'alert'; ok?: boolean | null; code?: string | null; sum?: number | null; message?: string; fields?: Record<string, string> }) {
-  if (!databaseUrl()) return;
   try {
     const sql = await db();
     await sql`insert into s2g_payment_log (order_id, kind, ok, code, sum, message, detail)
@@ -96,7 +95,6 @@ export async function logPayment(e: { orderId?: string | null; kind: 'start' | '
 }
 
 export async function paymentLog(opts: { orderId?: string; limit?: number; failuresOnly?: boolean } = {}): Promise<PaymentLogRow[]> {
-  if (!databaseUrl()) return [];
   const sql = await db();
   const limit = opts.limit ?? 200;
   const rows = opts.orderId
@@ -142,8 +140,6 @@ export async function alertPaymentFailed(o: Order, code: string | undefined, whe
 
 /** Health of card payments over the last day (for the dashboard and the payments page). */
 export async function paymentHealth() {
-  const empty = { lastOk: null as string | null, failures24h: 0, stuck: [] as { id: string; name: string; total: number; createdAt: string }[] };
-  if (!databaseUrl()) return empty;
   const sql = await db();
   const [last] = await sql`select max(at) at from s2g_payment_log where ok = true`;
   const [fails] = await sql`select count(*)::int n from s2g_payment_log where ok = false and at > now() - interval '24 hours'`;
@@ -162,7 +158,6 @@ export async function paymentHealth() {
  * means the payment form itself is failing. E-mail the studio (at most every 6 hours).
  */
 export async function checkPaymentsAlive() {
-  if (!databaseUrl()) return;
   const h = await paymentHealth();
   if (h.stuck.length < 2) return;
   const lastOk = h.lastOk ? new Date(h.lastOk).getTime() : 0;

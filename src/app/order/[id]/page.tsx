@@ -12,7 +12,7 @@ import { headers } from 'next/headers';
 import { getPaymentProvider } from '@/server/payments';
 import { orderConfirmationSent, trackingLink } from '@/server/notifications';
 import { declineReason } from '@/server/payment-log';
-import { toChatId } from '@/server/whatsapp';
+import { isIsraeliMobile, normalizePhone, toInternational } from '@/lib/phone';
 import { ApprovalBox, CopyOrderId, OrderConfirmation, PaymentWatcher, PayNow, PrintButton } from './OrderActions';
 import { PurchaseEvent } from '@/components/analytics/PurchaseEvent';
 
@@ -40,8 +40,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
   // Pickup details while there is still something to pick up (not stopped, refunded, unpaid by card or already collected).
   const pickup = order.shipping.method === 'pickup' && !failed && !unpaid && !['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.status) && !steps[steps.length - 1].reached;
   const link = trackingLink(order);
-  const mobile = toChatId(order.customer.phone)?.replace(/@c\.us$/, '');
-  const selfWa = mobile?.startsWith('9725') ? `https://wa.me/${mobile}?text=${encodeURIComponent(`ההזמנה שלי ב-${SITE.name}: ${order.id}\n${link}`)}` : undefined;
+  const phone = normalizePhone(order.customer.phone);
+  const selfWa = isIsraeliMobile(phone) ? `https://wa.me/${toInternational(phone!)}?text=${encodeURIComponent(`ההזמנה שלי ב-${SITE.name}: ${order.id}\n${link}`)}` : undefined;
   let payUrl: string | undefined;
   if (unpaid && !verifying && getPaymentProvider().id === order.paymentMethod) {
     const h = await headers();

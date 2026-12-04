@@ -3,8 +3,7 @@
  *   admin      – ADMIN_PASSWORD       – everything
  *   production – PRODUCTION_PASSWORD  – production queue + file downloads only
  * The role is signed into an HMAC cookie (ADMIN_SECRET). Works in Edge and Node.
- * Per-user accounts and the full permission matrix (spec §170–171) come with
- * the Supabase Auth integration.
+ * Per-user accounts and the full permission matrix (spec §170–171) come later.
  */
 export const ADMIN_COOKIE = 's2g_admin';
 export const ADMIN_MAX_AGE = 60 * 60 * 12;
@@ -29,12 +28,10 @@ async function dbAuth(): Promise<DbAuth | null> {
   if (dbAuthCache && Date.now() - dbAuthCache.at < 60_000) return dbAuthCache.value;
   let value: DbAuth | null = null;
   try {
-    const { databaseUrl, db } = await import('./store/neon');
-    if (databaseUrl()) {
-      const sql = await db();
-      const rows = await sql`select value from s2g_settings where key = 'auth' limit 1`;
-      value = (rows[0]?.value as DbAuth) ?? null;
-    }
+    const { db } = await import('./store/neon');
+    const sql = await db();
+    const rows = await sql`select value from s2g_settings where key = 'auth' limit 1`;
+    value = (rows[0]?.value as DbAuth) ?? null;
   } catch (e) {
     console.error('[admin-auth]', e);
   }

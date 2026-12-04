@@ -5,7 +5,7 @@ import { emailLayout } from '@/lib/email-template';
 import { escapeHtml, sendMail } from '@/lib/mail';
 import { statusLabel, type Order, type OrderStatus } from './orders/types';
 import { getStore } from './store';
-import { databaseUrl, db } from './store/neon';
+import { db } from './store/neon';
 
 /**
  * The morning production-queue report (08:00 Israel time): every open order grouped by what has to
@@ -115,7 +115,6 @@ export function reportRecipients(): string[] {
 
 /** Marks a job key as done; false when it already ran (one morning report per day, whatever calls the endpoint). */
 export async function claimOnce(key: string): Promise<boolean> {
-  if (!databaseUrl()) return true;
   const sql = await db();
   const rows = await sql`insert into s2g_jobs (key) values (${key}) on conflict (key) do nothing returning key`;
   return rows.length > 0;

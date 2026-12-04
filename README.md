@@ -41,8 +41,6 @@ npm run build
 
 | סקריפט | |
 |---|---|
-| `npm run import:wp` | ייבוא מחדש של `wordpress-export/export.xml` → `content/*.json` |
-| `npm run media:download` | הורדת כל התמונות מהאתר הישן ל־`public/wp-content/uploads` (להריץ לפני כיבוי WordPress) |
 | `npm run redirects:check -- https://<preview>` | בדיקת כל 118 ההפניות 301 מול סביבה חיה |
 | `npm run golden:update` | עדכון Golden files אחרי שינוי מכוון במנוע |
 
@@ -52,11 +50,10 @@ npm run build
 content/            תוכן שיובא מ־WordPress (עמודים, מוצרים, קטגוריות, תפריטים, הפניות)
 src/designer/       מנוע החותמות: geometry, fonts, bidi, render, validate, autofix, production, logo, editor/
 src/lib/            קטלוג, קטגוריות, תמחור, סל, עיצובים שמורים
-src/server/         הזמנות, מנוע ייצור בשרת, אחסון (Supabase/קבצים), התראות, תשלום, הרשאות צוות
+src/server/         הזמנות, מנוע ייצור בשרת, אחסון (PostgreSQL דרך DATABASE_URL), התראות, תשלום, הרשאות צוות
 src/app/            עמודים ו־API (Next.js App Router)
-supabase/           סכמת מסד נתונים
 tests/              בדיקות + golden/
-docs/               DEPLOYMENT.md · PRODUCTION.md · ROADMAP.md · redirect-map.csv
+docs/               DEPLOYMENT.md · PRODUCTION.md · redirect-map.csv
 ```
 
 פריסה: ראו [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). ייצור ו־CorelDRAW: [docs/PRODUCTION.md](docs/PRODUCTION.md).

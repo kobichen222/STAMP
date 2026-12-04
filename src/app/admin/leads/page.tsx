@@ -1,6 +1,6 @@
 import { requireStaff } from '@/server/staff';
 import { Icon } from '@/components/ui/Icon';
-import { databaseUrl, listContacts, listSubscribers } from '@/server/store/neon';
+import { listContacts, listSubscribers } from '@/server/store/neon';
 import { PageHead, Stats } from '../blocks';
 import { LeadToggle } from './LeadToggle';
 import { ABANDON_MINUTES, listCarts } from '@/server/abandoned';
@@ -28,7 +28,6 @@ export default async function LeadsPage() {
           { label: 'נרשמים לדיוור', value: subs.length, sub: 'מטופס ההרשמה באתר' },
         ]}
       />
-      {!databaseUrl() && <p className="card p-4 text-sm text-muted">מסד הנתונים לא מוגדר (DATABASE_URL) – פניות נשלחות באימייל בלבד.</p>}
       <section className="card divide-y divide-line overflow-hidden">
         {leads.map((l) => (
           <div key={l.id} className={`grid gap-1 px-4 py-3 sm:grid-cols-[9rem_1fr_auto] sm:items-start sm:gap-4 ${l.handled ? 'opacity-60' : ''}`}>

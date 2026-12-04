@@ -1,6 +1,7 @@
 import 'server-only';
 import { SITE } from '@/lib/config';
 import { DEFAULT_RULES } from '@/lib/pricing';
+import { isIsraeli, normalizePhone } from '@/lib/phone';
 import type { Order } from '../orders/types';
 
 /**
@@ -283,7 +284,7 @@ export async function shipmentStatus(o: Order): Promise<{ status: string; date: 
 
 /** ZigZag wants a local Israeli number (05XXXXXXXX / 0X-XXXXXXX), not +972… */
 export function israeliPhone(raw: string): string {
-  const d = raw.replace(/\D/g, '');
-  if (d.startsWith('972')) return `0${d.slice(3).replace(/^0/, '')}`;
-  return d;
+  const n = normalizePhone(raw);
+  // A foreign or unparseable number is passed as its digits, as before: ZigZag still needs a contact number.
+  return n && isIsraeli(n) ? n : raw.replace(/\D/g, '');
 }

@@ -1,5 +1,5 @@
 // the attached drawings (art.ts) in the site's store, and the upload. NOT a 'use server' file - server-internal.
-// a drawing is kept as a small JSON file of the store (putFile / getFile, on every back end) under its key, never
+// a drawing is kept as a small JSON file of the store (putFile / getFile) under its key, never
 // deleted for now. the drawer reads drawings from the in-memory cache only, so EVERY async entry point that may draw
 // calls loadArt with the raw form first: the server actions (api.ts), a turn (serve.ts), "continue to order"
 // (api.ts orderLines), the checkout (orders/service.ts createOrder) and the workshop (workshop/trace.ts)

@@ -1,4 +1,3 @@
-import { databaseUrl } from '@/server/store/neon';
 import { getSettings } from '@/server/settings';
 import { requireStaff } from '@/server/staff';
 import { PageHead } from '../blocks';
@@ -14,7 +13,6 @@ export default async function SettingsPage() {
   const s = await getSettings(true);
   const wa = await whatsappState();
   const checks: [string, boolean, string][] = [
-    ['מסד נתונים (Neon)', !!databaseUrl(), 'DATABASE_URL לא מוגדר – השינויים לא יישמרו לצמיתות'],
     ['שליחת מיילים (Resend)', !!process.env.RESEND_API_KEY, 'RESEND_API_KEY לא מוגדר – מיילים לא נשלחים'],
     ['עוזר עיצוב AI', !!process.env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY לא מוגדר – העוזר עובד במצב מקומי'],
     ['סיסמת צוות ייצור', !!process.env.PRODUCTION_PASSWORD, 'PRODUCTION_PASSWORD לא מוגדר – אין כניסה נפרדת לעובדי ייצור'],

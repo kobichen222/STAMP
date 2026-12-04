@@ -7,10 +7,8 @@
  */
 import { createHash } from 'node:crypto';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { useTestDatabase } from './helpers/test-db';
 import { designerModelForProduct } from '@/designer/models';
 import type { Design } from '@/designer/types';
 import { getProduct, visibleProducts } from '@/lib/content';
@@ -209,15 +207,13 @@ describe('the chosen product travels with the form', () => {
   });
 
   describe('a cart line built on it', () => {
+    useTestDatabase();
     const saved: Record<string, string | undefined> = {};
-    let dir = '';
-    const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
+    const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
     beforeAll(() => {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-families-'));
-      const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+      const keys = [...CLEAR, 'PAYMENT_PROVIDER'];
       for (const k of keys) saved[k] = process.env[k];
       for (const k of keys) delete process.env[k];
-      process.env.DATA_DIR = dir;
       process.env.PAYMENT_PROVIDER = 'manual';
     });
     afterAll(() => {
@@ -225,7 +221,6 @@ describe('the chosen product travels with the form', () => {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
-      fs.rmSync(dir, { recursive: true, force: true });
     });
     const input = (productSlug: string, design: Design) =>
       checkoutSchema.parse({

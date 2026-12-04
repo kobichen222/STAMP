@@ -25,9 +25,6 @@ export interface DeletedOrder {
 }
 
 export interface OrderStore {
-  kind: 'neon' | 'supabase' | 'filesystem';
-  /** True when data survives deployments/instances (Neon / Supabase). */
-  durable: boolean;
   findByIdempotencyKey(key: string): Promise<Order | null>;
   getOrder(id: string): Promise<Order | null>;
   listOrders(opts?: ListOptions): Promise<Order[]>;
@@ -41,12 +38,4 @@ export interface OrderStore {
   getFile(path: string): Promise<{ data: Uint8Array; contentType: string } | null>;
   getCoupon(code: string): Promise<RewardCoupon | null>;
   saveCoupon(c: RewardCoupon): Promise<void>;
-}
-
-export function matchesQuery(o: Order, q: string): boolean {
-  const s = q.trim().toLowerCase();
-  if (!s) return true;
-  return [o.id, o.customer.name, o.customer.phone, o.customer.email, o.customer.company, o.shipping.trackingNumber, ...o.items.map((i) => i.productSlug)]
-    .filter(Boolean)
-    .some((v) => String(v).toLowerCase().includes(s));
 }

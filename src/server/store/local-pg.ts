@@ -20,6 +20,13 @@ export function isLocalDatabase(url: string): boolean {
   }
 }
 
+/** Closes the pool of one local database and forgets it (the tests do this before dropping their database). */
+export async function closeLocalPool(url: string): Promise<void> {
+  const pool = pools.get(url);
+  pools.delete(url);
+  await pool?.end();
+}
+
 export function localSql(url: string): NeonQueryFunction<false, false> {
   let pool = pools.get(url);
   if (!pool) pools.set(url, (pool = new Pool({ connectionString: url })));

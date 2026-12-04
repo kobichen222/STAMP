@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { useTestDatabase } from './helpers/test-db';
 
 // Nothing leaves the test: e-mails are captured, WhatsApp does nothing.
 const { mails } = vi.hoisted(() => ({ mails: [] as { to?: string[]; subject: string; html: string }[] }));
@@ -121,18 +119,17 @@ describe('declineReason', () => {
   });
 });
 
-// ------------------------------------------------------------------ orders on disk
+// ------------------------------------------------------------------ orders in a database of this file
+
+useTestDatabase();
 
 const saved: Record<string, string | undefined> = {};
-let dir = '';
-const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
+const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
 
 beforeAll(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'after-order-'));
-  const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+  const keys = [...CLEAR, 'PAYMENT_PROVIDER'];
   for (const k of keys) saved[k] = process.env[k];
   for (const k of keys) delete process.env[k];
-  process.env.DATA_DIR = dir;
 });
 
 afterAll(() => {
@@ -140,7 +137,6 @@ afterAll(() => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 const SLUG = 'חותמת-פרינט-20';

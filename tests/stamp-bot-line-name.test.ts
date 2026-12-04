@@ -1,7 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { designerModelForProduct } from '@/designer/models';
 import type { Design } from '@/designer/types';
@@ -15,6 +12,7 @@ import { checkoutSchema, createOrder, loadOrder } from '@/server/orders/service'
 import { cartEmail, withCardNames, type CartSnapshotItem } from '@/server/abandoned';
 import { orderCreatedCustomer, whatsappText } from '@/server/notifications';
 import type { Order, OrderItem } from '@/server/orders/types';
+import { useTestDatabase } from './helpers/test-db';
 
 // A stamp made on the bot card is named by the customer as the card named it ("עגול 40"), then by its catalog title:
 // the card name travels with the cart line for show, and the order takes its own from the product slug.
@@ -71,17 +69,15 @@ describe('the card name on the server', () => {
 });
 
 describe('creating an order with a bot line', () => {
+  useTestDatabase();
   const saved: Record<string, string | undefined> = {};
-  let dir = '';
-  const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'VERCEL'];
+  const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'VERCEL'];
 
   beforeAll(() => {
-    // Local files in a temp dir, manual payment without the production run, nothing sent anywhere.
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-name-'));
-    const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', 'MANUAL_PAYMENT_AUTO_PRODUCTION', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+    // A database of this file, manual payment without the production run, nothing sent anywhere.
+    const keys = [...CLEAR, 'PAYMENT_PROVIDER', 'MANUAL_PAYMENT_AUTO_PRODUCTION'];
     for (const k of keys) saved[k] = process.env[k];
     for (const k of keys) delete process.env[k];
-    process.env.DATA_DIR = dir;
     process.env.PAYMENT_PROVIDER = 'manual';
     process.env.MANUAL_PAYMENT_AUTO_PRODUCTION = 'false';
   });
@@ -91,7 +87,6 @@ describe('creating an order with a bot line', () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const input = (design: Design) =>

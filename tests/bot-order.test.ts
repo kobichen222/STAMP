@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { useTestDatabase } from './helpers/test-db';
 import { designerModelForProduct } from '@/designer/models';
 import type { Design, InkColor, TextElement } from '@/designer/types';
 import { getProduct } from '@/lib/content';
@@ -113,17 +111,15 @@ describe('bot line price', () => {
 });
 
 describe('creating an order with a bot line', () => {
+  useTestDatabase();
   const saved: Record<string, string | undefined> = {};
-  let dir = '';
-  const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
+  const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
 
   beforeAll(() => {
-    // Local files in a temp dir, manual payment, nothing sent anywhere.
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-order-'));
-    const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+    // A database of this file, manual payment, nothing sent anywhere.
+    const keys = [...CLEAR, 'PAYMENT_PROVIDER'];
     for (const k of keys) saved[k] = process.env[k];
     for (const k of keys) delete process.env[k];
-    process.env.DATA_DIR = dir;
     process.env.PAYMENT_PROVIDER = 'manual';
   });
 
@@ -132,7 +128,6 @@ describe('creating an order with a bot line', () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const input = (items: { productSlug: string; design: Design; ink: string; quantity: number }[]) =>

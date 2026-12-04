@@ -1,4 +1,5 @@
 import 'server-only';
+import { isIsraeli, isIsraeliMobile, normalizePhone, toInternational } from '@/lib/phone';
 
 /**
  * WhatsApp notifications through Green API (green-api.com) – an instance linked to the studio's
@@ -20,19 +21,9 @@ export const whatsappCustomerOn = () => whatsappConfigured() && env('WHATSAPP_CU
  * or a full international number written with "+". Landlines and anything unclear give null – no message is sent.
  */
 export function toChatId(phone: string | null | undefined): string | null {
-  const raw = String(phone ?? '').trim();
-  let d = raw.replace(/\D/g, '');
-  if (!d) return null;
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('972')) d = d;
-  else if (d.startsWith('0')) d = `972${d.slice(1)}`;
-  else if (d.length === 9 && d.startsWith('5')) d = `972${d}`;
-  else if (!raw.startsWith('+')) return null;
-  if (d.startsWith('972')) {
-    d = `972${d.slice(3).replace(/^0/, '')}`;
-    return /^9725\d{8}$/.test(d) ? `${d}@c.us` : null;
-  }
-  return /^\d{8,15}$/.test(d) ? `${d}@c.us` : null;
+  const n = normalizePhone(phone);
+  if (!n || (isIsraeli(n) && !isIsraeliMobile(n))) return null;
+  return `${toInternational(n)}@c.us`;
 }
 
 /** The staff numbers for alerts (WHATSAPP_ADMIN_TO), as chat ids. */

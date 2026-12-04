@@ -7,9 +7,6 @@
  * it; the store round trip; the upload's checks. No test here calls the model.
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Resvg } from '@resvg/resvg-js';
@@ -29,17 +26,17 @@ import { botPreflight, convert, renderBot } from '@/stamp-bot/production';
 import { extractRequest, extractSystem } from '@/stamp-bot/prompt';
 import { runTurn } from '@/stamp-bot/turn';
 import { checkoutSchema, createOrder } from '@/server/orders/service';
+import { getStore } from '@/server/store';
+import { useTestDatabase } from './helpers/test-db';
 
-// the store is the filesystem back end in a folder of its own; no database, no mail
+// the store is a database of this file; no mail
+useTestDatabase();
 const saved: Record<string, string | undefined> = {};
-let dir = '';
-const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
+const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL'];
 beforeAll(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-art-'));
-  const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+  const keys = [...CLEAR, 'PAYMENT_PROVIDER'];
   for (const k of keys) saved[k] = process.env[k];
   for (const k of keys) delete process.env[k];
-  process.env.DATA_DIR = dir;
   process.env.PAYMENT_PROVIDER = 'manual';
 });
 afterAll(() => {
@@ -47,7 +44,6 @@ afterAll(() => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // a wide drawing with a hole (a frame around a bar), and a tall one: path data normalised to width 1
@@ -284,7 +280,7 @@ describe('the store', () => {
     const a = art(WIDE, 0.4);
     expect(await saveArt(a)).toBe(wide);
     expect(artKey(a.d)).toBe(wide);
-    expect(fs.existsSync(path.join(dir, 'files', 'stamp-bot', 'art', `${wide}.json`))).toBe(true);
+    expect(await getStore().getFile(`stamp-bot/art/${wide}.json`)).not.toBeNull();
     vi.resetModules();
     const store = await import('@/stamp-bot/art-store');
     const cache = await import('@/stamp-bot/art');

@@ -5,9 +5,6 @@
  * No test here calls the model.
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { designerModelForProduct, formatSize } from '@/designer/models';
 import type { Design, TextElement } from '@/designer/types';
@@ -22,6 +19,7 @@ import { checkoutSchema, createOrder, loadOrder, pricingRulesFor, replaceItemBot
 import type { Order } from '@/server/orders/types';
 import { getStore } from '@/server/store';
 import { ADMIN_COOKIE, createAdminToken } from '@/server/admin-auth';
+import { useTestDatabase } from './helpers/test-db';
 
 // the admin action reads the staff cookie and revalidates pages: both are Next's, stood in for here
 let cookie: string | undefined;
@@ -60,17 +58,15 @@ const MAIN = [PRINT_20, PRINT_30];
 const askOn = (slug: string, texts = TEXT, ink = 'black') => askOf(written(texts, MAIN.includes(slug) ? { size: sizeOf(slug) } : { on: slug }), slug, ink);
 
 describe('replacing an order line through the bot', () => {
+  useTestDatabase();
   const saved: Record<string, string | undefined> = {};
-  let dir = '';
-  const CLEAR = ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL', 'ADMIN_SECRET', 'ADMIN_PASSWORD'];
+  const CLEAR = ['RESEND_API_KEY', 'SMTP_HOST', 'GREEN_API_INSTANCE', 'MANUAL_PAYMENT_AUTO_PRODUCTION', 'VERCEL', 'ADMIN_SECRET', 'ADMIN_PASSWORD'];
 
   beforeAll(() => {
-    // Local files in a temp dir, manual payment (the order is prepared for production at once), nothing sent anywhere.
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-order-edit-'));
-    const keys = [...CLEAR, 'DATA_DIR', 'PAYMENT_PROVIDER', ...Object.keys(process.env).filter((k) => /_(DATABASE_URL|POSTGRES_URL)/.test(k))];
+    // A database of this file, manual payment (the order is prepared for production at once), nothing sent anywhere.
+    const keys = [...CLEAR, 'PAYMENT_PROVIDER'];
     for (const k of keys) saved[k] = process.env[k];
     for (const k of keys) delete process.env[k];
-    process.env.DATA_DIR = dir;
     process.env.PAYMENT_PROVIDER = 'manual';
     process.env.ADMIN_SECRET = 'order-edit-test-secret';
   });
@@ -80,7 +76,6 @@ describe('replacing an order line through the bot', () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   /** A stored order with one bot line on `slug`, three of it and one ink bottle. */

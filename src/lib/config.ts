@@ -10,7 +10,6 @@ export const SITE = {
   whatsapp: 'https://api.whatsapp.com/send?phone=972507707715&text=' +
     encodeURIComponent('היי, הגעתי מאתר stamp2go, אשמח שתכינו לי חותמת עכשיו :) תודה'),
   waze: 'https://waze.com/ul?q=' + encodeURIComponent('הרא"ה 3 רמת גן'),
-  logo: '/wp-content/uploads/2022/11/stamp2go-logo.png',
   hours: 'א׳–ה׳ 09:00–17:00',
   /** Studio inbox for order notifications (admin → settings). */
   ordersEmail: '',

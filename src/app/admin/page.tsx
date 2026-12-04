@@ -259,7 +259,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <section className="card p-4">
             <h2 className="font-bold">בריאות מערכת</h2>
             <ul className="mt-2 divide-y divide-line">
-              <Health label={`מסד נתונים / אחסון${store.kind === 'neon' ? ' (Neon)' : ''}`} ok={store.durable} warn={store.kind === 'filesystem' ? 'זמני' : 'לא מוגדר'} />
+              <Health label="מסד נתונים / אחסון" ok />
               <Health label="מנוע ייצור" ok />
               <Health label={`שליחת מיילים${process.env.SMTP_HOST ? ' (SMTP)' : process.env.RESEND_API_KEY ? ' (Resend)' : ''}`} ok={!!(process.env.SMTP_HOST || process.env.RESEND_API_KEY)} warn="לא מוגדר" />
               <Health label="סליקה (טרנזילה)" ok={(process.env.PAYMENT_PROVIDER ?? 'tranzila') === 'tranzila' && !(payHealth && payHealth.stuck.length >= 2)} warn={payHealth && payHealth.stuck.length >= 2 ? `${payHealth.stuck.length} בלי תשובה` : 'ידני'} />

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 let row: unknown = null;
 vi.mock('@/server/store/neon', () => ({
-  databaseUrl: () => 'postgres://test',
   db: async () => async () => (row ? [{ value: row }] : []),
 }));
 

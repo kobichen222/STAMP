@@ -105,7 +105,8 @@ export const SCHEMA = [
   )`,
 ];
 
-let ready: Promise<void> | null = null;
+/** Schema runs, one per database URL: a process that switches databases (the tests do) sets up each one. */
+const ready = new Map<string, Promise<void>>();
 
 /**
  * The Vercel ↔ Neon integration may add a custom prefix to its variables
@@ -125,26 +126,28 @@ export function databaseUrl(): string | undefined {
 /** Shared SQL client; the schema is ensured once per server instance. */
 export async function db(): Promise<NeonQueryFunction<false, false>> {
   const url = databaseUrl();
-  if (!url) throw new Error('DATABASE_URL is not configured');
+  if (!url) throw new Error('DATABASE_URL is not configured – the site needs a PostgreSQL database');
   const sql = isLocalDatabase(url) ? localSql(url) : neon(url);
   // One round trip for the whole schema (the database is far from some regions – one call, not 25).
   // The advisory lock makes instances that start together take turns: two schema runs side by side
   // both hold a table's shared lock (create index) and then wait on each other for its exclusive lock (alter table).
-  ready ??= sql
-    .transaction([sql.query('select pg_advisory_xact_lock(726201101)'), ...SCHEMA.map((stmt) => sql.query(stmt))])
-    .then(() => undefined)
-    .catch((e) => {
-    ready = null;
-    throw e;
-  });
-  await ready;
+  let run = ready.get(url);
+  if (!run) {
+    run = sql
+      .transaction([sql.query('select pg_advisory_xact_lock(726201101)'), ...SCHEMA.map((stmt) => sql.query(stmt))])
+      .then(() => undefined)
+      .catch((e) => {
+        ready.delete(url);
+        throw e;
+      });
+    ready.set(url, run);
+  }
+  await run;
   return sql;
 }
 
 export function neonStore(): OrderStore {
   return {
-    kind: 'neon',
-    durable: true,
     async findByIdempotencyKey(key) {
       const sql = await db();
       const rows = await sql`select data from s2g_orders where idempotency_key = ${key} limit 1`;
@@ -246,7 +249,6 @@ export function neonStore(): OrderStore {
 
 /** Keeps every contact-form lead, even when e-mail delivery fails. */
 export async function saveContact(c: { name: string; phone: string; email?: string; message?: string; page?: string; mailed: boolean }) {
-  if (!databaseUrl()) return;
   const sql = await db();
   await sql`insert into s2g_contacts (name, phone, email, message, page, mailed)
             values (${c.name}, ${c.phone}, ${c.email || null}, ${c.message || null}, ${c.page || null}, ${c.mailed})`;
@@ -254,21 +256,18 @@ export async function saveContact(c: { name: string; phone: string; email?: stri
 
 /** Newsletter sign-up; false when the address was already on the list. */
 export async function addSubscriber(email: string, source?: string): Promise<boolean> {
-  if (!databaseUrl()) return true;
   const sql = await db();
   const rows = await sql`insert into s2g_subscribers (email, source) values (${email}, ${source || null}) on conflict (email) do nothing returning email`;
   return rows.length > 0;
 }
 
 export async function listSubscribers(limit = 1000): Promise<{ email: string; at: string; source: string | null }[]> {
-  if (!databaseUrl()) return [];
   const sql = await db();
   const rows = await sql`select email, at, source from s2g_subscribers order by at desc limit ${limit}`;
   return rows.map((r) => ({ email: String(r.email), at: new Date(r.at as string).toISOString(), source: (r.source as string) ?? null }));
 }
 
 export async function listContacts(limit = 200) {
-  if (!databaseUrl()) return [];
   const sql = await db();
   return (await sql`select id, at, name, phone, email, message, page, mailed, handled from s2g_contacts order by at desc limit ${limit}`) as {
     id: number;
@@ -284,14 +283,12 @@ export async function listContacts(limit = 200) {
 }
 
 export async function setContactHandled(id: number, handled: boolean) {
-  if (!databaseUrl()) return;
   const sql = await db();
   await sql`update s2g_contacts set handled = ${handled} where id = ${id}`;
 }
 
 /** Personal reward codes issued after payment (newest first). */
 export async function listRewardCoupons(limit = 200): Promise<RewardCoupon[]> {
-  if (!databaseUrl()) return [];
   const sql = await db();
   const rows = await sql`select * from s2g_coupons order by created_at desc limit ${limit}`;
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : undefined);

@@ -7,7 +7,7 @@ import { lineCardName } from '@/stamp-bot/card-name';
 import { trackingLink } from './notifications';
 import { checkPaymentsAlive } from './payment-log';
 import { getStore } from './store';
-import { databaseUrl, db } from './store/neon';
+import { db } from './store/neon';
 
 /**
  * Abandoned checkout: the checkout saves the cart once a valid e-mail is typed.
@@ -38,7 +38,7 @@ const money = (n: number) => `₪${Math.round(n * 100) / 100}`;
 const first = (name?: string | null) => escapeHtml((name ?? '').trim().split(/\s+/)[0] || '');
 
 export async function saveCart(c: { id: string; email: string; name?: string; phone?: string; items: CartSnapshotItem[]; total?: number }) {
-  if (!databaseUrl() || !EMAIL.test(c.email) || !/^[\w-]{16,64}$/.test(c.id) || !c.items.length) return;
+  if (!EMAIL.test(c.email) || !/^[\w-]{16,64}$/.test(c.id) || !c.items.length) return;
   const sql = await db();
   const email = c.email.trim().toLowerCase();
   // Someone who asked to stop never gets another reminder.
@@ -51,7 +51,7 @@ export async function saveCart(c: { id: string; email: string; name?: string; ph
 
 /** An order was placed: no "you forgot" e-mail for this person. */
 export async function markCartConverted(email: string | undefined, orderId: string) {
-  if (!databaseUrl() || !email) return;
+  if (!email) return;
   const sql = await db();
   await sql`update s2g_carts set converted_order = ${orderId} where lower(email) = ${email.trim().toLowerCase()} and converted_order is null`;
 }
@@ -66,7 +66,7 @@ export function withCardNames(items: CartSnapshotItem[]): CartSnapshotItem[] {
 }
 
 export async function getCart(id: string): Promise<CartSnapshotItem[] | null> {
-  if (!databaseUrl() || !/^[\w-]{16,64}$/.test(id)) return null;
+  if (!/^[\w-]{16,64}$/.test(id)) return null;
   const sql = await db();
   const [r] = await sql`select items from s2g_carts where id = ${id}`;
   // the restored cart names a bot stamp as the cart it came from did
@@ -74,7 +74,7 @@ export async function getCart(id: string): Promise<CartSnapshotItem[] | null> {
 }
 
 export async function unsubscribeCart(id: string): Promise<boolean> {
-  if (!databaseUrl() || !/^[\w-]{16,64}$/.test(id)) return false;
+  if (!/^[\w-]{16,64}$/.test(id)) return false;
   const sql = await db();
   const [r] = await sql`select email from s2g_carts where id = ${id}`;
   if (!r) return false;
@@ -83,7 +83,6 @@ export async function unsubscribeCart(id: string): Promise<boolean> {
 }
 
 export async function listCarts(limit = 50) {
-  if (!databaseUrl()) return [];
   const sql = await db();
   const rows = await sql`select id, email, name, phone, items, total, updated_at, sent_at, converted_order, unsubscribed from s2g_carts order by updated_at desc limit ${limit}`;
   return rows.map((r) => ({
@@ -125,7 +124,6 @@ let lastSweep = 0;
 /** Send the reminders that are due. Safe to call often: throttled, and each reminder is claimed once. */
 export async function sweepAbandoned(force = false): Promise<{ carts: number; payments: number }> {
   const done = { carts: 0, payments: 0 };
-  if (!databaseUrl()) return done;
   if (!force && Date.now() - lastSweep < 60_000) return done;
   lastSweep = Date.now();
   const sql = await db();
