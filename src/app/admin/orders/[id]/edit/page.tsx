@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getProduct } from '@/lib/content';
-import { loadOrder, pricingRulesFor } from '@/server/orders/service';
+import { pricingRulesFor } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 import { requireStaff } from '@/server/staff';
 import { OrderEditor } from './OrderEditor';
 
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function EditOrderPage({ params }: { params: Promise<{ id: string }> }) {
   await requireStaff(['admin']);
   const { id } = await params;
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   if (!o) notFound();
   const rules = await pricingRulesFor();
   const basePrices = Object.fromEntries(o.items.map((it) => [it.id, it.productSlug ? (getProduct(it.productSlug)?.price ?? null) : null]));

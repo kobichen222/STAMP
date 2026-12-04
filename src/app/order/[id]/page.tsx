@@ -6,7 +6,8 @@ import { INK_COLORS } from '@/designer/types';
 import { SITE } from '@/lib/config';
 import { formatDate, formatPrice } from '@/lib/format';
 import { lineName } from '@/lib/line-name';
-import { loadOrder, verifyToken } from '@/server/orders/service';
+import { verifyToken } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 import { orderSteps, statusLabel, STATUS_LABEL, STOPPED_STATUSES } from '@/server/orders/types';
 import { headers } from 'next/headers';
 import { getPaymentProvider } from '@/server/payments';
@@ -24,7 +25,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ t?: stri
 export default async function OrderPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { t, new: isNew, pay } = await searchParams;
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   if (!verifyToken(o, t ?? null)) notFound();
   const order = o!;
   const ready = order.items.every((i) => i.preflight.ready);
@@ -137,10 +138,10 @@ export default async function OrderPage({ params, searchParams }: Props) {
         {order.status === 'AWAITING_APPROVAL' && <ApprovalBox id={order.id} token={order.token} />}
 
         <ul className="mt-6 divide-y divide-line">
-          {order.items.map((it, i) => (
+          {order.items.map((it) => (
             <li key={it.id} className="flex items-center gap-4 py-4">
               <div className="grid h-20 w-28 shrink-0 place-items-center rounded-lg bg-[#fdfcf8] p-2">
-                <img src={`/api/orders/${order.id}/preview/?t=${order.token}&i=${i + 1}`} alt={`הגהה – ${lineName(it)}`} className="max-h-full max-w-full" />
+                <img src={`/api/orders/${order.id}/preview/?t=${order.token}&i=${encodeURIComponent(it.id)}`} alt={`הגהה – ${lineName(it)}`} className="max-h-full max-w-full" />
               </div>
               <div className="flex-1 text-sm">
                 <p className="font-semibold">{lineName(it)}</p>

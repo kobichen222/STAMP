@@ -159,7 +159,8 @@ export interface EditorProps {
   /** Open the order dialog right away (design prepared elsewhere, e.g. the AI wizard). */
   autoOrder?: boolean;
   /** Staff editing a design of an existing order: "save to order" replaces the checkout button. */
-  orderEdit?: { orderId: string; index: number };
+  /** Staff edit one order line: its stable id and the rev it had when opened (a newer line refuses the save). */
+  orderEdit?: { orderId: string; itemId: string; rev: number };
 }
 
 export function Editor({ product: initialProduct, products, initialDesign, designId, templateId, initialInk, initialQty = 1, bodyColor, startWithUpload, notice, resumed, chooseProduct, autoOrder, orderEdit }: EditorProps) {
@@ -241,7 +242,7 @@ export function Editor({ product: initialProduct, products, initialDesign, desig
   const saveToOrder = async () => {
     if (!orderEdit || savingOrder) return;
     setSavingOrder(true);
-    const r = await saveOrderItemDesign(orderEdit.orderId, orderEdit.index, product.slug, design).catch(() => ({ ok: false as const, error: 'השמירה נכשלה – בדקו שאתם מחוברים לניהול' }));
+    const r = await saveOrderItemDesign(orderEdit.orderId, orderEdit.itemId, orderEdit.rev, product.slug, design).catch(() => ({ ok: false as const, error: 'השמירה נכשלה – בדקו שאתם מחוברים לניהול' }));
     if (r.ok) window.location.href = `/admin/orders/${orderEdit.orderId}/edit/`;
     else {
       setSavingOrder(false);
@@ -588,7 +589,7 @@ export function Editor({ product: initialProduct, products, initialDesign, desig
         {orderEdit && (
           <div className="flex shrink-0 items-center justify-between gap-2 bg-ink px-3 py-1.5 text-xs text-white">
             <span>
-              עריכת עיצוב בהזמנה <strong dir="ltr">{orderEdit.orderId}</strong> · פריט {orderEdit.index + 1}
+              עריכת עיצוב בהזמנה <strong dir="ltr">{orderEdit.orderId}</strong> · פריט {orderEdit.itemId}
             </span>
             <a href={`/admin/orders/${orderEdit.orderId}/edit/`} className="underline">
               ביטול

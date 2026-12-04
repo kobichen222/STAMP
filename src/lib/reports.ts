@@ -1,6 +1,9 @@
 import { INK_COLORS } from '@/designer/types';
 import { ADDONS } from '@/lib/pricing';
-import { statusLabel, type Order, type OrderStatus } from '@/server/orders/types';
+import { statusLabel, type OrderListItem, type OrderStatus } from '@/server/orders/types';
+
+/** The reports read the list view of an order (no stamp drawings; status events only). */
+type Order = OrderListItem;
 
 /**
  * Everything the admin reports page shows, computed from the orders in one pass-friendly, pure

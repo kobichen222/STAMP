@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { publicRules } from '@/lib/public-rules';
-import { loadOrder, pricingRulesFor } from '@/server/orders/service';
+import { pricingRulesFor } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 import { requireStaff } from '@/server/staff';
 import { drawable } from '@/stamp-bot/families';
 import { LineStampEditor } from './LineStampEditor';
@@ -14,13 +15,14 @@ export const dynamic = 'force-dynamic';
  * "עריכה" opens a line); a line designed in the old editor opens an empty box, drawn on the line's product when the
  * bot can draw it. Saving replaces the line on the server (saveOrderItemBot) and returns to the order's edit page.
  */
-export default async function EditOrderStampPage({ params }: { params: Promise<{ id: string; index: string }> }) {
+export default async function EditOrderStampPage({ params }: { params: Promise<{ id: string; item: string }> }) {
   await requireStaff(['admin']);
-  const { id, index } = await params;
-  const o = await loadOrder(id);
+  const { id, item } = await params;
+  const o = await getOrder(id);
   if (!o) notFound();
-  const i = Number(index);
-  const it = Number.isInteger(i) ? o.items[i] : undefined;
+  // the line by its stable id (never by its place in the list)
+  const i = o.items.findIndex((x) => x.id === item);
+  const it = o.items[i];
   if (!it) notFound();
   // the live catalog (hidden products, prices) before drawable() and the card's prices read it
   const rules = publicRules(await pricingRulesFor());
@@ -44,7 +46,8 @@ export default async function EditOrderStampPage({ params }: { params: Promise<{
       </div>
       <LineStampEditor
         id={o.id}
-        index={i}
+        itemId={it.id}
+        rev={it.rev}
         open={bot ? { form: bot, ink: it.design.inkColor ?? it.ink } : null}
         on={on}
         body={it.productSlug ?? ''}

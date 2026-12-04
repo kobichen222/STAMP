@@ -3,9 +3,9 @@ import { SITE } from '@/lib/config';
 import { ageText, ageTone, orderTime } from '@/lib/age';
 import { emailLayout } from '@/lib/email-template';
 import { escapeHtml, sendMail } from '@/lib/mail';
-import { statusLabel, type Order, type OrderStatus } from './orders/types';
-import { getStore } from './store';
+import { statusLabel, type OrderListItem as Order, type OrderStatus } from './orders/types';
 import { db } from './store/neon';
+import { listOrders } from './store/orders';
 
 /**
  * The morning production-queue report (08:00 Israel time): every open order grouped by what has to
@@ -65,7 +65,7 @@ function section(title: string, hint: string, color: string, orders: Order[]): s
 const byUrgencyThenAge = (a: Order, b: Order) => Number(!!b.urgent) - Number(!!a.urgent) || a.createdAt.localeCompare(b.createdAt);
 
 export async function buildDailyReport(now = new Date()) {
-  const all = await getStore().listOrders({ limit: 500 });
+  const all = await listOrders({ limit: 500 });
   const open = all.filter((o) => !CLOSED.includes(o.status));
   const fresh = all
     .filter((o) => now.getTime() - Date.parse(o.createdAt) < 24 * 3_600_000 && !(o.status === 'PAYMENT_PENDING' && o.paymentMethod !== 'manual'))

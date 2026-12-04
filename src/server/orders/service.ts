@@ -7,17 +7,20 @@ import { INK_COLORS } from '@/designer/types';
 import { getProduct } from '@/lib/content';
 import type { Product } from '@/lib/types';
 import { addressNeed, ADDONS, DEFAULT_RULES, lineInputFor, quoteCart, quoteLine, type PricingRules } from '@/lib/pricing';
-import { notify } from '../notifications';
+import { notify, type NotifyEvent } from '../notifications';
 import { ensureSettings } from '../settings';
 import { getPaymentProvider, manualAutoProduction } from '../payments';
+import { alertPaymentFailed } from '../payment-log';
 import { logoFiles, runProductionEngine } from '../production-engine';
 import { botDrawing, botLine } from '@/stamp-bot/order';
 import { cardNameOf, lineCardName } from '@/stamp-bot/card-name';
 import type { LineAsk } from '@/stamp-bot/card-types';
 import { loadArt } from '@/stamp-bot/art-store';
 import { botPreflight, renderBot } from '@/stamp-bot/production';
-import { carrierCardFor, createShipment, datalogicsConfigured } from '../shipping/datalogics';
+import { cancelShipment, carrierCardFor, createShipment, datalogicsConfigured, shipmentStatus, ShippingApiError } from '../shipping/datalogics';
 import { getStore } from '../store';
+import * as store from '../store/orders';
+import { CouponUsedError, OrderConflictError, type ItemFiles, type ItemPatch, type OrderSums, type StaffEdit } from '../store/orders';
 import { canTransition, type Order, type OrderItem, type OrderStatus, type ProductionFileRef } from './types';
 
 // ------------------------------------------------------------------ validation
@@ -56,17 +59,21 @@ export async function pricingRulesFor(couponCode?: string): Promise<PricingRules
   return rules;
 }
 
-/** After payment: a personal one-time code for the next order (7%), e-mailed and shown on the tracking page. */
-export async function issueReward(o: Order): Promise<void> {
-  if (o.rewardCode) return;
+/**
+ * After payment: a personal one-time code for the next order (7%), e-mailed and shown on the tracking page.
+ * The store claim (reward_code is null) issues it exactly once; only the caller that issued it sends the e-mail.
+ * Returns the fresh order.
+ */
+export async function issueReward(o: Order): Promise<Order> {
+  if (o.rewardCode) return o;
   await ensureSettings();
   const rules = pricingRules();
-  if (!rules.rewardPct) return;
+  if (!rules.rewardPct) return o;
   const code = `S2G${rules.rewardPct}-${crypto.randomBytes(4).toString('hex').toUpperCase().slice(0, 6)}`;
-  await getStore().saveCoupon({ code, pct: rules.rewardPct, orderId: o.id, phone: o.customer.phone, email: o.customer.email, createdAt: now() });
-  o.rewardCode = code;
-  audit(o, 'system', 'reward_issued', { note: `${code} (${rules.rewardPct}%)` });
-  o.notificationsSent.push(...(await notify(o, 'order.reward')));
+  const won = await store.issueReward(o.id, { code, pct: rules.rewardPct, note: `${code} (${rules.rewardPct}%)` });
+  if (!won) return fresh(o.id);
+  await notify(await fresh(o.id), 'order.reward');
+  return fresh(o.id);
 }
 
 // ------------------------------------------------------------------ helpers
@@ -79,21 +86,49 @@ const newOrderId = () => {
 
 const now = () => new Date().toISOString();
 
+/** Appends an audit entry to an order being built in memory (createOrder). Stored orders are changed only by store commands. */
 function audit(o: Order, actor: string, action: string, extra: Partial<Order['audit'][number]> = {}) {
   o.audit.push({ at: now(), actor, action, ...extra });
 }
 
-export function transition(o: Order, to: OrderStatus, actor: string, note?: string, force = false): boolean {
-  if (o.status === to) return true;
-  // Staff may pick any step by hand (force); automatic flows stay on the allowed paths.
-  if (!force && !canTransition(o.status, to)) {
-    audit(o, actor, 'transition_rejected', { from: o.status, to, note });
-    return false;
+/** The order as stored now; throws when it is gone (a command that just wrote it reads it back). */
+async function fresh(id: string): Promise<Order> {
+  const o = await store.getOrder(id);
+  if (!o) throw new Error('order not found');
+  return o;
+}
+
+/**
+ * Pure: may `from` move to `to`? Staff may pick any step by hand (force); automatic flows stay on the allowed paths
+ * (canTransition). `note` = 'בחירה ידנית' when a forced move is off the allowed paths (the caller joins it after its own
+ * note with ' · '). Replaces the mutating transition(); the caller then runs store transitionStatus or, when not
+ * allowed, addEvent('transition_rejected').
+ */
+export function planTransition(from: OrderStatus, to: OrderStatus, force = false): { allowed: boolean; note?: string } {
+  if (from === to || canTransition(from, to)) return { allowed: true };
+  if (force) return { allowed: true, note: 'בחירה ידנית' };
+  return { allowed: false };
+}
+
+/**
+ * Moves a stored order from the status the caller saw to `to`: planTransition, then the store's compare-and-set.
+ * A lost CAS reloads once and plans again from the new status; a second loss throws OrderConflictError. A move the
+ * plan refuses writes 'transition_rejected'. `changed` = this call changed the status (it holds the move).
+ */
+async function moveStatus(seen: Order, to: OrderStatus, actor: string, note?: string, force = false): Promise<{ ok: boolean; changed: boolean }> {
+  let from = seen.status;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (from === to) return { ok: true, changed: false };
+    const plan = planTransition(from, to, force);
+    if (!plan.allowed) {
+      await store.addEvent(seen.id, { actor, action: 'transition_rejected', from, to, note });
+      return { ok: false, changed: false };
+    }
+    const text = plan.note ? `${note ? `${note} · ` : ''}${plan.note}` : note;
+    if (await store.transitionStatus(seen.id, { from, to, actor, note: text })) return { ok: true, changed: true };
+    from = (await fresh(seen.id)).status;
   }
-  audit(o, actor, 'status', { from: o.status, to, note: force && !canTransition(o.status, to) ? `${note ? `${note} · ` : ''}בחירה ידנית` : note });
-  o.status = to;
-  o.updatedAt = now();
-  return true;
+  throw new OrderConflictError();
 }
 
 const MIME: Record<ProductionFileRef['kind'], string> = {
@@ -105,11 +140,20 @@ const MIME: Record<ProductionFileRef['kind'], string> = {
   'preview-svg': 'image/svg+xml',
 };
 
-/** Runs the production engine for every item and stores the files (idempotent per item). */
-export async function generateProductionFiles(o: Order): Promise<{ ok: boolean }> {
-  const store = getStore();
+/**
+ * Runs the production engine for the given items (all when itemIds is absent) and records each line's files with
+ * store recordItemFiles(rev). Names `${bundle.baseName}_${item.id}`, paths `${o.id}/${item.id}.${item.rev}/${name}`,
+ * job id `JOB-${o.id}-${item.id}`. `stale` = some line's rev moved on meanwhile, so its result was not recorded.
+ * `ok` = every recorded line passed its preflight. A line whose engine run fails is recorded with no files and a
+ * failed preflight.
+ */
+export async function generateProductionFiles(o: Order, itemIds?: string[]): Promise<{ ok: boolean; stale: boolean }> {
+  const files = getStore();
   let ok = true;
-  for (const [i, item] of o.items.entries()) {
+  let stale = false;
+  for (const item of o.items) {
+    if (itemIds && !itemIds.includes(item.id)) continue;
+    let result: ItemFiles;
     try {
       const { bundle, preflight, profile } = await runProductionEngine(item.design, {
         orderId: o.id,
@@ -120,45 +164,74 @@ export async function generateProductionFiles(o: Order): Promise<{ ok: boolean }
         quantity: item.quantity,
         designVersion: item.designVersionId,
       });
-      const base = `${bundle.baseName}_${i + 1}`;
-      const files: [ProductionFileRef['kind'], string, Uint8Array | string][] = [
+      const base = `${bundle.baseName}_${item.id}`;
+      const out: [ProductionFileRef['kind'], string, Uint8Array | string][] = [
         ['master-svg', `${base}_master.svg`, bundle.masterSvg],
         ['production-svg', `${base}.svg`, bundle.productionSvg],
         ['production-pdf', `${base}.pdf`, bundle.pdf],
         ['metadata', `${base}.json`, bundle.metadata],
       ];
-      if (bundle.eps) files.push(['production-eps', `${base}.eps`, bundle.eps]);
-      item.files = [];
-      for (const [kind, name, data] of files) {
-        const p = `${o.id}/${name}`;
-        await store.putFile(p, data, MIME[kind]);
-        item.files.push({ kind, name, path: p, size: typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength });
+      if (bundle.eps) out.push(['production-eps', `${base}.eps`, bundle.eps]);
+      const refs: ProductionFileRef[] = [];
+      for (const [kind, name, data] of out) {
+        // the rev segment keeps a stale run from overwriting the bytes of a newer one
+        const path = `${o.id}/${item.id}.${item.rev}/${name}`;
+        await files.putFile(path, data, MIME[kind]);
+        refs.push({ kind, name, path, size: typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength });
       }
-      item.preflight = preflight;
-      item.profileId = profile.id;
-      item.mirror = profile.mirror;
-      item.productionJobId = `JOB-${o.id}-${i + 1}`;
-      if (!preflight.ready) ok = false;
+      result = { files: refs, preflight, profileId: profile.id, mirror: profile.mirror, productionJobId: `JOB-${o.id}-${item.id}` };
     } catch (e) {
-      console.error('[production-engine]', o.id, i, e);
-      item.preflight = { ready: false, score: 0, errors: ['יצירת קובץ הייצור נכשלה'], warnings: [] };
-      ok = false;
+      console.error('[production-engine]', o.id, item.id, e);
+      result = {
+        files: [],
+        preflight: { ready: false, score: 0, errors: ['יצירת קובץ הייצור נכשלה'], warnings: [] },
+        profileId: item.profileId,
+        mirror: item.mirror,
+        productionJobId: item.productionJobId ?? `JOB-${o.id}-${item.id}`,
+      };
     }
+    if (!(await store.recordItemFiles(o.id, item.id, item.rev, result))) stale = true;
+    else if (!result.preflight.ready) ok = false;
   }
-  return { ok };
+  return { ok, stale };
 }
 
-/** PREFLIGHT → READY / AWAITING_APPROVAL / PRODUCTION_FILE_ERROR */
-export async function runPreflight(o: Order, actor = 'system') {
-  transition(o, 'PREFLIGHT', actor);
-  const { ok } = await generateProductionFiles(o);
-  if (!ok) {
-    transition(o, 'PRODUCTION_FILE_ERROR', actor);
-    o.notificationsSent.push(...(await notify(o, 'order.production_error')));
-    return;
+/**
+ * The preflight once this caller holds the order in PREFLIGHT: files for every line (again when a line changed during
+ * the run), then PREFLIGHT → READY_FOR_PRODUCTION / AWAITING_APPROVAL (a dater line) / PRODUCTION_FILE_ERROR.
+ */
+async function preflightClaimed(id: string, actor: string): Promise<Order> {
+  let r = { ok: false, stale: true };
+  for (let attempt = 0; attempt < 3 && r.stale; attempt++) r = await generateProductionFiles(await fresh(id));
+  // still stale: a newer change keeps moving the lines; its own run decides the status
+  if (r.stale) return fresh(id);
+  const o = await fresh(id);
+  if (!r.ok) {
+    if (await store.transitionStatus(id, { from: 'PREFLIGHT', to: 'PRODUCTION_FILE_ERROR', actor })) await notify(await fresh(id), 'order.production_error');
+    return fresh(id);
   }
   const needsApproval = o.items.some((i) => i.profileId === 'dater');
-  transition(o, needsApproval ? 'AWAITING_APPROVAL' : 'READY_FOR_PRODUCTION', actor);
+  await store.transitionStatus(id, { from: 'PREFLIGHT', to: needsApproval ? 'AWAITING_APPROVAL' : 'READY_FOR_PRODUCTION', actor });
+  return fresh(id);
+}
+
+/**
+ * PREFLIGHT → READY / AWAITING_APPROVAL / PRODUCTION_FILE_ERROR. The move seen → PREFLIGHT is the claim: an automatic
+ * flow that loses it (or finds the order already in PREFLIGHT) does not run. Staff (staffRetry) may re-run an order
+ * stuck in PREFLIGHT, and from a status that cannot go back to PREFLIGHT they rebuild the files without a status
+ * change (as before). The engine runs outside the claim. Returns the fresh order.
+ */
+export async function runPreflight(o: Order, actor = 'system', opts: { staffRetry?: boolean } = {}): Promise<Order> {
+  if (o.status === 'PREFLIGHT') return opts.staffRetry ? preflightClaimed(o.id, actor) : fresh(o.id);
+  if (!planTransition(o.status, 'PREFLIGHT').allowed) {
+    await store.addEvent(o.id, { actor, action: 'transition_rejected', from: o.status, to: 'PREFLIGHT' });
+    if (!opts.staffRetry) return fresh(o.id);
+    const { ok } = await generateProductionFiles(o);
+    if (!ok) await notify(await fresh(o.id), 'order.production_error');
+    return fresh(o.id);
+  }
+  if (!(await store.transitionStatus(o.id, { from: o.status, to: 'PREFLIGHT', actor }))) return fresh(o.id);
+  return preflightClaimed(o.id, actor);
 }
 
 // ------------------------------------------------------------------ checkout
@@ -219,9 +292,14 @@ export function botProductionError(design: Design, slug: string): string | null 
   return reason;
 }
 
+/**
+ * The checkout. One order per idempotency key (a double click, refresh or retry gets the existing order). The order,
+ * its lines (ids '1'..'n', rev 1), the 'created' event and the redemption of a personal code are written in one store
+ * command (insertOrder); a personal code already used refuses the checkout. A manual-payment order is then prepared
+ * for production (when switched on) and announced; a card order waits for its payment (confirmPayment).
+ */
 export async function createOrder(input: CheckoutInput): Promise<Order> {
-  const store = getStore();
-  const existing = await store.findByIdempotencyKey(input.idempotencyKey);
+  const existing = await store.getOrderByIdempotencyKey(input.idempotencyKey);
   if (existing) return existing; // double click / refresh / retry (spec §146)
 
   const rules = await pricingRulesFor(input.couponCode);
@@ -243,6 +321,7 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     const cardName = lineCardName(product.slug, design);
     return {
       id: `${i + 1}`,
+      rev: 1,
       productSlug: product.slug,
       productName: product.title,
       ...(cardName ? { cardName } : {}),
@@ -280,6 +359,15 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
   );
   if (input.couponCode && cart.couponError) throw new CheckoutError(cart.couponError);
 
+  // A personal code is single-use: insertOrder redeems it together with the order, or refuses both.
+  let personalCoupon: string | undefined;
+  if (cart.coupon) {
+    const personal = await getStore()
+      .getCoupon(cart.coupon.code)
+      .catch(() => null);
+    if (personal && !personal.usedAt) personalCoupon = personal.code;
+  }
+
   const provider = getPaymentProvider();
   const order: Order = {
     id: newOrderId(),
@@ -310,122 +398,179 @@ export async function createOrder(input: CheckoutInput): Promise<Order> {
     staffNotes: [],
     audit: [],
     notificationsSent: [],
+    version: 1,
   };
   audit(order, 'customer', 'created', { to: 'PAYMENT_PENDING' });
 
-  // A personal code is single-use: mark it as redeemed by this order.
-  if (cart.coupon) {
-    const personal = await store.getCoupon(cart.coupon.code).catch(() => null);
-    if (personal && !personal.usedAt) await store.saveCoupon({ ...personal, usedAt: now(), usedOrderId: order.id });
+  // an id collision (two orders the same day with the same random part) retries with a new id, three times
+  for (let attempt = 0; ; attempt++) {
+    let r: Awaited<ReturnType<typeof store.insertOrder>>;
+    try {
+      r = await store.insertOrder(order, { personalCoupon });
+    } catch (e) {
+      // the code was redeemed by another order since the cart was priced: the same answer as an unknown code
+      if (e instanceof CouponUsedError) throw new CheckoutError('קוד קופון לא תקין');
+      throw e;
+    }
+    if (r === 'created') break;
+    if (r === 'duplicate_key') {
+      const other = await store.getOrderByIdempotencyKey(input.idempotencyKey);
+      if (other) return other;
+      throw new Error('order with this idempotency key not found');
+    }
+    if (attempt >= 3) throw new Error('could not allocate an order id');
+    order.id = newOrderId();
   }
 
-  if (provider.id === 'manual') {
-    if (manualAutoProduction()) await runPreflight(order);
-    await store.saveOrder(order);
-    await announce(order);
-    await store.saveOrder(order);
-  } else {
-    // Card payment: files and e-mails wait for the payment confirmation (confirmPayment).
-    await store.saveOrder(order);
-  }
-  return order;
+  if (provider.id !== 'manual') return fresh(order.id); // card payment: files and e-mails wait for confirmPayment
+  let o = await fresh(order.id);
+  if (manualAutoProduction()) o = await runPreflight(o);
+  await announce(o);
+  return fresh(order.id);
 }
 
-/** "Order received" e-mails; the staff copy carries the production files. Idempotent per recipient. */
-export async function announce(order: Order) {
-  const store = getStore();
+/**
+ * "Order received" e-mails; the staff copy carries the production files (and the customer's logo files).
+ * Idempotent per recipient through notify → claimMessages / finishMessages. Returns the keys sent now.
+ */
+export async function announce(order: Order): Promise<string[]> {
+  const files = getStore();
   const attachments: { filename: string; content: Buffer; contentType?: string }[] = [];
   for (const item of order.items) {
     for (const f of item.files.filter((x) => x.kind === 'production-pdf' || x.kind === 'production-svg' || x.kind === 'metadata')) {
-      const file = await store.getFile(f.path);
+      const file = await files.getFile(f.path);
       if (file) attachments.push({ filename: f.name, content: Buffer.from(file.data), contentType: file.contentType });
     }
     // The logo the customer uploaded goes with the order too (picture + CorelDRAW outlines).
     if (item.files.length) {
       try {
-        const base = item.files.find((x) => x.kind === 'production-pdf')?.name.replace(/\.pdf$/, '') ?? `${order.id}_${order.items.indexOf(item) + 1}`;
+        const base = item.files.find((x) => x.kind === 'production-pdf')?.name.replace(/\.pdf$/, '') ?? `${order.id}_${item.id}`;
         for (const l of await logoFiles(item.design, base)) attachments.push({ filename: l.name, content: Buffer.from(l.data), contentType: l.mime });
       } catch (e) {
         console.error('[announce] logo files', order.id, e);
       }
     }
   }
-  if (order.status === 'AWAITING_APPROVAL') order.notificationsSent.push(...(await notify(order, 'order.awaiting_approval', attachments)));
-  order.notificationsSent.push(...(await notify(order, 'order.created', attachments)));
+  const sent: string[] = [];
+  if (order.status === 'AWAITING_APPROVAL') sent.push(...(await notify(order, 'order.awaiting_approval', attachments)));
+  sent.push(...(await notify(order, 'order.created', attachments)));
+  return sent;
 }
 
 /**
- * A confirmed card payment (from the provider's server notification). Idempotent:
- * a repeated notification for a paid order changes nothing.
+ * A confirmed card payment (from the provider's server notification). The store's confirmPaid is the claim: exactly
+ * one caller wins the payment (the amount is checked inside it), and only the winner runs the preflight, the reward,
+ * the e-mails and the automatic shipment. A lost claim reloads and tries again (at most 3 more times) when the order
+ * is still unpaid. 'already' = paid before (or by a concurrent caller). Returns the result and the fresh order.
  */
-export async function confirmPayment(o: Order, payment: { ref?: string; amount: number; actor: string }): Promise<'paid' | 'already' | 'amount_mismatch'> {
-  if (o.paymentStatus === 'paid') return 'already';
-  if (Math.abs(payment.amount - o.total) > 0.009) {
-    // Approved by the card company with another amount: the customer may have been charged, so no earlier
-    // decline reason ("not charged") may stay on the order page.
-    delete o.lastPaymentCode;
-    audit(o, payment.actor, 'payment_rejected', { note: `סכום ${payment.amount} במקום ${o.total}` });
-    await saveOrder(o);
-    return 'amount_mismatch';
+export async function confirmPayment(o: Order, p: { ref?: string; amount: number; actor: string }): Promise<{ result: 'paid' | 'already' | 'amount_mismatch'; order: Order }> {
+  let cur = o;
+  let won = false;
+  for (let attempt = 0; attempt < 4 && !won; attempt++) {
+    if (attempt > 0) cur = await fresh(o.id);
+    if (cur.paymentStatus === 'paid') return { result: 'already', order: cur };
+    if (Math.abs(p.amount - cur.total) > 0.009) {
+      // Approved by the card company with another amount: the customer may have been charged, so no earlier
+      // decline reason ("not charged") may stay on the order page.
+      await store.recordAmountMismatch(cur.id, { amount: p.amount, actor: p.actor, note: `סכום ${p.amount} במקום ${cur.total}` });
+      return { result: 'amount_mismatch', order: await fresh(cur.id) };
+    }
+    won = await store.confirmPaid(cur.id, { seenStatus: cur.status, amount: p.amount, ref: p.ref, actor: p.actor });
   }
-  o.paymentStatus = 'paid';
-  o.paymentRef = payment.ref;
-  audit(o, payment.actor, 'payment', { note: `שולם ₪${payment.amount}${payment.ref ? ` · ${payment.ref}` : ''}` });
-  if (o.status === 'PAYMENT_PENDING' || o.status === 'PAYMENT_FAILED') transition(o, 'PAID', payment.actor);
-  await saveOrder(o); // record the payment before the slower steps
-  if (o.status === 'PAID') await runPreflight(o, payment.actor);
-  await issueReward(o).catch((e) => console.error('[reward]', o.id, e));
-  await announce(o);
-  await autoShip(o, payment.actor);
-  await saveOrder(o);
-  return 'paid';
+  if (!won) throw new OrderConflictError();
+
+  let paid = await fresh(o.id);
+  if (paid.status === 'PAID') paid = await runPreflight(paid, p.actor);
+  paid = await issueReward(paid).catch((e) => {
+    console.error('[reward]', o.id, e);
+    return paid;
+  });
+  await announce(paid);
+  return { result: 'paid', order: await autoShip(await fresh(o.id), p.actor) };
 }
 
 /**
- * A paid ZigZag order goes straight to ZigZag (DataLogics). A failure never blocks
- * the order: it is written to the order history and the manual button stays in the admin.
+ * A paid ZigZag order goes straight to ZigZag (DataLogics) when ZIGZAG_AUTO_SHIP=1: claimShipment, createShipment
+ * outside the claim, then recordShipment, or releaseShipment with the failure in the history. A failure never blocks
+ * the order: the manual button stays in the admin. Returns the fresh order.
  */
-export async function autoShip(o: Order, actor: string) {
+export async function autoShip(o: Order, actor: string): Promise<Order> {
   // The studio approves every shipment by hand (the ZigZag button in the order); automatic only when switched on.
-  if (process.env.ZIGZAG_AUTO_SHIP !== '1') return;
+  if (process.env.ZIGZAG_AUTO_SHIP !== '1') return o;
   const card = carrierCardFor(o);
-  if (!card || o.shipping.method === 'pickup' || o.shipping.trackingNumber || !datalogicsConfigured()) return;
+  if (!card || o.shipping.method === 'pickup' || o.shipping.trackingNumber || !datalogicsConfigured()) return o;
+  if (!(await store.claimShipment(o.id))) return fresh(o.id);
   try {
     const r = await createShipment(o);
-    o.shipping.carrier = r.platform || 'זיג זג';
-    o.shipping.trackingNumber = r.trackingNumber;
-    o.shipping.labelUrl = r.labelUrl;
-    audit(o, actor, 'shipment_created', { note: `זיג זג ${r.trackingNumber} · כרטיס ${card} (אוטומטי)` });
+    await store.recordShipment(o.id, { carrier: r.platform || 'זיג זג', trackingNumber: r.trackingNumber, labelUrl: r.labelUrl, actor, note: `זיג זג ${r.trackingNumber} · כרטיס ${card} (אוטומטי)` });
   } catch (e) {
     console.error('[zigzag:auto]', o.id, e);
-    audit(o, actor, 'shipment_failed', { note: `שידור אוטומטי לזיג זג נכשל: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+    await store.releaseShipment(o.id, { actor, note: `שידור אוטומטי לזיג זג נכשל: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
   }
+  return fresh(o.id);
 }
 
 /**
  * A declined / cancelled card payment – the customer can try again from the order page. `code` = Tranzila's
- * response code, kept on the order so the page can say why. The same decline can be reported twice (server
- * notification and the customer's return), sometimes once without a code: a report without a code keeps the
- * code of the same failure, and only clears a code left from an earlier attempt.
+ * response code (a report without a code keeps the code of the same failure, and only clears a code left from an
+ * earlier attempt). The store's failPaymentCas never touches a paid order; a lost CAS reloads and tries again.
+ * When the status may not move to PAYMENT_FAILED, nextStatus = the seen status (the store records
+ * 'transition_rejected'). Returns the fresh order.
  */
-export async function failPayment(o: Order, actor: string, note?: string, code?: string) {
-  if (o.paymentStatus === 'paid') return;
-  if (code) o.lastPaymentCode = code;
-  else if (o.status !== 'PAYMENT_FAILED') delete o.lastPaymentCode;
-  o.paymentStatus = 'failed';
-  transition(o, 'PAYMENT_FAILED', actor, note);
-  await saveOrder(o);
+export async function failPayment(o: Order, actor: string, note?: string, code?: string): Promise<Order> {
+  let cur = o;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) cur = await fresh(o.id);
+    if (cur.paymentStatus === 'paid') return attempt > 0 ? cur : fresh(o.id);
+    const nextStatus: OrderStatus = planTransition(cur.status, 'PAYMENT_FAILED').allowed ? 'PAYMENT_FAILED' : cur.status;
+    if (await store.failPaymentCas(cur.id, { seenStatus: cur.status, nextStatus, code, actor, note })) return fresh(o.id);
+  }
+  throw new OrderConflictError();
+}
+
+/**
+ * The studio's "card payment failed" alert, at most once per order while it goes out: the 'payment.failed:staff'
+ * message is claimed first (a failed one is claimed again), only the claimer sends it, and the outcome is recorded.
+ * The notify and return routes may both report the same decline; one of them sends. true = this call sent it.
+ */
+export async function alertPaymentFailedOnce(o: Order, code: string | undefined, where: string): Promise<boolean> {
+  const key = 'payment.failed:staff';
+  const claimed = await store.claimMessages(o.id, [{ key, event: 'payment.failed', recipient: 'staff', channel: 'email' }], { retryFailed: true });
+  if (!claimed.includes(key)) return false;
+  let sent = false;
+  let error: string | undefined;
+  try {
+    sent = await alertPaymentFailed(o, code, where);
+    if (!sent) error = 'the alert e-mail was not sent';
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  }
+  await store.finishMessages(o.id, [sent ? { key, status: 'sent' } : { key, status: 'failed', error: error?.slice(0, 500) }]);
+  return sent;
+}
+
+/** The customer retries a failed card payment: store restartPayment CAS PAYMENT_FAILED → PAYMENT_PENDING. Returns the fresh order. */
+export async function restartPayment(o: Order): Promise<Order> {
+  if (o.status === 'PAYMENT_FAILED') await store.restartPayment(o.id, 'customer');
+  return fresh(o.id);
+}
+
+/**
+ * Staff mark an order paid by hand: store markPaid, applyStatus(PAID) when it was waiting for payment, issueReward,
+ * autoShip. Returns the fresh order.
+ */
+export async function markPaid(id: string, p: { ref?: string; actor: string }): Promise<Order> {
+  await store.markPaid(id, { ref: p.ref, actor: p.actor });
+  let o = await fresh(id);
+  if (o.status === 'PAYMENT_PENDING' || o.status === 'PAYMENT_FAILED') o = (await applyStatus(o, 'PAID', p.actor)).order;
+  o = await issueReward(o);
+  return autoShip(o, p.actor);
 }
 
 // ------------------------------------------------------------------ staff / customer actions
 
 export async function loadOrder(id: string) {
-  return getStore().getOrder(id);
-}
-
-export async function saveOrder(o: Order) {
-  o.updatedAt = now();
-  await getStore().saveOrder(o);
+  return store.getOrder(id);
 }
 
 const STATUS_EVENTS: Partial<Record<OrderStatus, Parameters<typeof notify>[1]>> = {
@@ -439,27 +584,36 @@ export const statusEvent = (s: OrderStatus) => STATUS_EVENTS[s];
 
 /**
  * Moves the order to `to`. The customer is e-mailed about the new status only when staff chose to
- * (`notifyCustomer`); the studio copy goes out as before. With `deferNotify` the e-mail is not awaited:
+ * (`notifyCustomer`); the studio copy goes out as before. With `deferNotify` the e-mail is not sent:
  * the event is returned so the caller sends it after answering (staff see the new status at once).
+ * Forced moves start from the status the caller saw; a lost CAS reloads once, then OrderConflictError.
+ * ok = the status is now `to`; deferredEvent = the status e-mail the caller sends later (sendStatusEmail).
  */
-export async function applyStatus(o: Order, to: OrderStatus, actor: string, note?: string, opts: { force?: boolean; deferNotify?: boolean; notifyCustomer?: boolean } = {}) {
-  const from = o.status;
-  if (!transition(o, to, actor, note, opts.force)) return false;
-  const event = from !== to ? STATUS_EVENTS[to] : undefined;
-  if (event && !opts.deferNotify) o.notificationsSent.push(...(await notify(o, event, undefined, { customer: !!opts.notifyCustomer })));
-  if (to === 'PREFLIGHT' && from !== to) await runPreflight(o, actor);
-  return event && opts.deferNotify ? event : true;
+export async function applyStatus(
+  o: Order,
+  to: OrderStatus,
+  actor: string,
+  note?: string,
+  opts: { force?: boolean; deferNotify?: boolean; notifyCustomer?: boolean } = {},
+): Promise<{ ok: boolean; order: Order; deferredEvent?: NotifyEvent }> {
+  const moved = await moveStatus(o, to, actor, note, opts.force);
+  if (!moved.ok) return { ok: false, order: await fresh(o.id) };
+  const event = moved.changed ? STATUS_EVENTS[to] : undefined;
+  if (event && !opts.deferNotify) await notify(await fresh(o.id), event, undefined, { customer: !!opts.notifyCustomer });
+  // this call moved the order into PREFLIGHT, so it holds the preflight claim
+  const order = to === 'PREFLIGHT' && moved.changed ? await preflightClaimed(o.id, actor) : await fresh(o.id);
+  return { ok: true, order, ...(event && opts.deferNotify ? { deferredEvent: event } : {}) };
 }
 
-/** Sends a status e-mail that applyStatus deferred, and records it on the (fresh) order. */
-export async function sendStatusEmail(id: string, event: Parameters<typeof notify>[1], customer = false, staff = true) {
-  const o = await loadOrder(id);
+/**
+ * Sends a status e-mail that applyStatus deferred: notify on the fresh order (messages are recorded by
+ * claimMessages / finishMessages) and addEvent('customer_email') when the customer copy went out.
+ */
+export async function sendStatusEmail(id: string, event: NotifyEvent, customer = false, staff = true): Promise<void> {
+  const o = await store.getOrder(id);
   if (!o) return;
   const sent = await notify(o, event, undefined, { customer, staff });
-  if (customer && sent.includes(`${event}:customer`)) audit(o, 'admin', 'customer_email', { note: event });
-  if (!sent.length) return;
-  o.notificationsSent.push(...sent);
-  await saveOrder(o);
+  if (customer && sent.includes(`${event}:customer`)) await store.addEvent(id, { actor: 'admin', action: 'customer_email', note: event });
 }
 
 export const verifyToken = (o: Order | null, token: string | null) =>
@@ -467,14 +621,156 @@ export const verifyToken = (o: Order | null, token: string | null) =>
 
 export { audit };
 
-/** Admin: send the order e-mails that did not go out (each recipient at most once). */
-export async function resendOrderEmails(o: Order): Promise<number> {
-  const before = o.notificationsSent.length;
+/**
+ * Admin: send the order e-mails that did not go out (each recipient at most once: sent keys are never claimed again,
+ * failed ones are), and record 'emails_resent' with the count. Returns how many went out now.
+ */
+export async function resendOrderEmails(o: Order, actor = 'admin'): Promise<number> {
+  let n = 0;
   if (o.paymentStatus === 'paid' || o.paymentMethod === 'manual') {
-    await announce(o);
-    if (o.rewardCode) o.notificationsSent.push(...(await notify(o, 'order.reward')));
+    n += (await announce(o)).length;
+    if (o.rewardCode) n += (await notify(o, 'order.reward')).length;
   }
-  return o.notificationsSent.length - before;
+  await store.addEvent(o.id, { actor, action: 'emails_resent', note: `${n} נשלחו` });
+  return n;
+}
+
+/**
+ * The customer answers a proof (spec §137): 'approve' → READY_FOR_PRODUCTION, 'change' → CHANGE_REQUESTED plus the
+ * 'change_request' event (R15). CAS from AWAITING_APPROVAL; null = the CAS was lost (the route answers 409).
+ * Neither status has a status e-mail (STATUS_EVENTS), so nothing is sent.
+ */
+export async function customerDecision(o: Order, action: 'approve' | 'change', note?: string): Promise<Order | null> {
+  if (o.status !== 'AWAITING_APPROVAL') return null;
+  const text = action === 'approve' ? 'אישור לקוח להגהה' : String(note ?? '').slice(0, 1000);
+  const to: OrderStatus = action === 'approve' ? 'READY_FOR_PRODUCTION' : 'CHANGE_REQUESTED';
+  if (!(await store.transitionStatus(o.id, { from: 'AWAITING_APPROVAL', to, actor: 'customer', note: text }))) return null;
+  if (action === 'change') await store.addEvent(o.id, { actor: 'customer', action: 'change_request', note: text });
+  return fresh(o.id);
+}
+
+// ------------------------------------------------------------------ staff commands (one store command each)
+
+/** ZigZag: claimShipment → createShipment outside it → recordShipment / releaseShipment. Returns the message for staff; throws ShippingApiError. */
+export async function shipZigZag(id: string, actor: string): Promise<string> {
+  const o = await fresh(id);
+  if (!(await store.claimShipment(id))) {
+    throw new ShippingApiError((await fresh(id)).shipping.trackingNumber ? 'למשלוח הזה כבר יש מספר מעקב' : 'המשלוח כבר משודר לזיג זג. נסו שוב בעוד דקה');
+  }
+  try {
+    const r = await createShipment(o);
+    await store.recordShipment(id, {
+      carrier: r.platform || 'זיג זג',
+      trackingNumber: r.trackingNumber,
+      labelUrl: r.labelUrl,
+      actor,
+      note: `זיג זג ${r.trackingNumber}${o.shipping.carrierAccount ? ` · כרטיס ${o.shipping.carrierAccount}` : ''}`,
+    });
+    return `המשלוח שודר – מספר מעקב ${r.trackingNumber}`;
+  } catch (e) {
+    await store.releaseShipment(id, { actor, note: `שידור לזיג זג נכשל: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+    throw e;
+  }
+}
+
+/** ZigZag: cancelShipment, then store clearShipment(seenTracking). Returns the message for staff; throws ShippingApiError. */
+export async function cancelZigZag(id: string, actor: string): Promise<string> {
+  const o = await fresh(id);
+  await cancelShipment(o);
+  const seen = o.shipping.trackingNumber;
+  if (seen) await store.clearShipment(id, { seenTracking: seen, actor });
+  else await store.addEvent(id, { actor, action: 'shipment_cancelled' });
+  return 'המשלוח בוטל';
+}
+
+/** ZigZag: shipmentStatus, then store setShippingHistory(seenTracking). Returns the message for staff; throws ShippingApiError. */
+export async function refreshZigZag(id: string, actor: string): Promise<string> {
+  void actor; // reading the status writes no history entry (as before)
+  const o = await fresh(id);
+  const history = await shipmentStatus(o);
+  if (o.shipping.trackingNumber) await store.setShippingHistory(id, { seenTracking: o.shipping.trackingNumber, history });
+  const last = history.at(-1);
+  return last ? `סטטוס: ${last.status}` : 'אין עדיין עדכוני סטטוס';
+}
+
+/** Store setTracking; with opts.ship then applyStatus(SHIPPED, notifyCustomer = opts.notify). Returns the fresh order. */
+export async function setTracking(
+  id: string,
+  t: { carrier?: string; trackingNumber?: string; trackingUrl?: string },
+  actor: string,
+  opts: { ship?: boolean; notify?: boolean },
+): Promise<Order> {
+  await store.setTracking(id, { carrier: t.carrier, trackingNumber: t.trackingNumber, trackingUrl: t.trackingUrl, actor });
+  const o = await fresh(id);
+  if (!opts.ship) return o;
+  return (await applyStatus(o, 'SHIPPED', actor, undefined, { notifyCustomer: !!opts.notify })).order;
+}
+
+/** Store addStaffNote (note and 'note' event). Returns the fresh order. */
+export async function addStaffNote(id: string, text: string, actor: string): Promise<Order> {
+  await store.addStaffNote(id, { by: actor, text });
+  return fresh(id);
+}
+
+/** Store toggleUrgent. Returns the fresh order. */
+export async function toggleUrgent(id: string, actor: string): Promise<Order> {
+  await store.toggleUrgent(id, actor);
+  return fresh(id);
+}
+
+const workerName = (worker: string) => worker.trim().slice(0, 40) || 'ייצור';
+
+/** Production station (spec §141): setItemsWork(worker, startedAt), then applyStatus(IN_PRODUCTION). Returns the fresh order. */
+export async function startJob(id: string, worker: string): Promise<Order> {
+  const name = workerName(worker);
+  await store.setItemsWork(id, { worker: name, startedAt: now() });
+  return (await applyStatus(await fresh(id), 'IN_PRODUCTION', name)).order;
+}
+
+/** Production station: setItemsWork(finishedAt), then applyStatus(READY_FOR_SHIPPING, 'הושלם בייצור'). Returns the fresh order. */
+export async function finishJob(id: string, worker: string): Promise<Order> {
+  const name = workerName(worker);
+  await store.setItemsWork(id, { finishedAt: now() });
+  return (await applyStatus(await fresh(id), 'READY_FOR_SHIPPING', name, 'הושלם בייצור')).order;
+}
+
+/** Print station: AWAITING_APPROVAL → READY_FOR_PRODUCTION → IN_PRODUCTION, applyStatus each (CAS). Returns the fresh order. */
+export async function markInProduction(id: string, actor: string): Promise<Order> {
+  let o = await fresh(id);
+  if (o.status === 'AWAITING_APPROVAL') o = (await applyStatus(o, 'READY_FOR_PRODUCTION', actor, 'נשלח להדפסה')).order;
+  if (o.status === 'READY_FOR_PRODUCTION') o = (await applyStatus(o, 'IN_PRODUCTION', actor, 'נשלח להדפסה')).order;
+  return o;
+}
+
+/** Print log: addEvent('print', itemId); the note says `פריט ${position + 1}`. */
+export async function logPrint(id: string, info: { itemId: string; printer: string; mirror: boolean; size: string; device: string }, actor: string): Promise<void> {
+  const o = await fresh(id);
+  const position = o.items.findIndex((i) => i.id === info.itemId);
+  const printer = info.printer.trim().slice(0, 80) || 'לא צוין';
+  await store.addEvent(id, {
+    actor,
+    action: 'print',
+    itemId: info.itemId,
+    note: `פריט ${position >= 0 ? position + 1 : info.itemId} · ${info.size} · ${info.mirror ? 'מראה' : 'רגיל'} · מדפסת: ${printer} · ${info.device.slice(0, 160)}`,
+  });
+}
+
+/** Recycle bin: store softDelete. */
+export async function deleteOrder(id: string, by: string): Promise<void> {
+  await store.softDelete(id, by);
+}
+
+/** Recycle bin: store restore. null = the order is not in the recycle bin. */
+export async function restoreOrder(id: string, actor: string): Promise<Order | null> {
+  const o = await store.getOrder(id, { includeDeleted: true });
+  if (!o?.deletedAt) return null;
+  await store.restore(id, actor);
+  return store.getOrder(id);
+}
+
+/** Recycle bin: store purge (only an order that is in the bin). */
+export async function purgeOrder(id: string): Promise<void> {
+  await store.purge(id);
 }
 
 // ------------------------------------------------------------------ staff editing
@@ -482,35 +778,35 @@ export async function resendOrderEmails(o: Order): Promise<number> {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Re-price an edited order with today's rules. A coupon keeps the same share
- * of the subtotal it had (personal codes are already used by this order).
+ * Re-price an edited order with today's rules. A coupon keeps the same share of the subtotal it had (personal codes
+ * are already used by this order). Returns a repriced copy; the argument is not mutated. Async only for the rules.
  */
-export async function recalcOrder(o: Order) {
+export async function recalcOrder(o: Order): Promise<Order> {
   const rules = await pricingRulesFor();
-  const oldSubtotal = o.subtotal;
-  for (const it of o.items) {
+  const items = o.items.map((it): OrderItem => {
     const product = it.productSlug ? getProduct(it.productSlug) : undefined;
-    if (!product || product.price == null) {
-      it.total = round2(it.unitPrice * it.quantity);
-      continue;
-    }
+    if (!product || product.price == null) return { ...it, total: round2(it.unitPrice * it.quantity) };
     const q = quoteLine(lineInputFor({ basePrice: product.price, quantity: it.quantity, design: it.design, ink: it.ink, body: it.bodyColor, addons: it.addons }), rules);
-    it.quantity = q.quantity;
-    it.unitPrice = q.unitPrice;
-    it.total = q.total;
-    it.priceLines = q.lines;
-  }
+    return { ...it, quantity: q.quantity, unitPrice: q.unitPrice, total: q.total, priceLines: q.lines };
+  });
   const cart = quoteCart(
-    o.items.map((i) => i.total),
+    items.map((i) => i.total),
     { shippingId: o.shipping.method },
     rules,
   );
-  o.subtotal = cart.subtotal;
-  o.discount = o.discount > 0 && oldSubtotal > 0 ? round2((cart.subtotal * o.discount) / oldSubtotal) : 0;
-  o.shippingPrice = cart.shipping;
-  o.shipping.price = cart.shipping;
-  o.total = Math.max(0, round2(cart.subtotal - o.discount + cart.shipping + (o.adjustment ?? 0)));
+  const discount = o.discount > 0 && o.subtotal > 0 ? round2((cart.subtotal * o.discount) / o.subtotal) : 0;
+  return {
+    ...o,
+    items,
+    subtotal: cart.subtotal,
+    discount,
+    shippingPrice: cart.shipping,
+    shipping: { ...o.shipping, price: cart.shipping },
+    total: Math.max(0, round2(cart.subtotal - discount + cart.shipping + (o.adjustment ?? 0))),
+  };
 }
+
+const sumsOf = (o: Order): OrderSums => ({ subtotal: o.subtotal, discount: o.discount, shippingPrice: o.shippingPrice, total: o.total });
 
 export const editOrderSchema = z.object({
   customer: z.object({
@@ -542,14 +838,20 @@ export type EditOrderInput = z.infer<typeof editOrderSchema>;
 
 const opt = (s?: string) => (s && s.trim() ? s.trim() : undefined);
 
-/** Apply a staff edit (customer, shipping, items, price) and re-price. Returns a short change summary. */
-export async function applyOrderEdit(o: Order, input: EditOrderInput, actor: string): Promise<string[]> {
+/**
+ * Apply a staff edit (customer, shipping, items, price) and re-price; item ids are kept (no renumbering). The same
+ * checks and change summary as before, then store saveStaffEdit(expectVersion = version) — a stale form throws
+ * OrderConflictError and writes nothing — then generateProductionFiles for the lines that had files (every kept line
+ * got a new rev, R12). Returns the change summary and the fresh order.
+ */
+export async function applyOrderEdit(id: string, version: number, input: EditOrderInput, actor: string): Promise<{ changes: string[]; order: Order }> {
+  const o = await fresh(id);
+  if (o.version !== version) throw new OrderConflictError();
   const rules = await pricingRulesFor();
   const changes: string[] = [];
   const c = input.customer;
-  const nextCustomer = { name: c.name, phone: c.phone, email: opt(c.email), company: opt(c.company), companyId: opt(c.companyId), poNumber: opt(c.poNumber) };
-  if (JSON.stringify(nextCustomer) !== JSON.stringify({ ...o.customer, email: opt(o.customer.email), company: opt(o.customer.company), companyId: opt(o.customer.companyId), poNumber: opt(o.customer.poNumber) })) changes.push('פרטי לקוח');
-  o.customer = nextCustomer;
+  const customer = { name: c.name, phone: c.phone, email: opt(c.email), company: opt(c.company), companyId: opt(c.companyId), poNumber: opt(c.poNumber) };
+  if (JSON.stringify(customer) !== JSON.stringify({ ...o.customer, email: opt(o.customer.email), company: opt(o.customer.company), companyId: opt(o.customer.companyId), poNumber: opt(o.customer.poNumber) })) changes.push('פרטי לקוח');
 
   const method = rules.shipping.find((s) => s.id === input.shipping.method);
   if (!method) throw new Error('שיטת משלוח לא תקינה');
@@ -557,13 +859,13 @@ export async function applyOrderEdit(o: Order, input: EditOrderInput, actor: str
   const addr = input.shipping.address;
   if (need === 'full' && (!addr?.street || !addr?.city)) throw new Error('נא למלא רחוב ועיר למשלוח');
   if (need === 'city' && !addr?.city) throw new Error('נא למלא עיר');
-  const nextAddress = need === 'none' || !addr ? undefined : { street: addr.street, city: addr.city, zip: opt(addr.zip), notes: opt(addr.notes) };
+  const address = need === 'none' || !addr ? undefined : { street: addr.street, city: addr.city, zip: opt(addr.zip), notes: opt(addr.notes) };
   if (method.id !== o.shipping.method) changes.push(`משלוח: ${o.shipping.label} → ${method.label}`);
-  else if (JSON.stringify(nextAddress ?? null) !== JSON.stringify(o.shipping.address ?? null)) changes.push('כתובת');
+  else if (JSON.stringify(address ?? null) !== JSON.stringify(o.shipping.address ?? null)) changes.push('כתובת');
   // The time text follows the method, so a changed method never keeps the old method's promise.
-  o.shipping = { ...o.shipping, method: method.id, label: method.label, eta: method.eta, address: nextAddress, carrierAccount: method.carrierAccount, carrier: method.carrierAccount ? 'זיג זג' : o.shipping.carrier };
+  const shipping = { ...o.shipping, method: method.id, label: method.label, eta: method.eta, address, carrierAccount: method.carrierAccount, carrier: method.carrierAccount ? 'זיג זג' : o.shipping.carrier };
 
-  // Items: keep / remove / update quantity, ink and extras.
+  // Items: keep / remove / update quantity, ink and extras. Ids stay as they are.
   const kept: OrderItem[] = [];
   for (const it of o.items) {
     const e = input.items.find((x) => x.id === it.id);
@@ -571,40 +873,66 @@ export async function applyOrderEdit(o: Order, input: EditOrderInput, actor: str
       changes.push(`הוסר: ${it.productName}`);
       continue;
     }
+    const next: OrderItem = { ...it };
     if (e.quantity !== it.quantity) changes.push(`${it.productName}: כמות ${it.quantity} → ${e.quantity}`);
-    it.quantity = e.quantity;
+    next.quantity = e.quantity;
     if (e.ink in INK_COLORS && e.ink !== it.ink) {
       changes.push(`${it.productName}: דיו ${INK_COLORS[it.ink]?.label} → ${INK_COLORS[e.ink as keyof typeof INK_COLORS].label}`);
-      it.ink = e.ink as OrderItem['ink'];
+      next.ink = e.ink as OrderItem['ink'];
       // A bot line keeps its frozen drawing (design.bot.svg): the ink is the pad's, the laser geometry stays the one approved.
-      it.design = { ...it.design, inkColor: it.ink };
+      next.design = { ...it.design, inkColor: next.ink };
     }
     const addons = Object.fromEntries(Object.entries(e.addons ?? {}).filter(([k, v]) => ADDONS.some((a) => a.id === k) && v > 0));
     if (JSON.stringify(addons) !== JSON.stringify(Object.fromEntries(Object.entries(it.addons ?? {}).filter(([, v]) => (v ?? 0) > 0)))) changes.push(`${it.productName}: תוספות`);
-    it.addons = Object.keys(addons).length ? addons : undefined;
-    kept.push(it);
+    next.addons = Object.keys(addons).length ? addons : undefined;
+    kept.push(next);
   }
   if (!kept.length) throw new Error('בהזמנה חייב להישאר לפחות פריט אחד');
-  o.items = kept.map((it, i) => ({ ...it, id: `${i + 1}` }));
 
-  if (opt(input.notes) !== opt(o.notes)) changes.push('הערת לקוח');
-  o.notes = opt(input.notes);
-  const adj = input.adjustment ? round2(input.adjustment) : undefined;
-  if ((adj ?? 0) !== (o.adjustment ?? 0)) changes.push(`התאמת מחיר ${adj ?? 0}₪`);
-  o.adjustment = adj;
+  const notes = opt(input.notes);
+  if (notes !== opt(o.notes)) changes.push('הערת לקוח');
+  const adjustment = input.adjustment ? round2(input.adjustment) : undefined;
+  if ((adjustment ?? 0) !== (o.adjustment ?? 0)) changes.push(`התאמת מחיר ${adjustment ?? 0}₪`);
 
-  const before = o.total;
-  await recalcOrder(o);
-  if (o.total !== before) changes.push(`סה״כ ₪${before} → ₪${o.total}`);
-  if (o.items.some((i) => i.files.length)) await generateProductionFiles(o);
-  if (changes.length) audit(o, actor, 'edited', { note: changes.join(' · ') });
-  return changes;
+  const priced = await recalcOrder({ ...o, customer, shipping, items: kept, notes, adjustment });
+  if (priced.total !== o.total) changes.push(`סה״כ ₪${o.total} → ₪${priced.total}`);
+
+  const edit: StaffEdit = {
+    customer,
+    shipping: { method: shipping.method, label: shipping.label, eta: shipping.eta, address: shipping.address, carrier: shipping.carrier, carrierAccount: shipping.carrierAccount },
+    notes,
+    adjustment,
+    sums: sumsOf(priced),
+    items: priced.items.map((it) => ({ id: it.id, quantity: it.quantity, ink: it.ink, design: it.design, addons: it.addons, unitPrice: it.unitPrice, total: it.total, priceLines: it.priceLines })),
+    ...(changes.length ? { event: { actor, note: changes.join(' · ') } } : {}),
+  };
+  await store.saveStaffEdit(id, version, edit);
+
+  const hadFiles = kept.filter((it) => it.files.length).map((it) => it.id);
+  if (hadFiles.length) await generateProductionFiles(await fresh(id), hadFiles);
+  return { changes, order: await fresh(id) };
 }
 
-/** Replace one item's design (and possibly its product/size) from the editor. */
-export async function replaceItemDesign(o: Order, index: number, productSlug: string, design: Design, actor: string) {
-  const it = o.items[index];
+/** The repriced lines and sums after one line of `o` is replaced by `line` (replaceItemDesign / replaceItemBot). */
+async function priceReplaced(o: Order, line: OrderItem) {
+  const priced = await recalcOrder({ ...o, items: o.items.map((x) => (x.id === line.id ? line : x)) });
+  return {
+    priced,
+    prices: priced.items.map((it) => ({ id: it.id, quantity: it.quantity, unitPrice: it.unitPrice, total: it.total, priceLines: it.priceLines })),
+  };
+}
+
+/**
+ * Replace one item's design (and possibly its product/size) from the editor. The same checks as before, then store
+ * replaceItem(version, itemId, rev) — a stale designer throws OrderConflictError — then the line's files are rebuilt
+ * when it had files or the order is past the payment. Returns the fresh order.
+ */
+export async function replaceItemDesign(id: string, itemId: string, rev: number, productSlug: string, design: Design, actor: string): Promise<Order> {
+  const o = await fresh(id);
+  const position = o.items.findIndex((i) => i.id === itemId);
+  const it = o.items[position];
   if (!it) throw new Error('פריט לא נמצא');
+  if (it.rev !== rev) throw new OrderConflictError();
   // The editor cannot open a stamp-bot drawing, and its designs cannot carry one.
   if (it.design.bot || design.bot) throw new Error('חותמת מהבוט לא נערכת בעורך');
   const product = getProduct(productSlug);
@@ -612,20 +940,31 @@ export async function replaceItemDesign(o: Order, index: number, productSlug: st
   if (!product || !model) throw new Error('מוצר לא זמין');
   if (Math.abs(design.width - model.width) > 0.01 || Math.abs(design.height - model.height) > 0.01 || design.shape !== model.shape) throw new Error('מידות העיצוב אינן תואמות למוצר');
   const moved = product.slug !== it.productSlug;
-  Object.assign(it, {
+  const patch: ItemPatch = {
     productSlug: product.slug,
     productName: product.title,
+    cardName: it.cardName ?? null,
     size: formatSize(model),
     width: model.width,
     height: model.height,
     ink: design.inkColor,
     design,
     designVersionId: `DV-${crypto.createHash('sha1').update(JSON.stringify(design)).digest('hex').slice(0, 12)}`,
+  };
+  const { priced, prices } = await priceReplaced(o, { ...it, ...patch, cardName: patch.cardName ?? undefined });
+  await store.replaceItem(id, {
+    expectVersion: o.version,
+    itemId,
+    expectRev: rev,
+    item: patch,
+    prices,
+    sums: sumsOf(priced),
+    event: { actor, note: `פריט ${position + 1}${moved ? ` · מוצר: ${product.title}` : ''}${priced.total !== o.total ? ` · סה״כ ₪${o.total} → ₪${priced.total}` : ''}` },
   });
-  const before = o.total;
-  await recalcOrder(o);
-  if (it.files.length || ['READY_FOR_PRODUCTION', 'IN_PRODUCTION', 'QUALITY_CHECK', 'AWAITING_APPROVAL', 'PRODUCTION_FILE_ERROR'].includes(o.status)) await generateProductionFiles(o);
-  audit(o, actor, 'design_edited', { note: `פריט ${index + 1}${moved ? ` · מוצר: ${product.title}` : ''}${o.total !== before ? ` · סה״כ ₪${before} → ₪${o.total}` : ''}` });
+  if (it.files.length || ['READY_FOR_PRODUCTION', 'IN_PRODUCTION', 'QUALITY_CHECK', 'AWAITING_APPROVAL', 'PRODUCTION_FILE_ERROR'].includes(o.status)) {
+    await generateProductionFiles(await fresh(id), [itemId]);
+  }
+  return fresh(id);
 }
 
 // What a line replaced through the bot does to the order's production side, by status - the state a new order with
@@ -643,32 +982,39 @@ const BEING_MADE: OrderStatus[] = ['IN_PRODUCTION', 'QUALITY_CHECK'];
 //    drawing when the order had files, the status stays
 const REPLACED_NOTE = 'החותמת הוחלפה דרך הצ׳אט';
 
-async function afterLineReplaced(o: Order, it: OrderItem, hadFiles: boolean, actor: string) {
-  if (PREFLIGHT_AGAIN.includes(o.status)) return runPreflight(o, actor);
+/** The rules above, on the fresh order `o` right after line `itemId` was replaced. Returns the fresh order. */
+async function afterLineReplaced(o: Order, itemId: string, hadFiles: boolean, actor: string): Promise<Order> {
+  // staff replaced the line, so an order caught in PREFLIGHT is run again
+  if (PREFLIGHT_AGAIN.includes(o.status)) return runPreflight(o, actor, { staffRetry: true });
   if (PAST_PREFLIGHT.includes(o.status) || BEING_MADE.includes(o.status)) {
-    const { ok } = await generateProductionFiles(o);
+    const { ok, stale } = await generateProductionFiles(o, [itemId]);
+    if (stale) return fresh(o.id); // the line changed again meanwhile: that change rebuilds it
     if (!ok) {
       // off the allowed paths (TRANSITIONS), so forced; staff are told as runPreflight tells them
-      transition(o, 'PRODUCTION_FILE_ERROR', actor, REPLACED_NOTE, true);
-      o.notificationsSent.push(...(await notify(o, 'order.production_error')));
-    } else if (o.status === 'READY_FOR_PRODUCTION' && it.profileId === 'dater') {
-      transition(o, 'AWAITING_APPROVAL', actor, REPLACED_NOTE, true);
+      if ((await moveStatus(o, 'PRODUCTION_FILE_ERROR', actor, REPLACED_NOTE, true)).changed) await notify(await fresh(o.id), 'order.production_error');
+    } else if (o.status === 'READY_FOR_PRODUCTION' && (await fresh(o.id)).items.find((i) => i.id === itemId)?.profileId === 'dater') {
+      await moveStatus(o, 'AWAITING_APPROVAL', actor, REPLACED_NOTE, true);
     }
-    return;
+    return fresh(o.id);
   }
-  if (hadFiles) await generateProductionFiles(o);
+  if (hadFiles) await generateProductionFiles(o, [itemId]);
+  return fresh(o.id);
 }
 
 /**
- * Admin: replace one item with a stamp drawn on the bot's card (/admin/orders/[id]/edit/stamp/[index]/). The caller
+ * Admin: replace one item with a stamp drawn on the bot's card (/admin/orders/[id]/edit/stamp/[item]/). The caller
  * checks the role. Only the card's ask is taken (its form, product slug, ink and the hash of the drawing staff saw): the
  * line is built by the cart's own builder (stamp-bot/order.ts botLine) and frozen by the checkout's (assertBotLine), so
  * the product, the size, the date window and the drawing are the server's. ask.quantity is ignored: the item keeps its
- * quantity and extras. Works on a bot line and on a line designed in the old editor (its design is replaced; no history
- * of it is kept). Throws the reason in Hebrew when the stamp cannot go on that product; nothing on the order changes then.
+ * id, quantity and extras. Works on a bot line and on a line designed in the old editor (its design is replaced; no
+ * history of it is kept). Throws the reason in Hebrew when the stamp cannot go on that product; nothing changes then.
+ * Store replaceItem(version, itemId, rev) — a stale page throws OrderConflictError — then afterLineReplaced.
+ * Returns the fresh order.
  */
-export async function replaceItemBot(o: Order, index: number, ask: LineAsk, actor: string) {
-  const it = Number.isInteger(index) ? o.items[index] : undefined;
+export async function replaceItemBot(id: string, itemId: string, rev: number, ask: LineAsk, actor: string): Promise<Order> {
+  const o = await fresh(id);
+  const position = o.items.findIndex((i) => i.id === itemId);
+  const it = o.items[position];
   if (!it) throw new Error('פריט לא נמצא');
   // staff save the drawing they saw: an ask without its hash is not taken
   if (typeof ask?.hash !== 'string' || !ask.hash) throw new Error('לא הצלחנו לקרוא את החותמת. נסו ליצור אותה שוב.');
@@ -681,30 +1027,35 @@ export async function replaceItemBot(o: Order, index: number, ask: LineAsk, acto
   const model = product && designerModelForProduct(product);
   if (!product || !model || product.hidden) throw new Error('מוצר לא זמין');
   const design = assertBotLine(line.design, model, product);
+  if (it.rev !== rev) throw new OrderConflictError();
 
   const fromEditor = !it.design.bot;
   const moved = product.slug !== it.productSlug;
   const hadFiles = o.items.some((x) => x.files.length > 0);
-  Object.assign(it, {
+  // the line is the bot's now: the customer reads it by the card's name of its (possibly new) product
+  const patch: ItemPatch = {
     productSlug: product.slug,
     productName: product.title,
+    cardName: cardNameOf(product.slug) || null,
     size: formatSize(model),
     width: model.width,
     height: model.height,
     ink: design.inkColor,
     design,
     designVersionId: `DV-${crypto.createHash('sha1').update(JSON.stringify(design)).digest('hex').slice(0, 12)}`,
-    // the old design's files never stay on the line: rebuilt below, or none until the preflight runs
-    files: [],
+  };
+  const { priced, prices } = await priceReplaced(o, { ...it, ...patch, cardName: patch.cardName ?? undefined });
+  await store.replaceItem(id, {
+    expectVersion: o.version,
+    itemId,
+    expectRev: rev,
+    item: patch,
+    prices,
+    sums: sumsOf(priced),
+    event: {
+      actor,
+      note: `פריט ${position + 1} · הוחלף דרך הצ׳אט${fromEditor ? ' · עוצב קודם בעורך' : ''}${moved ? ` · מוצר: ${product.title}` : ''}${priced.total !== o.total ? ` · סה״כ ₪${o.total} → ₪${priced.total}` : ''}`,
+    },
   });
-  // the line is the bot's now: the customer reads it by the card's name of its (possibly new) product
-  const cardName = cardNameOf(product.slug);
-  if (cardName) it.cardName = cardName;
-  else delete it.cardName;
-  const before = o.total;
-  await recalcOrder(o);
-  audit(o, actor, 'design_edited', {
-    note: `פריט ${index + 1} · הוחלף דרך הצ׳אט${fromEditor ? ' · עוצב קודם בעורך' : ''}${moved ? ` · מוצר: ${product.title}` : ''}${o.total !== before ? ` · סה״כ ₪${before} → ₪${o.total}` : ''}`,
-  });
-  await afterLineReplaced(o, it, hadFiles, actor);
+  return afterLineReplaced(await fresh(id), itemId, hadFiles, actor);
 }

@@ -1,13 +1,13 @@
 import { csv, csvResponse } from '@/server/csv';
 import { statusLabel, STATUS_LABEL } from '@/server/orders/types';
 import { requireStaff } from '@/server/staff';
-import { getStore } from '@/server/store';
+import { listOrders } from '@/server/store/orders';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   await requireStaff(['admin']);
-  const orders = await getStore().listOrders({ limit: 5000 });
+  const orders = await listOrders({ limit: 5000 });
   const rows = [
     ['מספר הזמנה', 'תאריך', 'סטטוס', 'תשלום', 'לקוח', 'טלפון', 'אימייל', 'חברה', 'מוצרים', 'כמות', 'סכום ביניים', 'הנחה', 'קופון', 'משלוח', 'סה״כ', 'שיטת משלוח'],
     ...orders.map((o) => [

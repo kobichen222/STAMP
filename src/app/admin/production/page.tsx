@@ -1,5 +1,5 @@
 import { INK_COLORS } from '@/designer/types';
-import { getStore } from '@/server/store';
+import { listOrders } from '@/server/store/orders';
 import { PageHead, SectionTitle, Stats } from '../blocks';
 import { CourierBadge, OrderAge, PaidBadge, Preview } from '../components';
 import { ExportMenu } from '../ExportMenu';
@@ -10,7 +10,8 @@ export const metadata = { title: 'תור ייצור' };
 
 export default async function ProductionQueue({ searchParams }: { searchParams: Promise<{ ink?: string; size?: string }> }) {
   const { ink, size } = await searchParams;
-  const all = await getStore().listOrders({ status: ['READY_FOR_PRODUCTION', 'IN_PRODUCTION', 'PRODUCTION_FILE_ERROR'], limit: 200 });
+  // full view: the export menu reads each line's design (raster logo, customer logo)
+  const all = await listOrders({ view: 'full', status: ['READY_FOR_PRODUCTION', 'IN_PRODUCTION', 'PRODUCTION_FILE_ERROR'], limit: 200 });
   const jobs = all
     .filter((o) => (!ink || o.items.some((i) => i.ink === ink)) && (!size || o.items.some((i) => i.size === size)))
     .sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent) || a.createdAt.localeCompare(b.createdAt));
@@ -69,9 +70,9 @@ export default async function ProductionQueue({ searchParams }: { searchParams: 
                         {o.urgent && <span className="rounded-full bg-bad px-2 py-0.5 text-xs font-bold text-white">דחוף</span>}
                       </span>
                     </div>
-                    {o.items.map((it, i) => (
+                    {o.items.map((it) => (
                       <div key={it.id} className="mt-3 flex flex-col gap-3 sm:flex-row sm:gap-4">
-                        <Preview order={o} index={i} className="h-32 w-full sm:h-28 sm:w-40" />
+                        <Preview item={it} className="h-32 w-full sm:h-28 sm:w-40" />
                         <dl className="min-w-0 text-sm">
                           <dd className="font-semibold">{it.productName}</dd>
                           <dd className="text-lg font-bold">{it.size}</dd>
@@ -80,10 +81,10 @@ export default async function ProductionQueue({ searchParams }: { searchParams: 
                           </dd>
                           <dd className="text-muted">Mirror: {it.mirror ? 'כן' : 'לא'} · Black</dd>
                           <dd className="mt-1.5">
-                            <a href={`/admin/orders/${o.id}/print/?item=${i}`} className="btn-primary btn-sm mb-1.5 w-full">
+                            <a href={`/admin/orders/${o.id}/print/?item=${encodeURIComponent(it.id)}`} className="btn-primary btn-sm mb-1.5 w-full">
                               שלח להדפסה
                             </a>
-                            <ExportMenu orderId={o.id} index={i} mirror={it.mirror} compact hasRasterLogo={it.design.elements.some((e) => e.type === 'image' && !e.vector)} logo={logoKind(it.design)} />
+                            <ExportMenu orderId={o.id} itemId={it.id} mirror={it.mirror} compact hasRasterLogo={it.design.elements.some((e) => e.type === 'image' && !e.vector)} logo={logoKind(it.design)} />
                           </dd>
                         </dl>
                       </div>

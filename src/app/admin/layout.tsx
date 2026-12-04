@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { currentRole } from '@/server/staff';
-import { adminCounts } from '@/server/store/neon';
+import { adminCounts } from '@/server/store/orders';
 import { AdminShell, type AdminBadges } from './AdminShell';
 
 export const metadata: Metadata = { title: { default: 'ניהול', template: '%s | ניהול Stamp2Go' }, robots: { index: false, follow: false } };
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 async function badges(role: string): Promise<AdminBadges> {
   try {
     const c = await adminCounts();
-    return role === 'admin' ? c : { production: c.production, errors: c.errors };
+    return role === 'admin' ? { production: c.production, errors: c.errors, leads: c.leads } : { production: c.production, errors: c.errors };
   } catch {
     return {};
   }

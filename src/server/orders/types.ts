@@ -174,7 +174,13 @@ export interface ProductionFileRef {
 }
 
 export interface OrderItem {
-  id: string; // item index based id
+  /** Stable within the order, never renumbered or reused: '1'..'n' at creation (a future "add line" takes max + 1). */
+  id: string;
+  /**
+   * Bumped on every change that feeds the production engine (design, ink, product, quantity, customer name on a
+   * staff edit). Generated files live under `${orderId}/${id}.${rev}/` and are recorded only for the current rev.
+   */
+  rev: number;
   productSlug?: string;
   productName: string;
   /**
@@ -247,4 +253,29 @@ export interface Order {
   urgent?: boolean;
   /** Manual price adjustment by staff (₪, + or −), already included in total. */
   adjustment?: number;
+  /** Row version: bumped by every update of the order row or its items (optimistic check for staff edits). */
+  version: number;
+  /** Set while the order is in the recycle bin (soft delete). */
+  deletedAt?: string;
+  deletedBy?: string;
+}
+
+/**
+ * The list view of an order: no stamp drawing (`design`), no staff notes and no message keys.
+ * `audit` holds only status events (to_status is not null).
+ */
+export type OrderListItem = Omit<Order, 'items' | 'staffNotes' | 'notificationsSent'> & { items: Omit<OrderItem, 'design'>[] };
+
+/** Filters of the admin order list. `q` is matched at query time (s2g_order_search) and as a normalized phone. */
+export interface ListOptions {
+  status?: OrderStatus[];
+  q?: string;
+  /** created_at >= from (ISO). */
+  from?: string;
+  /** created_at < to (ISO). */
+  to?: string;
+  limit?: number;
+  offset?: number;
+  /** true = only orders in the recycle bin; default = only live orders. */
+  deleted?: boolean;
 }

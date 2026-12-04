@@ -2,7 +2,7 @@
  * Stage 5 of "the bot draws every stamp the shop sells": staff replace one line of a stored order with a stamp from the
  * bot's card (service.ts replaceItemBot, the admin action saveOrderItemBot). Only the card's ask goes in; the product,
  * size, price, date window and frozen drawing are the server's, and the production side follows the order's status.
- * No test here calls the model.
+ * The line keeps its id; its rev goes up, and its files live under the new rev. No test here calls the model.
  */
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -15,8 +15,9 @@ import { STAMP_CHANGED, drawingHash, toStamp } from '@/stamp-bot/card';
 import type { LineAsk } from '@/stamp-bot/card-types';
 import { botLine } from '@/stamp-bot/order';
 import { openedCard } from '@/components/home/stamp-box-store';
-import { checkoutSchema, createOrder, loadOrder, pricingRulesFor, replaceItemBot, saveOrder } from '@/server/orders/service';
-import type { Order } from '@/server/orders/types';
+import { applyStatus, checkoutSchema, createOrder, loadOrder, pricingRulesFor, replaceItemBot } from '@/server/orders/service';
+import type { Order, OrderStatus } from '@/server/orders/types';
+import { OrderConflictError } from '@/server/store/orders';
 import { getStore } from '@/server/store';
 import { ADMIN_COOKIE, createAdminToken } from '@/server/admin-auth';
 import { useTestDatabase } from './helpers/test-db';
@@ -57,6 +58,12 @@ const TEXT = ['יוסי כהן', 'רואה חשבון'];
 const MAIN = [PRINT_20, PRINT_30];
 const askOn = (slug: string, texts = TEXT, ink = 'black') => askOf(written(texts, MAIN.includes(slug) ? { size: sizeOf(slug) } : { on: slug }), slug, ink);
 
+/** Replaces the first line of the stored order `o` (its id and rev as the page saw them). */
+const replaceFirst = (o: Order, ask: LineAsk) => replaceItemBot(o.id, o.items[0].id, o.items[0].rev, ask, 'admin');
+
+/** Staff put the order on `status` by hand (the order as stored, after it). */
+const putOn = async (o: Order, status: OrderStatus) => (await applyStatus(o, status, 'admin', undefined, { force: true })).order;
+
 describe('replacing an order line through the bot', () => {
   useTestDatabase();
   const saved: Record<string, string | undefined> = {};
@@ -78,18 +85,23 @@ describe('replacing an order line through the bot', () => {
     }
   });
 
-  /** A stored order with one bot line on `slug`, three of it and one ink bottle. */
-  async function orderWith(slug: string, ask: LineAsk = askOn(slug)): Promise<Order> {
-    const l = botLine(ask);
-    if (typeof l === 'string') throw new Error(l);
+  /** A stored order with one line of `design` on `slug`, three of it and one ink bottle. */
+  async function orderOf(slug: string, design: Design, ink: string): Promise<Order> {
     return createOrder(
       checkoutSchema.parse({
         idempotencyKey: `test-${crypto.randomBytes(6).toString('hex')}`,
         customer: { name: 'בדיקה בדיקה', phone: '0501234567' },
         shipping: { method: 'pickup' },
-        items: [{ productSlug: l.productSlug, design: l.design, ink: l.ink, quantity: 3, addons: { 'ink-bottle': 1 } }],
+        items: [{ productSlug: slug, design, ink, quantity: 3, addons: { 'ink-bottle': 1 } }],
       }),
     );
+  }
+
+  /** A stored order with one bot line on `slug`, three of it and one ink bottle. */
+  async function orderWith(slug: string, ask: LineAsk = askOn(slug)): Promise<Order> {
+    const l = botLine(ask);
+    if (typeof l === 'string') throw new Error(l);
+    return orderOf(l.productSlug, l.design, l.ink);
   }
 
   async function expectedLine(slug: string, o: Order, i = 0) {
@@ -99,11 +111,16 @@ describe('replacing an order line through the bot', () => {
 
   it('a bot line replaced by the same stamp with other text: new form, a drawing frozen by the server, new version, price, one audit entry', async () => {
     const o = await orderWith(PRINT_20);
-    const old = structuredClone(o.items[0]);
+    const old = o.items[0];
     const ask = askOn(PRINT_20, ['דנה לוי', 'עורכת דין'], 'blue');
     const audits = o.audit.length;
-    await replaceItemBot(o, 0, ask, 'admin');
-    const it = o.items[0];
+    const after = await replaceFirst(o, ask);
+    const it = after.items[0];
+    // the line keeps its id; its rev goes up and its files live under the new rev
+    expect(it.id).toBe(old.id);
+    expect(it.rev).toBe(old.rev + 1);
+    expect(it.files.length).toBeGreaterThan(0);
+    for (const f of it.files) expect(f.path.startsWith(`${o.id}/${it.id}.${it.rev}/`)).toBe(true);
     expect(it.design.bot!.form).toBe(pinned(ask));
     expect(it.design.bot!.form).toContain('דנה לוי');
     // the drawing is the server's, the very one the card showed
@@ -112,46 +129,50 @@ describe('replacing an order line through the bot', () => {
     expect(it.ink).toBe('blue');
     expect(it.design.inkColor).toBe('blue');
     expect(it.designVersionId).not.toBe(old.designVersionId);
-    expect(it.designVersionId).toBe(`DV-${crypto.createHash('sha1').update(JSON.stringify(it.design)).digest('hex').slice(0, 12)}`);
+    // the hash of the drawing as the service built it; jsonb reorders its keys, so it is not recomputed from the stored one
+    expect(it.designVersionId).toMatch(/^DV-[0-9a-f]{12}$/);
     // the line keeps its quantity and extras; the price is recalculated (blue ink costs more)
     expect(it.quantity).toBe(3);
     expect(it.addons).toEqual({ 'ink-bottle': 1 });
-    const q = await expectedLine(PRINT_20, o);
+    const q = await expectedLine(PRINT_20, after);
     expect(it.total).toBe(q.total);
     expect(it.total).toBeGreaterThan(old.total);
-    expect(o.total).toBeGreaterThan(0);
-    const mine = o.audit.slice(audits).filter((a) => a.action === 'design_edited');
+    expect(after.total).toBeGreaterThan(0);
+    const mine = after.audit.slice(audits).filter((a) => a.action === 'design_edited');
     expect(mine).toHaveLength(1);
     expect(mine[0].note).toContain('הוחלף דרך הצ׳אט');
     expect(mine[0].note).not.toContain('עוצב קודם בעורך');
     expect(mine[0].note).toContain('סה״כ');
     // still ready: no dater, and the files were rebuilt
-    expect(o.status).toBe('READY_FOR_PRODUCTION');
+    expect(after.status).toBe('READY_FOR_PRODUCTION');
     expect(it.preflight.ready).toBe(true);
+    // the stored order is the one returned
+    expect((await loadOrder(o.id))!.items[0].design.bot!.form).toBe(pinned(ask));
   }, 60_000);
 
   it('a line designed in the old editor is replaced by a bot stamp, and the audit says so', async () => {
-    const o = await orderWith(PRINT_20);
+    const l = botLine(askOn(PRINT_20));
+    if (typeof l === 'string') throw new Error(l);
     // the line as the old editor saved it: elements, no bot form
     const text: TextElement = { id: 't1', type: 'text', x: 19, y: 7, rotation: 0, text: 'שלום', font: 'heebo', bold: false, size: 10, align: 'center', letterSpacing: 0, lineHeight: 1.2, maxWidth: 0 };
-    const editor: Design = { ...o.items[0].design, elements: [text] };
+    const editor: Design = { ...l.design, elements: [text] };
     delete editor.bot;
-    o.items[0].design = editor;
+    const o = await orderOf(PRINT_20, editor, l.ink);
+    expect(o.items[0].design.bot).toBeUndefined();
     const ask = askOn(PRINT_20, ['דנה לוי']);
-    await replaceItemBot(o, 0, ask, 'admin');
-    const it = o.items[0];
+    const after = await replaceFirst(o, ask);
+    const it = after.items[0];
     expect(it.design.elements).toEqual([]);
     expect(it.design.bot!.form).toBe(pinned(ask));
     expect(drawingHash(it.design.bot!.svg!)).toBe(ask.hash);
-    expect(o.audit.at(-1)?.action).toBe('design_edited');
-    expect(o.audit.filter((a) => a.action === 'design_edited').at(-1)!.note).toContain('עוצב קודם בעורך');
+    expect(after.audit.filter((a) => a.action === 'design_edited').at(-1)!.note).toContain('עוצב קודם בעורך');
   }, 60_000);
 
   it('another product through the card (print 20 -> print 30): product, size and price follow it', async () => {
     const o = await orderWith(PRINT_20);
     const before = o.items[0].total;
-    await replaceItemBot(o, 0, askOn(PRINT_30), 'admin');
-    const it = o.items[0];
+    const after = await replaceFirst(o, askOn(PRINT_30));
+    const it = after.items[0];
     const p30 = getProduct(PRINT_30)!;
     const m30 = designerModelForProduct(p30)!;
     expect(it.productSlug).toBe(PRINT_30);
@@ -159,9 +180,18 @@ describe('replacing an order line through the bot', () => {
     expect(it.size).toBe(formatSize(m30));
     expect([it.width, it.height]).toEqual([m30.width, m30.height]);
     expect([it.design.width, it.design.height]).toEqual([m30.width, m30.height]);
-    expect(it.total).toBe((await expectedLine(PRINT_30, o)).total);
+    expect(it.total).toBe((await expectedLine(PRINT_30, after)).total);
     expect(it.total).not.toBe(before);
-    expect(o.audit.filter((a) => a.action === 'design_edited').at(-1)!.note).toContain(`מוצר: ${p30.title}`);
+    expect(after.audit.filter((a) => a.action === 'design_edited').at(-1)!.note).toContain(`מוצר: ${p30.title}`);
+  }, 60_000);
+
+  it('a page opened before another change (an old rev) is refused, and nothing is written', async () => {
+    const o = await orderWith(PRINT_20);
+    await replaceFirst(o, askOn(PRINT_20, ['דנה לוי']));
+    const stored = JSON.stringify(await loadOrder(o.id));
+    // the same page again: it still holds the line's first rev
+    await expect(replaceFirst(o, askOn(PRINT_20, ['משה']))).rejects.toBeInstanceOf(OrderConflictError);
+    expect(JSON.stringify(await loadOrder(o.id))).toBe(stored);
   }, 60_000);
 
   describe('refused, and the order is left as it was', () => {
@@ -179,18 +209,18 @@ describe('replacing an order line through the bot', () => {
       it(name, async () => {
         const o = await orderWith(PRINT_20);
         const ask = make();
-        const snapshot = JSON.stringify(o);
-        await expect(replaceItemBot(o, 0, ask, 'admin')).rejects.toThrow(why);
-        expect(JSON.stringify(o)).toBe(snapshot);
+        const snapshot = JSON.stringify(await loadOrder(o.id));
+        await expect(replaceFirst(o, ask)).rejects.toThrow(why);
+        expect(JSON.stringify(await loadOrder(o.id))).toBe(snapshot);
       }, 60_000);
     }
 
     it('an item that is not there', async () => {
       const o = await orderWith(PRINT_20);
-      const snapshot = JSON.stringify(o);
-      await expect(replaceItemBot(o, 1, askOn(PRINT_20), 'admin')).rejects.toThrow('פריט לא נמצא');
-      await expect(replaceItemBot(o, 0.5, askOn(PRINT_20), 'admin')).rejects.toThrow('פריט לא נמצא');
-      expect(JSON.stringify(o)).toBe(snapshot);
+      const snapshot = JSON.stringify(await loadOrder(o.id));
+      await expect(replaceItemBot(o.id, '2', 1, askOn(PRINT_20), 'admin')).rejects.toThrow('פריט לא נמצא');
+      await expect(replaceItemBot(o.id, '0', 1, askOn(PRINT_20), 'admin')).rejects.toThrow('פריט לא נמצא');
+      expect(JSON.stringify(await loadOrder(o.id))).toBe(snapshot);
     }, 60_000);
   });
 
@@ -198,35 +228,34 @@ describe('replacing an order line through the bot', () => {
     it('a dater line makes an order that is ready but not yet made wait for the customer\'s approval', async () => {
       const o = await orderWith(PRINT_S);
       expect(o.status).toBe('READY_FOR_PRODUCTION');
-      await replaceItemBot(o, 0, askOn(DATER), 'admin');
-      const it = o.items[0];
+      const after = await replaceFirst(o, askOn(DATER));
+      const it = after.items[0];
       expect(it.productSlug).toBe(DATER);
       expect(it.design.dateBand).toBe(true);
       expect(it.profileId).toBe('dater');
-      expect(o.status).toBe('AWAITING_APPROVAL');
+      expect(after.status).toBe('AWAITING_APPROVAL');
     }, 60_000);
 
     it('an order with a file error goes through the full preflight again', async () => {
-      const o = await orderWith(PRINT_S);
-      o.status = 'PRODUCTION_FILE_ERROR';
-      await replaceItemBot(o, 0, askOf(written(TEXT, { on: DATER }), DATER), 'admin');
-      expect(o.status).toBe('AWAITING_APPROVAL');
-      const o2 = await orderWith(PRINT_20);
-      o2.status = 'PRODUCTION_FILE_ERROR';
-      await replaceItemBot(o2, 0, askOn(PRINT_20, ['דנה לוי']), 'admin');
-      expect(o2.status).toBe('READY_FOR_PRODUCTION');
+      const o = await putOn(await orderWith(PRINT_S), 'PRODUCTION_FILE_ERROR');
+      expect(o.status).toBe('PRODUCTION_FILE_ERROR');
+      expect((await replaceFirst(o, askOf(written(TEXT, { on: DATER }), DATER))).status).toBe('AWAITING_APPROVAL');
+      const o2 = await putOn(await orderWith(PRINT_20), 'PRODUCTION_FILE_ERROR');
+      expect((await replaceFirst(o2, askOn(PRINT_20, ['דנה לוי']))).status).toBe('READY_FOR_PRODUCTION');
     }, 60_000);
 
     it('the files are rebuilt from the new drawing when the order had files; an order in production stays in production', async () => {
-      const o = await orderWith(PRINT_20);
-      expect(o.items[0].files.length).toBeGreaterThan(0);
-      o.status = 'IN_PRODUCTION';
-      const ask = askOn(PRINT_20, ['דנה לוי', 'עורכת דין']);
-      await replaceItemBot(o, 0, ask, 'admin');
-      const it = o.items[0];
+      const made = await orderWith(PRINT_20);
+      expect(made.items[0].files.length).toBeGreaterThan(0);
+      const o = await putOn(made, 'IN_PRODUCTION');
       expect(o.status).toBe('IN_PRODUCTION');
+      const ask = askOn(PRINT_20, ['דנה לוי', 'עורכת דין']);
+      const after = await replaceFirst(o, ask);
+      const it = after.items[0];
+      expect(after.status).toBe('IN_PRODUCTION');
       const meta = it.files.find((f) => f.kind === 'metadata');
       expect(meta).toBeDefined();
+      expect(meta!.path.startsWith(`${o.id}/${it.id}.${it.rev}/`)).toBe(true);
       const file = await getStore().getFile(meta!.path);
       const md = JSON.parse(Buffer.from(file!.data).toString('utf8')) as { design: Design };
       expect(md.design.bot?.form).toBe(pinned(ask));
@@ -235,13 +264,20 @@ describe('replacing an order line through the bot', () => {
     }, 60_000);
 
     it('an order not paid yet keeps its status and gets no files: the payment runs the preflight', async () => {
-      const o = await orderWith(PRINT_20);
-      o.status = 'PAYMENT_PENDING';
-      for (const x of o.items) x.files = [];
-      await replaceItemBot(o, 0, askOf(written(TEXT, { on: DATER }), DATER), 'admin');
+      // manual payment without the production run: the order waits for its payment, with no files
+      process.env.MANUAL_PAYMENT_AUTO_PRODUCTION = 'false';
+      let o: Order;
+      try {
+        o = await orderWith(PRINT_20);
+      } finally {
+        delete process.env.MANUAL_PAYMENT_AUTO_PRODUCTION;
+      }
       expect(o.status).toBe('PAYMENT_PENDING');
       expect(o.items[0].files).toEqual([]);
-      expect(o.items[0].design.dateBand).toBe(true);
+      const after = await replaceFirst(o, askOf(written(TEXT, { on: DATER }), DATER));
+      expect(after.status).toBe('PAYMENT_PENDING');
+      expect(after.items[0].files).toEqual([]);
+      expect(after.items[0].design.dateBand).toBe(true);
     }, 60_000);
   });
 
@@ -249,33 +285,26 @@ describe('replacing an order line through the bot', () => {
     it('refuses anyone who is not an admin, and saves for an admin', async () => {
       const { saveOrderItemBot } = await import('@/app/admin/order-edit-actions');
       const o = await orderWith(PRINT_20);
+      const { id, rev } = o.items[0];
       const ask = askOn(PRINT_20, ['דנה לוי']);
       cookie = undefined;
-      await expect(saveOrderItemBot(o.id, 0, ask)).rejects.toThrow('unauthorized');
+      await expect(saveOrderItemBot(o.id, id, rev, ask)).rejects.toThrow('unauthorized');
       cookie = await createAdminToken('production');
-      await expect(saveOrderItemBot(o.id, 0, ask)).rejects.toThrow('unauthorized');
+      await expect(saveOrderItemBot(o.id, id, rev, ask)).rejects.toThrow('unauthorized');
       expect((await loadOrder(o.id))!.items[0].design.bot!.form).not.toBe(pinned(ask));
 
       cookie = await createAdminToken('admin');
-      const r = await saveOrderItemBot(o.id, 0, ask);
+      const r = await saveOrderItemBot(o.id, id, rev, ask);
       expect(r.ok).toBe(true);
       const stored = (await loadOrder(o.id))!;
       expect(stored.items[0].design.bot!.form).toBe(pinned(ask));
       // a refusal comes back as the action's error, and nothing is stored
-      const bad = await saveOrderItemBot(o.id, 0, { ...askOn(PRINT_20, ['משה']), hash: '0123456789abcdef' });
+      const bad = await saveOrderItemBot(o.id, id, stored.items[0].rev, { ...askOn(PRINT_20, ['משה']), hash: '0123456789abcdef' });
       expect(bad.ok).toBe(false);
       expect((await loadOrder(o.id))!.items[0].design.bot!.form).toBe(pinned(ask));
       cookie = undefined;
     }, 60_000);
   });
-
-  it('saveOrder keeps what was replaced', async () => {
-    const o = await orderWith(PRINT_20);
-    const ask = askOn(PRINT_20, ['דנה לוי']);
-    await replaceItemBot(o, 0, ask, 'admin');
-    await saveOrder(o);
-    expect((await loadOrder(o.id))!.items[0].design.bot!.form).toBe(pinned(ask));
-  }, 60_000);
 });
 
 describe('the box of one order line', () => {

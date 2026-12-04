@@ -4,6 +4,7 @@ import { emailDetails, emailLayout, emailP } from '@/lib/email-template';
 import { sendMail } from '@/lib/mail';
 import type { Order } from './orders/types';
 import { db } from './store/neon';
+import { stuckCardOrders } from './store/orders';
 import { whatsappStaff } from './whatsapp';
 
 /**
@@ -114,9 +115,12 @@ export async function paymentLog(opts: { orderId?: string; limit?: number; failu
   }));
 }
 
-/** A card payment failed: tell the studio right away, with the reason and how to reach the customer. */
-export async function alertPaymentFailed(o: Order, code: string | undefined, where: string) {
-  await sendMail({
+/**
+ * A card payment failed: tell the studio right away, with the reason and how to reach the customer. The WhatsApp copy
+ * rides along. Returns whether the e-mail went out (the caller records it as the 'payment.failed:staff' message).
+ */
+export async function alertPaymentFailed(o: Order, code: string | undefined, where: string): Promise<boolean> {
+  const sent = await sendMail({
     subject: `⚠ תשלום נכשל – ${o.id} · ${o.customer.name}`,
     html: emailLayout({
       staff: true,
@@ -134,8 +138,15 @@ export async function alertPaymentFailed(o: Order, code: string | undefined, whe
         emailP('כדאי לחזור ללקוח – אפשר לשלוח לו שוב את קישור ההזמנה לתשלום, או לגבות בטלפון ולסמן כשולם.'),
       cta: { label: 'פתיחת ההזמנה בניהול', url: `${SITE.url}/admin/orders/${o.id}/` },
     }),
-  }).catch((e) => console.error('[payment-log] alert mail', e));
+  }).then(
+    () => true,
+    (e) => {
+      console.error('[payment-log] alert mail', e);
+      return false;
+    },
+  );
   await whatsappStaff(`⚠ *תשלום נכשל* – ${o.id} · ₪${o.total}\n${o.customer.name} · ${o.customer.phone}\nסיבה: ${codeText(code)}${code ? ` (קוד ${code})` : ''}\n${SITE.url}/admin/orders/${o.id}/`);
+  return sent;
 }
 
 /** Health of card payments over the last day (for the dashboard and the payments page). */
@@ -144,12 +155,7 @@ export async function paymentHealth() {
   const [last] = await sql`select max(at) at from s2g_payment_log where ok = true`;
   const [fails] = await sql`select count(*)::int n from s2g_payment_log where ok = false and at > now() - interval '24 hours'`;
   // Card orders opened in the last day (older than 15 minutes) that never got any answer from Tranzila – one query.
-  const rows = await sql`select o.id, o.customer_name, o.total, o.created_at from s2g_orders o
-    where o.status = 'PAYMENT_PENDING' and coalesce(o.data->>'paymentMethod', '') <> 'manual'
-      and o.created_at < now() - interval '15 minutes' and o.created_at > now() - interval '1 day'
-      and not exists (select 1 from s2g_payment_log l where l.order_id = o.id and l.kind in ('notify', 'return'))
-    order by o.created_at desc limit 50`;
-  const stuck = rows.map((r) => ({ id: String(r.id), name: String(r.customer_name), total: Number(r.total), createdAt: new Date(r.created_at as string).toISOString() }));
+  const stuck = await stuckCardOrders();
   return { lastOk: last?.at ? new Date(last.at as string).toISOString() : null, failures24h: Number(fails?.n ?? 0), stuck };
 }
 

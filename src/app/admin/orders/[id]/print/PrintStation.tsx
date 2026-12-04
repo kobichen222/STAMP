@@ -33,8 +33,9 @@ function device() {
 
 export function PrintStation(p: {
   orderId: string;
-  index: number;
-  items: { index: number; label: string }[];
+  /** The stable id of the line being printed. */
+  itemId: string;
+  items: { itemId: string; label: string }[];
   mirror: boolean;
   svg: string;
   size: string;
@@ -63,8 +64,8 @@ export function PrintStation(p: {
   }, []);
 
   const page = printSize(p.mm.w, p.mm.h, cut);
-  const go = (q: { item?: number; mirror?: boolean }) =>
-    router.replace(`/admin/orders/${p.orderId}/print/?item=${q.item ?? p.index}&mirror=${(q.mirror ?? p.mirror) ? 1 : 0}`, { scroll: false });
+  const go = (q: { item?: string; mirror?: boolean }) =>
+    router.replace(`/admin/orders/${p.orderId}/print/?item=${encodeURIComponent(q.item ?? p.itemId)}&mirror=${(q.mirror ?? p.mirror) ? 1 : 0}`, { scroll: false });
 
   const print = () => {
     try {
@@ -76,7 +77,7 @@ export function PrintStation(p: {
     // block it if it comes after waiting for the server. The log is written in the background.
     setPrinted(true);
     window.print();
-    logPrint(p.orderId, { index: p.index, printer, mirror: p.mirror, size: p.size, device: device() })
+    logPrint(p.orderId, { itemId: p.itemId, printer, mirror: p.mirror, size: p.size, device: device() })
       .then(() => router.refresh())
       .catch(() => {});
   };
@@ -112,9 +113,9 @@ export function PrintStation(p: {
           {p.items.length > 1 && (
             <label className="block text-sm">
               <span className="mb-1 block font-medium">פריט בהזמנה</span>
-              <select value={p.index} onChange={(e) => go({ item: Number(e.target.value) })} className="input">
+              <select value={p.itemId} onChange={(e) => go({ item: e.target.value })} className="input">
                 {p.items.map((x) => (
-                  <option key={x.index} value={x.index}>
+                  <option key={x.itemId} value={x.itemId}>
                     {x.label}
                   </option>
                 ))}
@@ -153,8 +154,8 @@ export function PrintStation(p: {
             {`הדפסה (${p.quantity > 1 ? `${p.quantity} עותקים` : 'עותק אחד'})`}
           </button>
           <a
-            href={`/api/admin/export/?order=${encodeURIComponent(p.orderId)}&item=${p.index}&format=pdf&mirror=${p.mirror ? 1 : 0}&cut=${cut ? 1 : 0}`}
-            onClick={() => logPrint(p.orderId, { index: p.index, printer: printer || 'PDF', mirror: p.mirror, size: p.size, device: `${device()} · הורדת PDF` }).catch(() => {})}
+            href={`/api/admin/export/?order=${encodeURIComponent(p.orderId)}&item=${encodeURIComponent(p.itemId)}&format=pdf&mirror=${p.mirror ? 1 : 0}&cut=${cut ? 1 : 0}`}
+            onClick={() => logPrint(p.orderId, { itemId: p.itemId, printer: printer || 'PDF', mirror: p.mirror, size: p.size, device: `${device()} · הורדת PDF` }).catch(() => {})}
             className="btn-outline btn-sm w-full"
           >
             לא נפתח חלון הדפסה? הורדת PDF להדפסה

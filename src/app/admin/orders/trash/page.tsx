@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { formatDate } from '@/lib/format';
-import { getStore } from '@/server/store';
+import { listDeleted } from '@/server/store/orders';
 import { requireStaff } from '@/server/staff';
 import { StatusBadge } from '../../components';
 import { TrashActions } from './TrashActions';
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function TrashPage() {
   await requireStaff(['admin']);
-  const list = await getStore().listDeleted(200);
+  const list = await listDeleted(200);
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <div>

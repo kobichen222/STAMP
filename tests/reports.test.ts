@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { buildReport, isAbandoned, resolveRange } from '@/lib/reports';
-import type { Order } from '@/server/orders/types';
+import type { OrderListItem as Order } from '@/server/orders/types';
 
+// The reports read the list view (OrderListItem: no designs, status events only).
 const order = (id: string, createdAt: string, over: Partial<Order> = {}): Order =>
   ({
     id,
+    version: 1,
     createdAt,
     status: 'DELIVERED',
     paymentStatus: 'paid',
     paymentMethod: 'card',
     customer: { name: 'דנה', phone: '050-1234567' },
     shipping: { method: 'courier', label: 'שליח', price: 29, address: { street: 'הרצל 1', city: 'חיפה' } },
-    items: [{ productName: 'C20', size: '38×14', ink: 'black', quantity: 2, total: 200, addons: { pad: 1 } }],
+    items: [{ id: '1', rev: 1, productName: 'C20', size: '38×14', ink: 'black', quantity: 2, total: 200, addons: { pad: 1 } }],
     subtotal: 200,
     discount: 0,
     shippingPrice: 29,

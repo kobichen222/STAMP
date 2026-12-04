@@ -1,6 +1,6 @@
 /** The morning queue e-mail: grouping and counts (store mocked). */
 import { describe, expect, it, vi } from 'vitest';
-import type { Order } from '@/server/orders/types';
+import type { OrderListItem as Order } from '@/server/orders/types';
 
 const now = new Date('2026-11-11T06:00:00Z');
 const mk = (id: string, status: Order['status'], hoursAgo: number, extra: Partial<Order> = {}) =>
@@ -27,7 +27,7 @@ const orders = [
 ];
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/server/store', () => ({ getStore: () => ({ listOrders: async () => orders }) }));
+vi.mock('@/server/store/orders', () => ({ listOrders: async () => orders }));
 
 describe('daily report', () => {
   it('groups the open orders and counts the new ones', async () => {

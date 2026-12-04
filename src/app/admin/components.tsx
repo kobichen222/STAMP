@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { statusLabel, STATUS_LABEL, type Order, type OrderStatus } from '@/server/orders/types';
+import { statusLabel, STATUS_LABEL, type Order, type OrderItem, type OrderListItem, type OrderStatus } from '@/server/orders/types';
 import { ageText, ageTone, orderTime } from '@/lib/age';
 import { Icon } from '@/components/ui/Icon';
 
@@ -20,12 +20,12 @@ export function StatusBadge({ status, method }: { status: OrderStatus; method?: 
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${TONE[status] ?? 'bg-surface text-ink-2'}`}>{statusLabel(status, method)}</span>;
 }
 
-export function Preview({ order, index = 0, className = 'h-16 w-24' }: { order: Order; index?: number; className?: string }) {
-  const item = order.items[index];
+/** The production preview of one order line (its production SVG), or a dash when the line has none yet. */
+export function Preview({ item, className = 'h-16 w-24' }: { item?: Pick<OrderItem, 'files' | 'designVersionId'>; className?: string }) {
   const f = item?.files.find((x) => x.kind === 'production-svg');
   return (
     <div className={`grid shrink-0 place-items-center rounded-lg border border-line bg-white p-1 ${className}`}>
-      {f ? <img src={`/api/admin/files/?path=${encodeURIComponent(f.path)}&inline=1&v=${encodeURIComponent(item.designVersionId)}`} alt="" loading="lazy" decoding="async" className="max-h-full max-w-full" /> : <span className="text-xs text-muted">—</span>}
+      {f && item ? <img src={`/api/admin/files/?path=${encodeURIComponent(f.path)}&inline=1&v=${encodeURIComponent(item.designVersionId)}`} alt="" loading="lazy" decoding="async" className="max-h-full max-w-full" /> : <span className="text-xs text-muted">—</span>}
     </div>
   );
 }
@@ -60,7 +60,7 @@ export function CourierBadge({ o }: { o: Pick<Order, 'shipping'> }) {
   );
 }
 
-export function OrderRow({ o }: { o: Order }) {
+export function OrderRow({ o }: { o: OrderListItem }) {
   const items = o.items.map((i) => `${i.productName} ×${i.quantity} ₪${i.total}`).join(', ');
   const price = <span className="shrink-0 text-sm font-bold tabular-nums xl:text-base">₪{o.total}</span>;
   return (
@@ -71,7 +71,7 @@ export function OrderRow({ o }: { o: Order }) {
       className="block border-b border-line px-3 py-3 last:border-0 hover:bg-surface sm:px-4 xl:grid xl:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_auto_minmax(0,13rem)_auto] xl:items-center xl:gap-4"
     >
       <div className="flex items-start gap-3 xl:contents">
-        <Preview order={o} className="h-12 w-16 sm:h-16 sm:w-24" />
+        <Preview item={o.items[0]} className="h-12 w-16 sm:h-16 sm:w-24" />
         <div className="min-w-0 flex-1">
           <p className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate text-sm font-bold sm:text-base" dir="ltr">

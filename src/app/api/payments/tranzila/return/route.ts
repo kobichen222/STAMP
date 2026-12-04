@@ -1,5 +1,5 @@
-import { failPayment, saveOrder } from '@/server/orders/service';
-import { alertPaymentFailed, codeText, logPayment } from '@/server/payment-log';
+import { alertPaymentFailedOnce, failPayment } from '@/server/orders/service';
+import { codeText, logPayment } from '@/server/payment-log';
 import { orderFor, readFields } from '../fields';
 
 export const dynamic = 'force-dynamic';
@@ -30,12 +30,9 @@ async function handle(req: Request) {
   const failed = url.searchParams.get('result') === 'fail' || (f.Response !== undefined && f.Response !== '000');
   await logPayment({ orderId: o.id, kind: 'return', ok: !failed, code: f.Response, sum: Number(f.sum) || null, message: failed ? `הלקוח חזר מדף התשלום בלי תשלום · ${codeText(f.Response)}` : 'הלקוח חזר מדף התשלום אחרי תשלום', fields: f });
   if (failed) {
-    await failPayment(o, 'customer', `חזרה מדף התשלום${f.Response ? ` (Response ${f.Response})` : ''}`, f.Response);
-    if (o.paymentStatus !== 'paid' && !o.notificationsSent.includes('payment.failed:staff')) {
-      o.notificationsSent.push('payment.failed:staff');
-      await saveOrder(o);
-      await alertPaymentFailed(o, f.Response, 'חזרה מדף התשלום');
-    }
+    const fresh = await failPayment(o, 'customer', `חזרה מדף התשלום${f.Response ? ` (Response ${f.Response})` : ''}`, f.Response);
+    // no alert for an order that is paid by now (notify may have won meanwhile); once per order otherwise
+    if (fresh.paymentStatus !== 'paid') await alertPaymentFailedOnce(fresh, f.Response, 'חזרה מדף התשלום');
   }
   const to = new URL(`/order/${o.id}/`, url.origin);
   to.searchParams.set('t', o.token);

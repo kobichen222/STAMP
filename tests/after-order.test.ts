@@ -160,21 +160,21 @@ const etaOf = (id: string) => DEFAULT_RULES.shipping.find((m) => m.id === id)!.e
 
 describe('a card order that did not go through', () => {
   it('keeps the decline code, and a report without a code keeps it for the same failure', async () => {
-    const o = await createOrder(input({ method: 'courier', address: { street: 'הרצל 1', city: 'תל אביב' } }));
+    let o = await createOrder(input({ method: 'courier', address: { street: 'הרצל 1', city: 'תל אביב' } }));
     expect(o.lastPaymentCode).toBeUndefined();
-    await failPayment(o, 'tranzila', 'Response 004', '004');
+    o = await failPayment(o, 'tranzila', 'Response 004', '004');
     expect(o.status).toBe('PAYMENT_FAILED');
     expect((await loadOrder(o.id))!.lastPaymentCode).toBe('004');
-    await failPayment(o, 'customer', 'חזרה מדף התשלום');
+    o = await failPayment(o, 'customer', 'חזרה מדף התשלום');
     expect((await loadOrder(o.id))!.lastPaymentCode).toBe('004');
-    await failPayment(o, 'tranzila', 'Response 036', '036');
+    o = await failPayment(o, 'tranzila', 'Response 036', '036');
     expect((await loadOrder(o.id))!.lastPaymentCode).toBe('036');
   });
 
   it('a payment approved with another amount clears the stored code (the customer may have been charged)', async () => {
-    const o = await createOrder(input({ method: 'courier', address: { street: 'הרצל 1', city: 'תל אביב' } }));
-    await failPayment(o, 'tranzila', 'Response 004', '004');
-    expect(await confirmPayment(o, { amount: o.total + 10, actor: 'tranzila' })).toBe('amount_mismatch');
+    let o = await createOrder(input({ method: 'courier', address: { street: 'הרצל 1', city: 'תל אביב' } }));
+    o = await failPayment(o, 'tranzila', 'Response 004', '004');
+    expect((await confirmPayment(o, { amount: o.total + 10, actor: 'tranzila' })).result).toBe('amount_mismatch');
     const stored = (await loadOrder(o.id))!;
     expect(stored.lastPaymentCode).toBeUndefined();
     expect(stored.paymentStatus).toBe('failed');

@@ -13,6 +13,12 @@ vi.mock('@/server/whatsapp', async (importOriginal) => ({
   whatsappCustomer: vi.fn(async () => false),
   whatsappStaff: vi.fn(async () => 0),
 }));
+// No database here: every message notify asks for is claimed, and its outcome is dropped.
+vi.mock('@/server/store/orders', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/store/orders')>()),
+  claimMessages: vi.fn(async (_id: string, specs: { key: string }[]) => specs.map((s) => s.key)),
+  finishMessages: vi.fn(async () => undefined),
+}));
 
 import { SITE } from '@/lib/config';
 import { notify, orderCreatedCustomer } from '@/server/notifications';
@@ -20,7 +26,8 @@ import type { Order, OrderItem } from '@/server/orders/types';
 
 const item = (n: number, extra: Partial<OrderItem> = {}): OrderItem =>
   ({
-    id: `i${n}`,
+    id: `${n}`,
+    rev: 1,
     productName: `חותמת ${n}`,
     size: '38x14',
     width: 38,
@@ -58,6 +65,7 @@ const order = (extra: Partial<Order> = {}): Order =>
     staffNotes: [],
     audit: [],
     notificationsSent: [],
+    version: 1,
     ...extra,
   }) as Order;
 

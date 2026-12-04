@@ -11,5 +11,10 @@ export default defineConfig({
       'opentype.js': path.resolve(import.meta.dirname, 'node_modules/opentype.js/dist/opentype.mjs'),
     },
   },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    // The drawing tests are CPU-bound and run in parallel with the database tests:
+    // a test that takes 2 s alone takes 4 s and more in a full run, too close to the 5 s default.
+    testTimeout: 30_000,
+  },
 });

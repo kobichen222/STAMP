@@ -9,7 +9,8 @@ import { saveOrderItemBot } from '@/app/admin/order-edit-actions';
 /** The bot's box fixed to one order line: one card, saved into the order instead of the cart. */
 export function LineStampEditor({
   id,
-  index,
+  itemId,
+  rev,
   open,
   on,
   body,
@@ -18,7 +19,9 @@ export function LineStampEditor({
   rules,
 }: {
   id: string;
-  index: number;
+  /** The line's stable id and the rev the page was opened with (a newer line refuses the save). */
+  itemId: string;
+  rev: number;
   open: LineEdit['open'];
   on: string;
   body: string;
@@ -31,7 +34,7 @@ export function LineStampEditor({
   // null = saved, and the page goes back to the order's edit page; otherwise the reason, shown under the bar
   async function save(ask: LineAsk): Promise<string | null> {
     try {
-      const r = await saveOrderItemBot(id, index, ask);
+      const r = await saveOrderItemBot(id, itemId, rev, ask);
       if (!r.ok) return r.error;
     } catch {
       return 'השמירה נכשלה';

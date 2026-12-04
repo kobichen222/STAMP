@@ -193,13 +193,16 @@ describe('editing an order in the admin', () => {
 
     ctl.changed = true;
     ctl.calls = 0;
-    const changes = await applyOrderEdit(order, { customer: { name: 'בדיקה בדיקה', phone: '0501234567' }, shipping: { method: 'pickup' }, items: [{ id: '1', quantity: 3, ink: 'blue' }] }, 'admin');
+    const { changes, order: after } = await applyOrderEdit(order.id, order.version, { customer: { name: 'בדיקה בדיקה', phone: '0501234567' }, shipping: { method: 'pickup' }, items: [{ id: '1', quantity: 3, ink: 'blue' }] }, 'admin');
     expect(changes.length).toBeGreaterThan(0);
     expect(ctl.calls).toBe(0);
-    const edited = order.items[0];
+    const edited = after.items[0];
+    // the staff edit gave the line a new rev (R12), and its files live under it
+    expect(edited.rev).toBe(it0.rev + 1);
     expect(edited.design.bot?.svg).toBe(it0.design.bot?.svg);
     expect(edited.preflight.ready).toBe(true);
     const now = edited.files.find((f) => f.kind === 'production-svg')!;
+    expect(now.path.startsWith(`${order.id}/1.${edited.rev}/`)).toBe(true);
     expect(Buffer.from((await store.getFile(now.path))!.data).toString('utf8')).toBe(was);
   }, 60_000);
 });

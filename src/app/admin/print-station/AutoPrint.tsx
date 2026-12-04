@@ -64,7 +64,7 @@ export function AutoPrint() {
         window.print(); // kiosk-printing: straight to the default printer
         await new Promise((r) => setTimeout(r, 400));
       }
-      await logPrint(job.orderId, { index: it.index, printer: PRINTER, mirror: it.mirror, size: `${it.w}×${it.h} מ"מ`, device: 'תחנת הדפסה אוטומטית' }).catch(() => {});
+      await logPrint(job.orderId, { itemId: it.itemId, printer: PRINTER, mirror: it.mirror, size: `${it.w}×${it.h} מ"מ`, device: 'תחנת הדפסה אוטומטית' }).catch(() => {});
     }
     await markInProduction(job.orderId).catch(() => {});
     setPlate(null);

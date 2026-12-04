@@ -1,4 +1,13 @@
-import type { Order, OrderStatus } from '@/server/orders/types';
+import type { OrderListItem, OrderStatus } from '@/server/orders/types';
+
+/** What the calendar reads of an order: the list view's fields (its audit may hold status events only). */
+type Order = Pick<OrderListItem, 'id' | 'status' | 'customer' | 'shipping' | 'urgent' | 'audit' | 'createdAt' | 'updatedAt'>;
+
+/**
+ * When a courier was ordered, per order id (the latest 'shipment_created' / 'tracking' event). The list view's audit
+ * holds status events only, so the calendar page reads these events apart (store listEvents) and passes them here.
+ */
+export type BookedAt = ReadonlyMap<string, string>;
 
 /**
  * The shipping & pickup calendar: where every order sits on the week, derived only from its status
@@ -73,7 +82,7 @@ export function courierDay(at: Date | string): string {
 
 const lastAt = (o: Order, pred: (a: Order['audit'][number]) => boolean) => [...o.audit].reverse().find(pred)?.at;
 
-export function eventsOf(o: Order, now: Date = new Date()): CalEvent[] {
+export function eventsOf(o: Order, now: Date = new Date(), booked?: BookedAt): CalEvent[] {
   if (DONE.includes(o.status)) return [];
   const today = dayKey(now);
   const base = {
@@ -88,7 +97,7 @@ export function eventsOf(o: Order, now: Date = new Date()): CalEvent[] {
   const readyAt = lastAt(o, (a) => a.action === 'status' && a.to === 'READY_FOR_SHIPPING');
   const shippedAt = lastAt(o, (a) => a.action === 'status' && a.to === 'SHIPPED');
   const deliveredAt = lastAt(o, (a) => a.action === 'status' && a.to === 'DELIVERED');
-  const bookedAt = o.shipping.trackingNumber ? lastAt(o, (a) => a.action === 'shipment_created' || a.action === 'tracking') : undefined;
+  const bookedAt = o.shipping.trackingNumber ? (lastAt(o, (a) => a.action === 'shipment_created' || a.action === 'tracking') ?? booked?.get(o.id)) : undefined;
   const out: CalEvent[] = [];
   const at = (kind: EventKind, track: Track, when: string, extra: Partial<CalEvent> = {}): CalEvent => ({ id: `${o.id}:${kind}`, track, kind, day: dayKey(when), time: hm(when), minute: minuteOf(when), ...base, ...extra });
 
@@ -131,8 +140,8 @@ export interface CalDay {
 }
 
 /** The seven days from `start` (a Sunday), each with its events in time order (urgent first within the same time). */
-export function buildWeek(orders: Order[], start: string, now: Date = new Date()): CalDay[] {
-  const events = orders.flatMap((o) => eventsOf(o, now));
+export function buildWeek(orders: Order[], start: string, now: Date = new Date(), booked?: BookedAt): CalDay[] {
+  const events = orders.flatMap((o) => eventsOf(o, now, booked));
   const sort = (a: CalEvent, b: CalEvent) => a.minute - b.minute || Number(!!b.urgent) - Number(!!a.urgent) || a.orderId.localeCompare(b.orderId);
   return Array.from({ length: 7 }, (_, i) => {
     const key = addDays(start, i);

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { addDays, buildWeek, COURIER_WINDOW, dayKey, inTheWorks, weekStart, type CalEvent, type EventKind } from '@/lib/ship-calendar';
-import { getStore } from '@/server/store';
+import { listEvents, listOrders } from '@/server/store/orders';
 
 import { PageHead } from '../blocks';
 
@@ -104,8 +104,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const now = new Date();
   const today = dayKey(now);
   const start = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(week ?? '') ? week! : today);
-  const orders = await getStore().listOrders({ limit: 500 });
-  const days = buildWeek(orders, start, now);
+  const [orders, created, tracking] = await Promise.all([listOrders({ limit: 500 }), listEvents({ action: 'shipment_created', limit: 500 }), listEvents({ action: 'tracking', limit: 500 })]);
+  // when a courier was ordered, per order (the list view's audit holds status events only)
+  const booked = new Map<string, string>();
+  for (const e of [...created, ...tracking]) if (!booked.has(e.orderId) || e.at > booked.get(e.orderId)!) booked.set(e.orderId, e.at);
+  const days = buildWeek(orders, start, now, booked);
   const making = inTheWorks(orders);
   const todayCol = days.find((d) => d.key === today);
   const waitingCourier = todayCol?.courier.filter((e) => e.kind === 'courier-waiting' || e.kind === 'courier-unbooked') ?? [];

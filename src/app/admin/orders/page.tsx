@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { getStore } from '@/server/store';
-import type { Order, OrderStatus } from '@/server/orders/types';
+import { listOrders } from '@/server/store/orders';
+import type { OrderListItem, OrderStatus } from '@/server/orders/types';
 import { Icon } from '@/components/ui/Icon';
 import { nis } from '@/lib/numbers';
 import { PageHead, SectionTitle, Stats, Tabs } from '../blocks';
@@ -10,7 +10,7 @@ export const metadata = { title: 'הזמנות' };
 
 /** Checkout started but the card payment never went through – kept out of "הכל", in a tab of their own. */
 const ABANDONED: OrderStatus[] = ['PAYMENT_PENDING', 'PAYMENT_FAILED'];
-const isAbandoned = (o: Order) => ABANDONED.includes(o.status) && o.paymentStatus !== 'paid';
+const isAbandoned = (o: OrderListItem) => ABANDONED.includes(o.status) && o.paymentStatus !== 'paid';
 
 /** Quick filters, in the order staff work through them. */
 const VIEWS: { key: string; label: string; statuses?: OrderStatus[]; tone?: string }[] = [
@@ -38,7 +38,7 @@ function dayLabel(key: string) {
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ q?: string; view?: string; status?: string }> }) {
   const { q, view: viewParam, status } = await searchParams;
-  const all = await getStore().listOrders({ q, limit: 500 });
+  const all = await listOrders({ q: q?.trim() || undefined, limit: 500 });
   // Old links used ?status=A,B – keep them working.
   const legacy = status ? (status.split(',') as OrderStatus[]) : undefined;
   const view = VIEWS.find((v) => v.key === (ALIAS[viewParam ?? ''] ?? viewParam)) ?? VIEWS[0];
@@ -50,7 +50,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const urgent = orders.filter((o) => o.urgent).length;
   const todays = real.filter((o) => dayKey(o.createdAt) === dayKey(new Date().toISOString()));
 
-  const groups = new Map<string, Order[]>();
+  const groups = new Map<string, OrderListItem[]>();
   for (const o of orders) {
     const k = dayKey(o.createdAt);
     groups.set(k, [...(groups.get(k) ?? []), o]);

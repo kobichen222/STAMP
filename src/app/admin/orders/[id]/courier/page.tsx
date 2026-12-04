@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SITE } from '@/lib/config';
 import { DEFAULT_RULES } from '@/lib/pricing';
-import { loadOrder } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 import { requireStaff } from '@/server/staff';
 import { carrierCardFor, splitStreet } from '@/server/shipping/datalogics';
 import { PrintButton } from './PrintButton';
@@ -18,7 +18,7 @@ export default async function CourierSlip({ params, searchParams }: { params: Pr
   await requireStaff(['admin', 'production']);
   const { id } = await params;
   const sp = await searchParams;
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   if (!o) notFound();
   const size: Size = sp.size && sp.size in SIZES ? (sp.size as Size) : 'a6';
   const page = SIZES[size];

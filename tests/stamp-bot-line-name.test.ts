@@ -119,6 +119,7 @@ describe('the customer reads the card name, the studio does not', () => {
   const item = (extra: Partial<OrderItem> = {}): OrderItem =>
     ({
       id: '1',
+      rev: 1,
       productSlug: ROUND,
       productName: TITLE,
       cardName: 'עגול 40',
@@ -137,7 +138,7 @@ describe('the customer reads the card name, the studio does not', () => {
       files: [],
       ...extra,
     }) as OrderItem;
-  const order = { id: 'ORD-261130-AB12', token: 't', customer: { name: 'דנה לוי', phone: '0501234567', email: 'd@example.com' }, shipping: { method: 'pickup', label: 'איסוף', price: 0 }, items: [item()], subtotal: 89, discount: 0, shippingPrice: 0, total: 89, paymentStatus: 'paid', notificationsSent: [] } as unknown as Order;
+  const order = { id: 'ORD-261130-AB12', token: 't', customer: { name: 'דנה לוי', phone: '0501234567', email: 'd@example.com' }, shipping: { method: 'pickup', label: 'איסוף', price: 0 }, items: [item()], subtotal: 89, discount: 0, shippingPrice: 0, total: 89, paymentStatus: 'paid', notificationsSent: [], version: 1 } as unknown as Order;
 
   it('the "order received" e-mail and its text name the line by lineName', () => {
     const { parts, text } = orderCreatedCustomer(order);

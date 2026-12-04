@@ -4,11 +4,12 @@ import { escapeHtml, MailNotConfiguredError, sendMail } from '@/lib/mail';
 import { emailDetails, emailHighlight, emailLayout, emailP, emailSteps, type EmailParts } from '@/lib/email-template';
 import { lineName } from '@/lib/line-name';
 import type { Order } from './orders/types';
-import { whatsappCustomer, whatsappStaff } from './whatsapp';
+import { claimMessages, finishMessages, type MessageResult, type MessageSpec } from './store/orders';
+import { staffChats, toChatId, whatsappConfigured, whatsappCustomer, whatsappCustomerOn, whatsappStaff } from './whatsapp';
 
 /**
  * Notifications engine (spec §177–179): every event is sent at most once per
- * order+recipient+template, tracked in order.notificationsSent.
+ * order+recipient+template, tracked as s2g_messages rows (their sent keys are order.notificationsSent).
  */
 export type NotifyEvent = 'order.created' | 'order.awaiting_approval' | 'production.started' | 'order.ready_for_pickup' | 'order.shipped' | 'order.production_error' | 'order.reward';
 
@@ -67,11 +68,14 @@ function stampPictures(o: Order): string {
   return o.items.map((_, i) => stampPicture(o, i)).join('');
 }
 
-/** The picture of item `i` (see stampPictures), or '' when it has no production files yet or the site address is not absolute. */
+/**
+ * The picture of the item at position `i` (see stampPictures), or '' when it has no production files yet or the site
+ * address is not absolute. The preview link names the line by its stable id (`i` = item id).
+ */
 function stampPicture(o: Order, i: number): string {
   const it = o.items[i];
   if (!/^https?:\/\//.test(SITE.url) || !it.files.some((f) => f.kind === 'master-svg')) return '';
-  return `<p style="margin:12px 0;text-align:center"><img src="${SITE.url}/api/orders/${o.id}/preview/?t=${o.token}&amp;i=${i + 1}&amp;format=png" width="320" alt="${escapeHtml(`${it.productName} · ${it.size}`)}" style="max-width:100%;height:auto;border:1px solid #e3e8ef;border-radius:10px;background:#ffffff"></p>`;
+  return `<p style="margin:12px 0;text-align:center"><img src="${SITE.url}/api/orders/${o.id}/preview/?t=${o.token}&amp;i=${encodeURIComponent(it.id)}&amp;format=png" width="320" alt="${escapeHtml(`${it.productName} · ${it.size}`)}" style="max-width:100%;height:auto;border:1px solid #e3e8ef;border-radius:10px;background:#ffffff"></p>`;
 }
 
 const FONT = "Heebo,'Segoe UI',Arial,Helvetica,sans-serif"; // the layout's font stack
@@ -331,7 +335,16 @@ export function trackingLink(o: Pick<Order, 'id' | 'token'>) {
   return `${SITE.url}/order/${o.id}/?t=${o.token}`;
 }
 
-/** Returns the event ids that were actually sent (caller stores them on the order). */
+/**
+ * Sends an event's messages, each at most once per order (s2g_messages, docs/ORDER_MODEL.md section 4):
+ * 1. a spec per channel that is on and has an address (customer e-mail, customer WhatsApp on a mobile, staff e-mail,
+ *    staff WhatsApp when configured with numbers), within opts.customer / opts.staff;
+ * 2. claimMessages: a key is claimed by one sender; a sent key never again, a failed one again, a pending one again
+ *    after 10 minutes;
+ * 3. only the claimed keys are sent;
+ * 4. finishMessages records sent / failed with the error.
+ * Returns the keys sent now (the old notificationsSent ids). Callers no longer record them.
+ */
 export async function notify(
   order: Order,
   event: NotifyEvent,
@@ -339,50 +352,61 @@ export async function notify(
   opts: { customer?: boolean; staff?: boolean } = {},
 ): Promise<string[]> {
   const b = build(event, order);
-  const sent: string[] = [];
-  const jobs: Promise<void>[] = [];
+  const wa = whatsappText(event, order);
+  const jobs: { spec: MessageSpec; send: () => Promise<void> }[] = [];
+  const spec = (key: string, recipient: MessageSpec['recipient'], channel: MessageSpec['channel'], address?: string): MessageSpec => ({ key, event, recipient, channel, ...(address ? { address } : {}) });
   if (b.customer && order.customer.email && opts.customer !== false) {
-    const id = `${event}:customer`;
-    if (!order.notificationsSent.includes(id)) {
-      jobs.push(
+    const parts = b.customer;
+    jobs.push({
+      spec: spec(`${event}:customer`, 'customer', 'email', order.customer.email),
+      send: () =>
         sendMail({
           to: [order.customer.email!],
           subject: b.subject,
-          html: emailLayout(b.customer),
+          html: emailLayout(parts),
           ...(b.customerText ? { text: b.customerText } : {}),
           ...(b.customerReplyTo ? { replyTo: b.customerReplyTo } : {}),
-        }).then(() => void sent.push(id)),
-      );
-    }
+        }),
+    });
   }
   if (b.staff && opts.staff !== false) {
-    const id = `${event}:staff`;
-    if (!order.notificationsSent.includes(id)) {
-      jobs.push(
-        sendMail({
-          subject: `[${order.id}] ${b.staff.title} – ${order.customer.name}`,
-          html: emailLayout(b.staff),
-          replyTo: order.customer.email,
-          attachments,
-        }).then(() => void sent.push(id)),
-      );
-    }
+    const parts = b.staff;
+    jobs.push({
+      spec: spec(`${event}:staff`, 'staff', 'email'),
+      send: () => sendMail({ subject: `[${order.id}] ${parts.title} – ${order.customer.name}`, html: emailLayout(parts), replyTo: order.customer.email, attachments }),
+    });
   }
-  // WhatsApp (Green API): the same once-only rule, with its own ids. Does nothing until an instance is configured.
-  const wa = whatsappText(event, order);
-  if (wa.customer && opts.customer !== false) {
-    const id = `${event}:customer:wa`;
-    if (!order.notificationsSent.includes(id)) jobs.push(whatsappCustomer(order.customer.phone, wa.customer).then((ok) => void (ok && sent.push(id))));
+  // WhatsApp (Green API): the same once-only rule, with its own ids. Nothing is claimed until an instance is configured.
+  const text = { customer: wa.customer, staff: wa.staff };
+  if (text.customer && opts.customer !== false && whatsappCustomerOn() && toChatId(order.customer.phone)) {
+    jobs.push({
+      spec: spec(`${event}:customer:wa`, 'customer', 'whatsapp', order.customer.phone),
+      send: async () => {
+        if (!(await whatsappCustomer(order.customer.phone, text.customer!))) throw new Error('WhatsApp message to the customer was not sent');
+      },
+    });
   }
-  if (wa.staff && opts.staff !== false) {
-    const id = `${event}:staff:wa`;
-    if (!order.notificationsSent.includes(id)) jobs.push(whatsappStaff(wa.staff).then((n) => void (n && sent.push(id))));
+  if (text.staff && opts.staff !== false && whatsappConfigured() && staffChats().length) {
+    jobs.push({
+      spec: spec(`${event}:staff:wa`, 'staff', 'whatsapp'),
+      send: async () => {
+        if (!(await whatsappStaff(text.staff!))) throw new Error('WhatsApp message reached no staff number');
+      },
+    });
   }
-  const results = await Promise.allSettled(jobs);
-  for (const r of results) {
-    if (r.status !== 'rejected') continue;
+  if (!jobs.length) return [];
+
+  const claimed = new Set(await claimMessages(order.id, jobs.map((j) => j.spec)));
+  const mine = jobs.filter((j) => claimed.has(j.spec.key));
+  if (!mine.length) return [];
+  const results = await Promise.allSettled(mine.map((j) => j.send()));
+  const outcome: MessageResult[] = mine.map((j, i) => {
+    const r = results[i];
+    if (r.status === 'fulfilled') return { key: j.spec.key, status: 'sent' };
     if (r.reason instanceof MailNotConfiguredError) console.warn(`[notify] ${event}: e-mail not configured (RESEND_API_KEY)`);
     else console.error('[notify]', event, r.reason);
-  }
-  return sent;
+    return { key: j.spec.key, status: 'failed', error: (r.reason instanceof Error ? r.reason.message : String(r.reason)).slice(0, 500) };
+  });
+  await finishMessages(order.id, outcome);
+  return outcome.filter((r) => r.status === 'sent').map((r) => r.key);
 }

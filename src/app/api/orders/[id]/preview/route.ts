@@ -1,20 +1,26 @@
-import { loadOrder, verifyToken } from '@/server/orders/service';
+import { verifyToken } from '@/server/orders/service';
 import { getStore } from '@/server/store';
+import { getOrder } from '@/server/store/orders';
 import { INK_COLORS } from '@/designer/types';
 
 /** Width of the PNG proof (?format=png), sized for e-mail: clients there do not render SVG. */
 const PNG_WIDTH = 320;
 
-/** Customer proof image for an order item (?t=token&i=1), shown in the ink colour, never mirrored. */
+/**
+ * Customer proof image for an order item (?t=token&i=<item id>), shown in the ink colour, never mirrored.
+ * `i` is the line's stable id; converted orders keep ids equal to the old position + 1, so links e-mailed
+ * before the change (`i=1`, `i=2`) still name the same line. Without `i`, the first line.
+ */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const url = new URL(req.url);
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   if (!verifyToken(o, url.searchParams.get('t'))) return new Response('not found', { status: 404 });
-  const item = o!.items[Math.max(0, Number(url.searchParams.get('i') || 1) - 1)];
+  const i = url.searchParams.get('i');
+  const item = i ? o!.items.find((it) => it.id === i) : o!.items[0];
   const master = item?.files.find((f) => f.kind === 'master-svg');
   const file = master && (await getStore().getFile(master.path));
-  if (!file) return new Response('not found', { status: 404 });
+  if (!item || !file) return new Response('not found', { status: 404 });
   const svg = new TextDecoder()
     .decode(file.data)
     .replace(/<metadata[\s\S]*?<\/metadata>/, '')

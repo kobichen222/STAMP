@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { ageText, ageTone } from '@/lib/age';
 import { addDays, buildReport, dayKey, isAbandoned, isSale, resolveRange } from '@/lib/reports';
-import type { Order, OrderStatus } from '@/server/orders/types';
+import type { OrderListItem, OrderStatus } from '@/server/orders/types';
 import { paymentHealth } from '@/server/payment-log';
-import { getStore } from '@/server/store';
 import { listContacts } from '@/server/store/neon';
+import { adminCounts, listOrders } from '@/server/store/orders';
 import { int, nis, pct } from '@/lib/numbers';
 import { Delta, Tile } from './charts';
 import { OrderRow } from './components';
@@ -37,8 +37,12 @@ function Health({ label, ok, warn }: { label: string; ok: boolean; warn?: string
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
   const { stage: stageParam } = await searchParams;
-  const store = getStore();
-  const [orders, payHealth, contacts] = await Promise.all([store.listOrders({ limit: 3000 }), paymentHealth().catch(() => null), listContacts(500).catch(() => [])]);
+  const [orders, payHealth, contacts, counts] = await Promise.all([
+    listOrders({ limit: 3000 }),
+    paymentHealth().catch(() => null),
+    listContacts(500).catch(() => []),
+    adminCounts().catch(() => null),
+  ]);
   const now = new Date();
   const today = dayKey(now);
   const yesterday = addDays(today, -1);
@@ -47,8 +51,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const sales = orders.filter(isSale);
   const todays = sales.filter((o) => dayKey(o.createdAt) === today);
   const sameTime = sales.filter((o) => dayKey(o.createdAt) === yesterday && Date.parse(o.createdAt) <= now.getTime() - 86_400_000);
-  const sum = (list: Order[]) => list.reduce((s, o) => s + o.total, 0);
-  const stamps = (list: Order[]) => list.reduce((n, o) => n + o.items.reduce((m, i) => m + i.quantity, 0), 0);
+  const sum = (list: OrderListItem[]) => list.reduce((s, o) => s + o.total, 0);
+  const stamps = (list: OrderListItem[]) => list.reduce((n, o) => n + o.items.reduce((m, i) => m + i.quantity, 0), 0);
   const revToday = { value: sum(todays), prev: sum(sameTime) };
 
   const week = buildReport(orders, resolveRange({ range: '7' }, orders, now));
@@ -66,7 +70,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const shown = active ? active.list.slice(0, 12) : orders.filter((o) => !isAbandoned(o)).slice(0, 8);
 
   const open = stages.filter((s) => s.key !== 'shipped').flatMap((s) => s.list);
-  const count = (f: (o: Order) => boolean) => orders.filter(f).length;
+  const count = (f: (o: OrderListItem) => boolean) => orders.filter(f).length;
   const alerts = [
     { n: count((o) => o.status === 'PRODUCTION_FILE_ERROR'), label: 'שגיאות בקובץ ייצור', href: '/admin/orders/?view=issues', tone: 'bad' },
     { n: count((o) => o.status === 'CHANGE_REQUESTED'), label: 'לקוחות ביקשו שינוי', href: '/admin/orders/?view=todo', tone: 'bad' },
@@ -75,6 +79,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     { n: count((o) => o.status === 'PAYMENT_PENDING' && o.paymentMethod === 'manual'), label: 'ממתינות לתשלום מול הסטודיו', href: '/admin/orders/?view=abandoned', tone: 'warn' },
     { n: payHealth?.stuck.length ?? 0, label: 'תשלומים בלי תשובה מהסליקה', href: '/admin/payments/', tone: 'warn' },
     { n: openLeads, label: 'פניות שלא טופלו', href: '/admin/leads/', tone: 'blue' },
+    { n: counts?.conversionIssues ?? 0, label: 'הזמנות שההמרה שלהן לא תואמת', href: '/admin/orders/conversion/', tone: 'warn' },
   ].filter((a) => a.n > 0);
   const TONE: Record<string, string> = { bad: 'border-bad/25 bg-bad/5 text-bad', warn: 'border-warn/30 bg-warn/5 text-warn', blue: 'border-blue/20 bg-blue-50 text-blue' };
 

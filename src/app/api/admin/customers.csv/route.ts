@@ -1,12 +1,12 @@
 import { csv, csvResponse } from '@/server/csv';
 import { requireStaff } from '@/server/staff';
-import { getStore } from '@/server/store';
+import { listOrders } from '@/server/store/orders';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   await requireStaff(['admin']);
-  const orders = await getStore().listOrders({ limit: 5000 });
+  const orders = await listOrders({ limit: 5000 });
   const map = new Map<string, { name: string; phone: string; email?: string; company?: string; count: number; total: number; last: string }>();
   for (const o of orders) {
     const key = o.customer.phone.replace(/\D/g, '').slice(-9) || o.id;

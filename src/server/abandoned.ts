@@ -6,8 +6,11 @@ import { escapeHtml, sendMail } from '@/lib/mail';
 import { lineCardName } from '@/stamp-bot/card-name';
 import { trackingLink } from './notifications';
 import { checkPaymentsAlive } from './payment-log';
-import { getStore } from './store';
 import { db } from './store/neon';
+import { claimMessages, dueReminderOrders, finishMessages, hasLaterPaidOrReminded, recentOrderForEmail } from './store/orders';
+
+/** The message key of the "complete your payment" reminder (the old notificationsSent id). */
+const REMINDER = 'payment.reminder';
 
 /**
  * Abandoned checkout: the checkout saves the cart once a valid e-mail is typed.
@@ -141,9 +144,9 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
   for (const r of due) {
     const email = String(r.email);
     // An order for the same e-mail since the cart was saved means it wasn't abandoned.
-    const [order] = await sql`select id from s2g_orders where lower(customer_email) = ${email} and created_at > now() - interval '3 days' limit 1`;
-    if (order) {
-      await sql`update s2g_carts set converted_order = ${String(order.id)} where id = ${String(r.id)}`;
+    const orderId = await recentOrderForEmail(email, 3);
+    if (orderId) {
+      await sql`update s2g_carts set converted_order = ${orderId} where id = ${String(r.id)}`;
       continue;
     }
     try {
@@ -155,24 +158,22 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
     }
   }
 
-  // 2) Card orders created but never paid.
+  // 2) Card orders created but never paid (live, card, with an e-mail, 20 minutes to 2 days old, no reminder sent).
   // Newest first: one reminder per person, for their latest unpaid order only.
-  const pending = (await getStore().listOrders({ status: ['PAYMENT_PENDING'], limit: 50 })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const now = Date.now();
+  const pending = await dueReminderOrders({ minutes: ABANDON_MINUTES, limit: 50 });
   const seen = new Set<string>();
   for (const o of pending) {
-    const age = now - new Date(o.createdAt).getTime();
-    if (!o.customer.email || o.paymentMethod === 'manual' || age < ABANDON_MINUTES * 60_000 || age > 2 * 864e5 || o.notificationsSent.includes('payment.reminder')) continue;
+    if (!o.customer.email) continue;
     const email = o.customer.email.toLowerCase();
     const [stop] = await sql`select 1 from s2g_carts where lower(email) = ${email} and unsubscribed limit 1`;
     // Already reminded about another order, or paid a later one (a retry that went through).
-    const [later] = await sql`select 1 from s2g_orders where lower(customer_email) = ${email} and id <> ${o.id} and created_at > now() - interval '3 days'
-      and (payment_status = 'paid' or data->'notificationsSent' ? 'payment.reminder') limit 1`;
-    const dup = seen.has(email) || !!later;
+    const dup = seen.has(email) || (await hasLaterPaidOrReminded(email, o.id));
     seen.add(email);
-    o.notificationsSent.push('payment.reminder');
-    await getStore().saveOrder(o);
+    // A reminder that should not go out is simply not claimed (R13); the next sweep looks again.
     if (stop || dup) continue;
+    // One reminder ever: a failed one is not claimed again.
+    const claimed = await claimMessages(o.id, [{ key: REMINDER, event: REMINDER, recipient: 'customer', channel: 'email', address: o.customer.email }], { retryFailed: false });
+    if (!claimed.includes(REMINDER)) continue;
     try {
       await sendMail({
         to: [o.customer.email],
@@ -190,8 +191,10 @@ export async function sweepAbandoned(force = false): Promise<{ carts: number; pa
         }),
       });
       done.payments++;
+      await finishMessages(o.id, [{ key: REMINDER, status: 'sent' }]);
     } catch (e) {
       console.error('[abandoned] payment mail', o.id, e);
+      await finishMessages(o.id, [{ key: REMINDER, status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 500) }]);
     }
   }
   await checkPaymentsAlive().catch((e) => console.error('[payment-log] alive', e));

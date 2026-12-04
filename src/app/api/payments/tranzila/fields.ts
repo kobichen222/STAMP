@@ -1,5 +1,6 @@
 import 'server-only';
-import { loadOrder, verifyToken } from '@/server/orders/service';
+import { verifyToken } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 
 /** Tranzila posts form data (or query string on GET); our custom fields come back as sent. */
 export async function readFields(req: Request): Promise<Record<string, string>> {
@@ -16,10 +17,10 @@ export async function readFields(req: Request): Promise<Record<string, string>> 
   return out;
 }
 
-/** The order named by the result, only when its private token matches. */
+/** The order named by the result (a fresh read; a deleted order is not found), only when its private token matches. */
 export async function orderFor(f: Record<string, string>) {
   const id = f.order_id;
   if (!id || !/^ORD-[\w-]{4,30}$/.test(id)) return null;
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   return verifyToken(o, f.otk ?? null) ? o : null;
 }

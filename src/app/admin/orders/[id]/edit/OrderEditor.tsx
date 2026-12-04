@@ -60,18 +60,19 @@ export function OrderEditor({ order: o, rules, basePrices }: { order: Order; rul
     return { subtotal: cart.subtotal, discount, shipping: cart.shipping, total: Math.max(0, Math.round((cart.subtotal - discount + cart.shipping + adj) * 100) / 100) };
   }, [items, ship, adjustment, rules, basePrices, o]);
 
-  const editDesign = (index: number) => {
-    const it = o.items[index];
+  // The designer saves back into this line by its stable id, as it was at this rev (a newer line refuses the save).
+  const editDesign = (it: Order['items'][number]) => {
     if (!it.productSlug) return;
-    const id = `ord-${o.id}-${index}`;
+    const id = `ord-${o.id}-${it.id}`;
     saveDesign({ id, name: `${o.id} · ${it.productName}`, productSlug: it.productSlug, productName: it.productName, size: it.size, design: it.design, previewSvg: '' }, false);
-    window.location.href = `/designer/${encodeURIComponent(it.productSlug)}/?design=${encodeURIComponent(id)}&orderEdit=${encodeURIComponent(o.id)}&item=${index}`;
+    window.location.href = `/designer/${encodeURIComponent(it.productSlug)}/?design=${encodeURIComponent(id)}&orderEdit=${encodeURIComponent(o.id)}&item=${encodeURIComponent(it.id)}&rev=${it.rev}`;
   };
 
   const save = () =>
     start(async () => {
       setMsg(null);
-      const r = await updateOrder(o.id, {
+      // o.version = the order as this form was opened: a newer order refuses the save (reload)
+      const r = await updateOrder(o.id, o.version, {
         customer,
         shipping: { method, address: need === 'none' ? undefined : address },
         items: items.filter((d) => !d.removed).map((d) => ({ id: d.id, quantity: d.quantity, ink: d.ink, addons: d.addons })),
@@ -94,25 +95,25 @@ export function OrderEditor({ order: o, rules, basePrices }: { order: Order; rul
         <section className="card p-4 sm:p-5">
           <h2 className="font-bold">פריטים</h2>
           <ul className="mt-3 space-y-3">
-            {o.items.map((it, i) => {
+            {o.items.map((it) => {
               const d = items.find((x) => x.id === it.id)!;
               return (
                 <li key={it.id} className={`rounded-2xl border border-line p-3 ${d.removed ? 'opacity-50' : ''}`}>
                   <div className="flex gap-3">
-                    <Preview order={o} index={i} className="h-16 w-20 sm:h-20 sm:w-28" />
+                    <Preview item={it} className="h-16 w-20 sm:h-20 sm:w-28" />
                     <div className="min-w-0 flex-1">
                       <p className="font-bold">{it.productName}</p>
                       <p className="text-xs text-muted">{it.size}</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {/* A bot stamp cannot be opened in the designer. */}
                         {!it.design.bot && (
-                          <button type="button" onClick={() => editDesign(i)} disabled={!it.productSlug || d.removed} className="btn-outline btn-sm">
+                          <button type="button" onClick={() => editDesign(it)} disabled={!it.productSlug || d.removed} className="btn-outline btn-sm">
                             <Icon name="edit" size={15} /> עריכת העיצוב
                           </button>
                         )}
                         {/* The bot's card for this line: a bot stamp opens as it is, an editor design is replaced. */}
                         {!d.removed && (
-                          <Link href={`/admin/orders/${encodeURIComponent(o.id)}/edit/stamp/${i}/`} className="btn-outline btn-sm">
+                          <Link href={`/admin/orders/${encodeURIComponent(o.id)}/edit/stamp/${encodeURIComponent(it.id)}/`} className="btn-outline btn-sm">
                             <Icon name="edit" size={15} /> {it.design.bot ? 'עריכת החותמת' : 'החלפה בחותמת מהצ׳אט'}
                           </Link>
                         )}

@@ -10,7 +10,7 @@ const PREF_KEY = 's2g-export-format';
  * CorelDRAW / laser software imports (remembered on this computer) and
  * whether to mirror; files are generated on demand from the locked design.
  */
-export function ExportMenu({ orderId, index, mirror, hasRasterLogo, logo, compact = false }: { orderId: string; index: number; mirror: boolean; hasRasterLogo?: boolean; /** The design carries a customer logo: 'png' when its picture can be downloaded too. */ logo?: 'vector' | 'png'; compact?: boolean }) {
+export function ExportMenu({ orderId, itemId, mirror, hasRasterLogo, logo, compact = false }: { orderId: string; /** The line's stable id. */ itemId: string; mirror: boolean; hasRasterLogo?: boolean; /** The design carries a customer logo: 'png' when its picture can be downloaded too. */ logo?: 'vector' | 'png'; compact?: boolean }) {
   const [format, setFormat] = useState<ExportFormat | 'zip'>('pdf');
   const [mir, setMir] = useState(mirror);
 
@@ -32,16 +32,16 @@ export function ExportMenu({ orderId, index, mirror, hasRasterLogo, logo, compac
     }
   };
 
-  const href = (f: string) => `/api/admin/export/?order=${encodeURIComponent(orderId)}&item=${index}&format=${f}&mirror=${mir ? 1 : 0}`;
+  const href = (f: string) => `/api/admin/export/?order=${encodeURIComponent(orderId)}&item=${encodeURIComponent(itemId)}&format=${f}&mirror=${mir ? 1 : 0}`;
   const current = EXPORT_FORMATS.find((f) => f.id === format);
 
   return (
     <div className={`rounded-xl border border-line bg-white ${compact ? 'p-2' : 'p-3'}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="sr-only" htmlFor={`fmt-${orderId}-${index}`}>
+        <label className="sr-only" htmlFor={`fmt-${orderId}-${itemId}`}>
           פורמט קובץ
         </label>
-        <select id={`fmt-${orderId}-${index}`} value={format} onChange={(e) => choose(e.target.value as ExportFormat | 'zip')} className="input !h-9 !w-auto min-w-0 flex-1 !py-1 text-sm" dir="ltr">
+        <select id={`fmt-${orderId}-${itemId}`} value={format} onChange={(e) => choose(e.target.value as ExportFormat | 'zip')} className="input !h-9 !w-auto min-w-0 flex-1 !py-1 text-sm" dir="ltr">
           {EXPORT_FORMATS.map((f) => (
             <option key={f.id} value={f.id}>
               {f.label}

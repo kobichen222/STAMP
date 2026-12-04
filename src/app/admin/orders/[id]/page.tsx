@@ -5,7 +5,8 @@ import { INK_COLORS } from '@/designer/types';
 import { ADDONS, DEFAULT_RULES } from '@/lib/pricing';
 import { formatDate } from '@/lib/format';
 import { trackingLink } from '@/server/notifications';
-import { loadOrder, statusEvent } from '@/server/orders/service';
+import { statusEvent } from '@/server/orders/service';
+import { getOrder } from '@/server/store/orders';
 import { statusLabel, STATUS_LABEL, TIMELINE, TRANSITIONS, type OrderStatus } from '@/server/orders/types';
 import { addNote, markPaid, resendEmails, retryProduction, sendCustomerUpdate, setStatus, setTracking, toggleUrgent } from '../../actions';
 import { CourierBadge, OrderAge, PaidBadge, Preview, StatusBadge } from '../../components';
@@ -42,7 +43,7 @@ const PRIMARY: Partial<Record<OrderStatus, OrderStatus>> = {
 
 export default async function AdminOrder({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const o = await loadOrder(id);
+  const o = await getOrder(id);
   if (!o) notFound();
   await ensureSettings();
   const card = carrierCardFor(o);
@@ -100,10 +101,10 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
 
       <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4 sm:space-y-5">
-          {o.items.map((it, i) => (
+          {o.items.map((it) => (
             <section key={it.id} className="card p-4 sm:p-5">
               <div className="flex flex-wrap gap-4 sm:gap-5">
-                <Preview order={o} index={i} className="h-36 w-full sm:h-40 sm:w-64" />
+                <Preview item={it} className="h-36 w-full sm:h-40 sm:w-64" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <h2 className="text-lg font-bold">{it.productName}</h2>
@@ -156,7 +157,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
                   </dl>
                 </div>
               </div>
-              <Link href={`/admin/orders/${o.id}/print/?item=${i}`} className="btn-primary mt-4 w-full sm:w-auto">
+              <Link href={`/admin/orders/${o.id}/print/?item=${encodeURIComponent(it.id)}`} className="btn-primary mt-4 w-full sm:w-auto">
                 <Icon name="file" size={17} /> שלח להדפסה
               </Link>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -202,7 +203,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
               </div>
               <div className="mt-3">
                 <p className="mb-1.5 text-sm font-semibold">הורדה בכל פורמט (CorelDRAW / לייזר)</p>
-                <ExportMenu orderId={o.id} index={i} mirror={it.mirror} hasRasterLogo={it.design.elements.some((e) => e.type === 'image' && !e.vector)} logo={logoKind(it.design)} />
+                <ExportMenu orderId={o.id} itemId={it.id} mirror={it.mirror} hasRasterLogo={it.design.elements.some((e) => e.type === 'image' && !e.vector)} logo={logoKind(it.design)} />
               </div>
               <div className="mt-4 rounded-xl bg-surface p-3 text-sm">
                 <p className={it.preflight.ready ? 'font-semibold text-ok' : 'font-semibold text-bad'}>

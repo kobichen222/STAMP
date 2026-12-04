@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { getStore } from '@/server/store';
+import { listOrders } from '@/server/store/orders';
 import { requireStaff } from '@/server/staff';
-import { statusLabel, STATUS_LABEL, type Order } from '@/server/orders/types';
+import { statusLabel, STATUS_LABEL, type OrderListItem } from '@/server/orders/types';
 import { normalizePhone } from '@/lib/phone';
 
 import { PageHead, Stats } from '../blocks';
@@ -15,7 +15,7 @@ interface CustomerRow {
   phone: string;
   email?: string;
   company?: string;
-  orders: Order[];
+  orders: OrderListItem[];
   total: number;
   last: string;
 }
@@ -24,7 +24,7 @@ interface CustomerRow {
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string; c?: string }> }) {
   await requireStaff(['admin']);
   const { q, c } = await searchParams;
-  const orders = await getStore().listOrders({ limit: 2000 });
+  const orders = await listOrders({ limit: 2000 });
   const map = new Map<string, CustomerRow>();
   for (const o of orders) {
     const key = normalizePhone(o.customer.phone) || o.customer.email || o.id;
