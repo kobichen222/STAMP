@@ -225,14 +225,14 @@ export function StampHero({ whatsapp, address, products, shipping }: { whatsapp:
               <span className="grad-text">החותמת מוכנה תוך&nbsp;2&nbsp;דקות.</span>
             </h1>
             <p className="mt-4 max-w-lg animate-fade-up max-lg:mx-auto text-[17px] leading-relaxed text-ink-2 sm:text-xl lg:text-lg">
-              בוחרים דגם, מקלידים את הפרטים ורואים את החותמת בזמן אמת. אנחנו מייצרים אותה מיד – ואתם אוספים או מקבלים עד הבית.
+              בוחרים דגם, מקלידים את הפרטים ורואים את החותמת בזמן אמת. אנחנו מייצרים אותה מיד – ושולחים אליכם עד הבית או לנקודת מסירה.
             </p>
             <ul className="mt-5 flex animate-fade-up flex-wrap items-center max-lg:justify-center gap-x-3 gap-y-1 text-[15px] font-semibold text-ink-2 sm:gap-x-4 sm:text-2xl sm:font-bold">
               <li className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue sm:h-2.5 sm:w-2.5" aria-hidden /> איסוף עצמי ברמת גן
+                <span className="h-2 w-2 rounded-full bg-blue sm:h-2.5 sm:w-2.5" aria-hidden /> שליח עד הבית
               </li>
               <li className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue sm:h-2.5 sm:w-2.5" aria-hidden /> משלוחים לכל הארץ
+                <span className="h-2 w-2 rounded-full bg-blue sm:h-2.5 sm:w-2.5" aria-hidden /> נקודות מסירה בכל הארץ
               </li>
             </ul>
             <div className="mt-8 grid max-w-[34rem] animate-fade-up gap-3 max-lg:mx-auto sm:mt-9 sm:grid-cols-2">

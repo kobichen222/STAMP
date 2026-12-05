@@ -1,6 +1,7 @@
 import { SITE } from '@/lib/config';
 import { productFacts, SERIES_LABEL } from '@/lib/catalog';
 import { site } from '@/lib/content';
+import { DEFAULT_RULES } from '@/lib/pricing';
 import { ensureSettings } from '@/server/settings';
 
 /**
@@ -29,6 +30,8 @@ function description(p: (typeof site.products)[number]) {
 
 export async function GET() {
   await ensureSettings();
+  // The cheapest shipping method on offer (the admin can switch methods on and off).
+  const ship = [...DEFAULT_RULES.shipping].sort((a, b) => a.price - b.price)[0] ?? { label: 'שליח עד הבית', price: 0 };
   const items = site.products
     .filter((p) => p.price != null && p.image && !p.hidden)
     .map((p) => {
@@ -51,8 +54,8 @@ ${sale ? `      <g:sale_price>${p.price!.toFixed(2)} ILS</g:sale_price>\n` : ''}
       <g:product_type>${esc([p.primaryCategoryId && categoryName.get(p.primaryCategoryId), SERIES_LABEL[f.series]].filter(Boolean).join(' > '))}</g:product_type>
 ${f.size ? `      <g:size>${esc(f.size)}</g:size>\n` : ''}      <g:shipping>
         <g:country>IL</g:country>
-        <g:service>איסוף עצמי – רמת גן</g:service>
-        <g:price>0.00 ILS</g:price>
+        <g:service>${esc(ship.label)}</g:service>
+        <g:price>${ship.price.toFixed(2)} ILS</g:price>
       </g:shipping>
     </item>`;
     })

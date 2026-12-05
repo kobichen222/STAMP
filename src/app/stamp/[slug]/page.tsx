@@ -104,7 +104,7 @@ export default async function ProductPage({ params }: Props) {
             {[
               ['clock', 'זמן ייצור', 'מוכנה תוך 2 דקות מאישור ההגהה'],
               ['truck', 'משלוח', 'לכל הארץ, מחיר בקופה'],
-              ['store', 'איסוף עצמי', SITE.address],
+              ['store', 'נקודת מסירה', 'איסוף מנקודת מסירה / לוקר קרובים'],
               ['shield', 'אחריות', 'חותמות מתוצרת אוסטריה, כרית דיו חלופית זמינה'],
             ].map(([icon, t, d]) => (
               <li key={t} className="flex gap-3 rounded-xl bg-surface p-3.5">
