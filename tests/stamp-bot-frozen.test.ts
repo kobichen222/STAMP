@@ -1,8 +1,7 @@
 /**
  * A stamp that was ordered is frozen: the order keeps the drawing the server made when it was created, and the
- * production files come from that drawing, whatever the engine draws later. A cart line or a card whose drawing is
- * no longer the one the customer saw is not ordered. "The engine changed" is played here by a drawForm that draws
- * every form in the other font from the moment the test says so. No model.
+ * production files come from that drawing, whatever the engine draws later. "The engine changed" is played here by a
+ * drawForm that draws every form in the other font from the moment the test says so. No model.
  */
 import crypto from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -30,11 +29,10 @@ vi.mock('@/server/notifications', () => ({ notify: async () => [] }));
 const { designerModelForProduct } = await import('@/designer/models');
 const { getProduct } = await import('@/lib/content');
 const { cleanForm } = await import('@/stamp-bot/form');
-const { STAMP_CHANGED, drawingHash, toStamp } = await import('@/stamp-bot/card');
-const { LINE_CHANGED, botForm, botLine } = await import('@/stamp-bot/order');
+const { botForm, botLine } = await import('@/stamp-bot/order');
 const { convert, renderBot } = await import('@/stamp-bot/production');
 const { drawForm } = await import('@/stamp-bot/draw');
-const { CheckoutError, applyOrderEdit, checkoutSchema, createOrder } = await import('@/server/orders/service');
+const { applyOrderEdit, checkoutSchema, createOrder } = await import('@/server/orders/service');
 const { runProductionEngine } = await import('@/server/production-engine');
 const { getStore } = await import('@/server/store');
 
@@ -92,7 +90,6 @@ describe('the order keeps the drawing made when it was created', () => {
     const stored = order.items[0].design;
     expect(stored.bot?.svg).toBe(l.previewSvg);
     expect(stored.bot?.form).toBe(l.design.bot!.form);
-    expect(stored.bot?.hash).toBe(l.design.bot!.hash);
     expect(order.items[0].preflight.ready).toBe(true);
     const before = await runProductionEngine(stored, meta);
 
@@ -119,67 +116,11 @@ describe('the order keeps the drawing made when it was created', () => {
     const l = line();
     const evil: Design = { ...l.design, bot: { ...l.design.bot!, svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 140"></svg>' } };
     const parsed = input([evil]);
-    expect((parsed.items[0].design as unknown as Design).bot).toEqual({ form: l.design.bot!.form, hash: l.design.bot!.hash });
+    expect((parsed.items[0].design as unknown as Design).bot).toEqual({ form: l.design.bot!.form });
     // even past the schema, the server's own drawing is what is kept
     const raw = { ...parsed, items: [{ ...parsed.items[0], design: evil }] } as unknown as Parameters<typeof createOrder>[0];
     const order = await createOrder(raw);
     expect(order.items[0].design.bot?.svg).toBe(l.previewSvg);
-  }, 60_000);
-});
-
-describe('a cart line knows the drawing that was approved', () => {
-  it('a line whose drawing changed since it went into the cart is refused at checkout, on its own line', async () => {
-    const before = line();
-    ctl.changed = true;
-    const now = line(); // put in the cart after the change: the drawing it was put in with is today's
-    const err = await createOrder(input([now.design, before.design])).then(
-      () => null,
-      (e: unknown) => e,
-    );
-    expect(err).toBeInstanceOf(CheckoutError);
-    expect(err).toMatchObject({ message: LINE_CHANGED, line: 1 });
-  }, 60_000);
-
-  it('a line that matches goes through, and so does a line from before hashes', async () => {
-    const before = line();
-    ctl.changed = true;
-    const now = line();
-    expect((await createOrder(input([now.design]))).items[0].design.bot?.svg).toBe(now.previewSvg);
-    const noHash: Design = { ...before.design, bot: { form: before.design.bot!.form } };
-    const order = await createOrder(input([noHash]));
-    expect(order.items[0].design.bot?.svg).toBe(now.previewSvg); // frozen as drawn today, as such a line was always drawn
-  }, 60_000);
-
-  it('the order route tells which line', async () => {
-    const before = line();
-    ctl.changed = true;
-    const { POST } = await import('@/app/api/orders/route');
-    const body = { ...input([before.design]) };
-    const res = await POST(new Request('http://x/api/orders/', { method: 'POST', headers: { 'x-forwarded-for': String(Math.random()) }, body: JSON.stringify(body) }));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: LINE_CHANGED, line: 0 });
-  }, 60_000);
-
-  it('"continue to order": a card whose drawing changed is refused with the sentence and the drawing as it is now', async () => {
-    const { orderLines } = await import('@/stamp-bot/api');
-    const s = toStamp(JSON.parse(form()));
-    expect(s.hash).toBe(drawingHash(s.svg));
-    ctl.changed = true;
-    const ask = { id: 'c1', form: s.form, slug: SLUG, ink: s.ink, quantity: 1 };
-    const res = await orderLines([{ ...ask, hash: s.hash }]);
-    expect(res.err).toBe(true);
-    if (!res.err) return;
-    expect(res.cards).toHaveLength(1);
-    const miss = res.cards![0];
-    expect(miss.msg).toBe(STAMP_CHANGED);
-    expect(miss.stamp?.svg).not.toBe(s.svg);
-    expect(miss.stamp?.hash).toBe(drawingHash(miss.stamp!.svg));
-    // ordered again from the card that now shows the new drawing: it goes through
-    const again = await orderLines([{ ...ask, hash: miss.stamp!.hash }]);
-    expect(again.err).toBe(false);
-    if (!again.err) expect(again.lines[0].previewSvg).toBe(miss.stamp!.svg);
-    // an ask with no hash (a page from before) is not compared, as before
-    expect((await orderLines([ask])).err).toBe(false);
   }, 60_000);
 });
 

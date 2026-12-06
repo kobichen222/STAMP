@@ -278,6 +278,8 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
             return;
           }
           const { stamp, text: reply } = res;
+          // the stamp did not change this turn: the bot answered, asked or could not read the message
+          const same = !!stamp && !!res.same;
           setCards((cs) =>
             cs.map((c): StampCardData =>
               c.id !== job.id
@@ -289,15 +291,18 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
                     err: '',
                     retry: false,
                     msgs: [...job.msgs, { role: 'ai', text: reply, form: stamp?.form }],
-                    // Show the bot's text only when it returned no stamp: then it is a question or a refusal the
-                    // customer must answer. With a stamp the image says it; the full text stays in `msgs`.
-                    reply: stamp ? '' : reply,
+                    // Show the bot's text when it returned no stamp, or the stamp it left as it was: then it is a
+                    // question, a refusal or an answer the customer reads and may answer. A stamp that changed says it
+                    // by its image; the full text stays in `msgs`. A turn that changes the stamp clears it.
+                    reply: stamp && !same ? '' : reply,
+                    same,
                     // No stamp: keep the previous stamp, body and quantity.
                     stamp: stamp ?? c.stamp,
                     body: stamp ? pickBody(stamp, c.body) : c.body,
-                    // No stamp means the bot asked or declined, and a stamp that cannot be ordered yet carries its
-                    // remedy in the correction box: open the row (without focus) so the customer can answer.
-                    panel: stamp?.orderable ? null : 'fix',
+                    // No stamp or the same stamp means the bot asked, answered or declined, and a stamp that cannot be
+                    // ordered yet carries its remedy in the correction box: open the row (without focus) so the
+                    // customer can answer.
+                    panel: stamp?.orderable && !same ? null : 'fix',
                   },
             ),
           );
@@ -538,9 +543,50 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
     if (inking.current.has(card.id)) return;
     // The customer message carries the form as it is on screen now, so the model continues from it.
     // On an error the customer message stays in the list, as in the reference client.
-    const next: Msg[] = [...card.msgs, { role: 'user', text: t, form: card.stamp?.form }];
+    // A card of another stamp that has none of its own yet (the bot asked instead of making it) still makes a new stamp
+    // from the stamp it came from: the answer goes with that stamp's form and the copy flag.
+    const from = !card.stamp && card.msgs[0]?.copy ? card.msgs[0] : null;
+    const next: Msg[] = [...card.msgs, { role: 'user', text: t, form: card.stamp?.form ?? from?.form, ...(from ? { copy: true } : {}) }];
     patch(card.id, { msgs: next, busy: true, err: '', retry: false, orderErr: '' });
     enqueue(card.id, next);
+  }
+
+  // "עוד חותמת עם הפרטים האלה" sent: a NEW card right after this one (its own message above it), made by the bot from
+  // this stamp's form with what the customer said is different - this card stays as it is. Nothing is made before the
+  // text is sent, so the same stamp never stands twice untouched.
+  function copy(card: StampCardData, t: string) {
+    const src = card.stamp;
+    if (!src || inking.current.has(card.id)) return;
+    const id = newId();
+    const group = `m${newId()}`;
+    const msgs: Msg[] = [{ role: 'user', text: t, form: src.form, copy: true }];
+    const made: StampCardData = {
+      id,
+      group,
+      msgs,
+      stamp: null,
+      body: card.body,
+      qty: startQty,
+      reply: '',
+      err: '',
+      retry: false,
+      orderErr: '',
+      busy: true,
+      running: false,
+      inking: false,
+      panel: null,
+    };
+    alive.current.add(id);
+    // The cards sit under their messages, in the order of the messages: the new message goes right after the source's.
+    setSent((ss) => {
+      const at = ss.findIndex((s) => s.id === card.group);
+      return at < 0 ? [...ss, { id: group, text: t }] : [...ss.slice(0, at + 1), { id: group, text: t }, ...ss.slice(at + 1)];
+    });
+    setCards((cs) => {
+      const at = cs.findIndex((c) => c.id === card.id);
+      return at < 0 ? [...cs, made] : [...cs.slice(0, at + 1), made, ...cs.slice(at + 1)];
+    });
+    enqueue(id, msgs);
   }
 
   // The same turn again after an error: the card's last message (its first text, or the failed correction) with
@@ -700,14 +746,12 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
     setCards((cs) => cs.map((c) => (c.orderErr ? { ...c, orderErr: '' } : c)));
     const sentCards = priced.map((p) => p.card);
     const sentIds = sentCards.map((c) => c.id);
-    // hash: the drawing on the card, so a stamp the server would now draw otherwise is not ordered unseen
-    const asks = priced.map(({ card, stamp }): OrderAsk => ({ id: card.id, form: stamp.form, slug: card.body, ink: stamp.ink, quantity: card.qty, hash: stamp.hash }));
+    const asks = priced.map(({ card, stamp }): OrderAsk => ({ id: card.id, form: stamp.form, slug: card.body, ink: stamp.ink, quantity: card.qty }));
     try {
       const res = await orderLines(asks);
       if (res.err) {
         setOrderErr(res.msg);
         // Each stamp that did not go through says why on its own card; the first of them is brought into view.
-        // A stamp the server now draws otherwise comes back with that drawing: the card shows it, to be checked again.
         const bad = new Map((res.cards ?? []).map((m) => [m.id, m]));
         const first = sentIds.find((id) => bad.has(id));
         if (first) {
@@ -715,9 +759,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
           setCards((cs) =>
             cs.map((c): StampCardData => {
               const m = bad.get(c.id);
-              if (!m) return c;
-              if (!m.stamp) return { ...c, orderErr: m.msg };
-              return { ...c, orderErr: m.msg, stamp: m.stamp, body: pickBody(m.stamp, c.body), panel: m.stamp.orderable ? c.panel : 'fix' };
+              return m ? { ...c, orderErr: m.msg } : c;
             }),
           );
         }
@@ -751,7 +793,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
     setOrdering(true);
     setOrderErr('');
     const why = await edit
-      .save({ form: p.stamp.form, slug: p.card.body, ink: p.stamp.ink, quantity: p.card.qty, hash: p.stamp.hash })
+      .save({ form: p.stamp.form, slug: p.card.body, ink: p.stamp.ink, quantity: p.card.qty })
       .catch(() => SAVE_FAILED);
     if (!why) return;
     setOrderErr(why);
@@ -876,6 +918,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
                         onMark={(pos, size) => remark(c, pos, size)}
                         onUnattach={() => unattach(c)}
                         onRemove={() => remove(c)}
+                        onCopy={editing ? undefined : (t) => copy(c, t)}
                       />
                     ),
                   )}

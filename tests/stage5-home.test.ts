@@ -43,7 +43,6 @@ const stamp: Stamp = {
   ink: 'blue',
   frame: false,
   bodies: [{ slug: 'print-20', title: 'פרינט 20', short: 'מלבן 20', price: 59, size: '38x14' }],
-  hash: '0123456789abcdef',
   orderable: true,
   why: '',
 };

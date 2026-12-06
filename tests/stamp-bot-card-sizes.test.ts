@@ -90,7 +90,7 @@ describe('the bodies of more than one size', () => {
     expect(sizesOf(s)).toEqual([MID, BIG]); // the hidden size lists nothing, the bigger fitting ones stay
     expect(pickBody(s, '')).toBe(PRINT30);
     // "continue to order" draws it the same way, so the line is the one the card showed
-    const l = botLine({ form: s.form, slug: PRINT30, ink: 'black', quantity: 1, hash: s.hash });
+    const l = botLine({ form: s.form, slug: PRINT30, ink: 'black', quantity: 1 });
     if (typeof l === 'string') throw new Error(l);
     expect(l.design.width).toBe(47);
     expect(l.previewSvg).toBe(s.svg);
@@ -133,7 +133,7 @@ describe('a body of another size redraws the same text in its size, no model cal
     ctl.auto = MID;
     ctl.fit = [SMALL, MID, BIG];
     const small = resized(toStamp(FOUR).form, SMALL)!;
-    const l = botLine({ form: small.form, slug: PRINT20, ink: 'black', quantity: 1, hash: small.hash });
+    const l = botLine({ form: small.form, slug: PRINT20, ink: 'black', quantity: 1 });
     if (typeof l === 'string') throw new Error(l);
     expect(l.design.width).toBe(38);
     expect(l.previewSvg).toBe(small.svg);

@@ -1,22 +1,19 @@
 // A stamp of the bot as a line of the site: the Design envelope that carries the bot's form, and the checks the
-// server runs on it. NOT a 'use server' file. the line is the form PINNED to the size and look it was drawn in, with
-// the hash of the drawing the customer saw: the checkout redraws it and refuses it when the drawing is another one.
-// the order then keeps the drawing itself (design.bot.svg, service.ts createOrder), and production never redraws it
+// server runs on it. NOT a 'use server' file. the line is the form PINNED to the size and look it was drawn in: the
+// checkout redraws it from the form, never taking a drawing from the browser. the order then keeps the drawing itself
+// (design.bot.svg, service.ts createOrder), and production never redraws it
 import type { Design, StampModel } from '@/designer/types'
 import { designerModelForProduct, formatSize } from '@/designer/models'
 import { getProduct } from '@/lib/content'
 import type { Product } from '@/lib/types'
 import type { CartLine, LineAsk } from './card-types'
-import { MAX_FORM, STAMP_CHANGED, cardDraw, drawingHash, drawnBodies, isInk, rawForm, whyNot } from './card'
+import { MAX_FORM, cardDraw, drawnBodies, isInk, rawForm, whyNot } from './card'
 import { drawForm, type Drawn } from './draw'
 import { familyOf, markOf, productLayout } from './families'
 import { cleanForm, type Form } from './form'
 import { ART_LOST, lostArt } from './art'
 
 const MAX_QTY = 500
-
-// the checkout of a cart line whose drawing is no longer the one it was put in the cart with: said on that line
-export const LINE_CHANGED = 'החותמת עודכנה מאז שנכנסה לסל: פתחו אותה ב"עריכה" בסל ובדקו אותה שוב.'
 
 // '38x14' -> [38, 14]
 function dims(size: string): [number, number] | null {
@@ -63,12 +60,11 @@ export function botLine(ask: LineAsk): CartLine | string {
   if (!isInk(ask.ink)) return 'צבע הדיו הזה לא זמין.'
   const form = cleanForm({ ...raw, color: ask.ink })
   if (form.color !== ask.ink) return 'צבע הדיו הזה לא זמין לחותמת הזו.' // a template that locks its colour
-  // its attached drawing is not on the server: said as it is, not as a drawing that changed
+  // its attached drawing is not on the server: said as it is
   if (lostArt(form)) return ART_LOST
 
-  // drawn as the card draws it. a drawing that is not the one the customer saw is not ordered (api.ts shows the new one)
+  // drawn as the card draws it
   const d = cardDraw(form)
-  if (typeof ask.hash === 'string' && ask.hash && ask.hash !== drawingHash(d.svg)) return STAMP_CHANGED
   const why = whyNot(form, d)
   if (why) return why
 
@@ -103,7 +99,7 @@ export function botLine(ask: LineAsk): CartLine | string {
     // a dater's line says so from the product, never from the browser: the preflight keeps its window clear and the
     // production profile is the dater's (approved by the customer). createOrder sets it again from the product
     ...(model.dateBand ? { dateBand: true } : {}),
-    bot: { form: json, hash: drawingHash(p.svg) },
+    bot: { form: json },
   }
   // the name the card showed the body by goes with the line, so the cart names it as the card did; the catalog title
   // stays the line's productName
@@ -122,10 +118,9 @@ export function botLine(ask: LineAsk): CartLine | string {
   }
 }
 
-// the checkout's drawing of a bot line, checked against the product it was ordered on and against the drawing the
-// customer put in the cart (design.bot.hash, when the line has one): { svg } = fine, the drawing to freeze into the
-// order; { err } = the Hebrew error for the customer (the drawing changed since, the redraw came out in another size
-// or shape than the product, or the drawing is not orderable on that product: orderableOn). product = the catalog
+// the checkout's drawing of a bot line, redrawn from its form and checked against the product it was ordered on:
+// { svg } = fine, the drawing to freeze into the order; { err } = the Hebrew error for the customer (the redraw came
+// out in another size or shape than the product, or the drawing is not orderable on that product: orderableOn). product = the catalog
 // product the line is ordered on; unset = the model's own (designerModelForProduct carries its slug)
 export function botDrawing(design: Design, model: StampModel, product?: Product): { svg: string } | { err: string } {
   let form: Form
@@ -136,8 +131,6 @@ export function botDrawing(design: Design, model: StampModel, product?: Product)
   }
   if (lostArt(form)) return { err: ART_LOST } // the caller did not load it, or it is not on the server
   const d = drawForm(form)
-  const seen = design.bot?.hash
-  if (typeof seen === 'string' && seen && seen !== drawingHash(d.svg)) return { err: LINE_CHANGED }
   const wh = dims(d.size)
   if (!wh || Math.abs(wh[0] - model.width) > 0.01 || Math.abs(wh[1] - model.height) > 0.01) return { err: 'החותמת לא מתאימה למידה של הדגם שנבחר.' }
   if (shapeOf(form) !== model.shape) return { err: 'החותמת לא מתאימה לצורה של הדגם שנבחר.' }

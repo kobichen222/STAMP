@@ -52,7 +52,7 @@ export type Stamp = {
   // stamp is not orderable and its remedy says to attach it again)
   mark?: StampMark
   // a dater's date window, as fractions of the stamp's width and height (x, y from its left and top edges): the card shows
-  // a sample date there on screen only - it is never part of `svg`, which is hashed and becomes the production drawing.
+  // a sample date there on screen only - it is never part of `svg`, which becomes the production drawing.
   // missing = not a dater. its presence also says the stamp stands on a dater's body (Body.kind 'date')
   band?: { x: number; y: number; w: number; h: number }
   // the stamp's QR code (stamp-bot/qr.ts). text = what it holds, exactly as the customer wrote it: the card shows it,
@@ -61,10 +61,12 @@ export type Stamp = {
   // drawn (the text is too long: the stamp is not orderable). places = where it may stand on this kind, by their Hebrew
   // names, the current one on; [] = one place only. missing = the stamp has no QR code (and takes a logo instead)
   qr?: { text: string; box?: { x: number; y: number; w: number; h: number }; n?: number; places: { key: string; label: string; on: boolean }[] }
-  hash: string // a short hash of `svg`: "continue to order" sends it back, and a drawing that changed since is not ordered
   orderable: boolean // false = this drawing must not be ordered yet (text too crowded, a detail still missing, a number to confirm)
   why: string // when not orderable: one short Hebrew sentence for the customer saying what to fix. '' otherwise
   remedy?: Remedy // when not orderable: what the card offers under `why` to fix it
+  // a lawyer's or a doctor's stamp (templates "lawyer", "doctor") whose licence slot is empty: the card offers to add the
+  // number ("להוסיף מספר רישיון?"). an offer only: it never blocks the order. missing = nothing to offer
+  license?: true
 }
 
 // what a card that cannot be ordered offers under its reason (card.ts blockOf):
@@ -75,18 +77,18 @@ export type Stamp = {
 //  art     - the attached drawing was not found on the server: the card's attach button attaches it again
 export type Remedy = { kind: 'missing'; items: string } | { kind: 'confirm'; numbers: string[] } | { kind: 'dense'; bigger: boolean } | { kind: 'other' } | { kind: 'art' }
 
-// one turn of one stamp's conversation. stamp is null when the bot only answered in words
-export type CardResult = { err: true; msg: string } | { err: false; text: string; stamp: Stamp | null }
+// one turn of one stamp's conversation. stamp is null when the bot only answered in words.
+// same = the stamp did not change this turn (the bot answered a question, asked one, or could not read the message):
+// `stamp` is the one the customer sent, and the card shows `text` with its answer box open
+export type CardResult = { err: true; msg: string } | { err: false; text: string; stamp: Stamp | null; same?: true }
 
 // "continue to order": what the browser asks for per card, and the cart line the server builds for it.
 // the line is built on the server because only it can redraw the form and read the catalog
-// hash = the Stamp.hash of the drawing the customer saw; missing (an ask from before hashes) = not compared
-export type LineAsk = { form: string; slug: string; ink: string; quantity: number; hash?: string }
+export type LineAsk = { form: string; slug: string; ink: string; quantity: number }
 // the same ask with the id of the card it came from, so a stamp that cannot be ordered is marked on its own card
 export type OrderAsk = LineAsk & { id: string }
-// msg = why that card's stamp cannot be ordered. stamp = the drawing as the server draws it now, when it is not the one
-// the card showed: the card shows it in place of the old one, to be checked again before ordering
-export type CardMiss = { id: string; msg: string; stamp?: Stamp }
+// msg = why that card's stamp cannot be ordered
+export type CardMiss = { id: string; msg: string }
 
 export type CartLine = {
   productSlug: string
@@ -96,7 +98,7 @@ export type CartLine = {
   cardName?: string
   modelId: string
   size: string // as the site prints a product's size
-  design: Design // the envelope: product size and shape, no elements, no border, inkColor, and bot.form + bot.hash
+  design: Design // the envelope: product size and shape, no elements, no border, inkColor, and bot.form
   previewSvg: string // the bot's drawing, in the chosen ink
   ink: Design['inkColor']
   quantity: number

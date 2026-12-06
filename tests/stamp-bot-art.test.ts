@@ -158,9 +158,9 @@ describe('a drawing that is not loaded is never ordered', () => {
     const line = botLine({ form: good.form, slug, ink: 'black', quantity: 1 });
     if (typeof line === 'string') throw new Error(line);
     const lost = JSON.stringify({ ...JSON.parse(line.design.bot!.form), art: NOT_SAVED });
-    expect(botLine({ form: lost, slug, ink: 'black', quantity: 1, hash: good.hash })).toBe(ART_LOST);
+    expect(botLine({ form: lost, slug, ink: 'black', quantity: 1 })).toBe(ART_LOST);
     const product = getProduct(slug)!;
-    const design: Design = { ...line.design, bot: { form: lost, hash: line.design.bot!.hash } };
+    const design: Design = { ...line.design, bot: { form: lost } };
     expect(botDrawing(design, designerModelForProduct(product)!, product)).toEqual({ err: ART_LOST });
     expect(() => renderBot(design)).toThrow();
   });
@@ -174,7 +174,7 @@ describe('a stamp of the drawing alone', () => {
     expect(s.mark).toEqual({ places: [], size: 'm' });
     expect(formOf(s).art).toBe(wide);
     const body = s.bodies.find((b) => b.size === s.size)!;
-    const line = botLine({ form: s.form, slug: body.slug, ink: 'black', quantity: 1, hash: s.hash });
+    const line = botLine({ form: s.form, slug: body.slug, ink: 'black', quantity: 1 });
     if (typeof line === 'string') throw new Error(line);
     const product = getProduct(body.slug)!;
     const got = botDrawing(line.design, designerModelForProduct(product)!, product);

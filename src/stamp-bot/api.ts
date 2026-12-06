@@ -4,7 +4,7 @@
 // never this file, and nothing under stamp-bot imports the service but this server-action file
 import { botProductionError } from '@/server/orders/service'
 import type { CardMiss, CartLine, LinesResult, OrderAsk, Stamp } from './card-types'
-import { MAX_FORM, STAMP_CHANGED, biggerStamp, confirmedStamp, reframed, reinked, remarked, resized, restyled, retyped, unpinned, withArt } from './card'
+import { MAX_FORM, biggerStamp, confirmedStamp, reframed, reinked, remarked, resized, restyled, retyped, unpinned, withArt } from './card'
 import { ensureArt, loadArt } from './art-store'
 import { botLine } from './order'
 import { settings, systems, warmAll } from './serve'
@@ -129,9 +129,7 @@ export async function orderLines(asks: OrderAsk[]): Promise<LinesResult> {
       continue
     }
     const id = a && typeof a === 'object' && typeof a.id === 'string' ? a.id.slice(0, 64) : ''
-    // a drawing that changed since the card showed it: the card gets the drawing as it is now, to check it again
-    const fresh = got === STAMP_CHANGED ? reinked(a.form, a.ink) : null
-    if (id) cards.push({ id, msg: got, ...(fresh ? { stamp: fresh } : {}) })
+    if (id) cards.push({ id, msg: got })
     else loose ||= `חותמת ${i + 1}: ${got}`
   }
   if (loose) return { err: true, msg: loose, cards }

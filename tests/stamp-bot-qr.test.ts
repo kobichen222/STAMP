@@ -249,7 +249,7 @@ const formOf = (s: Stamp) => JSON.parse(s.form) as Form;
 const errorsOf = (design: Design) => botPreflight(renderBot(design), design).filter((i) => i.severity === 'error');
 
 function lineOf(s: Stamp, slug = s.bodies.find((b) => b.size === s.size)!.slug) {
-  const l = botLine({ form: s.form, slug, ink: 'black', quantity: 1, hash: s.hash });
+  const l = botLine({ form: s.form, slug, ink: 'black', quantity: 1 });
   if (typeof l === 'string') throw new Error(l);
   return l;
 }

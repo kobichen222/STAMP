@@ -16,9 +16,9 @@ const designSchema = z
     elements: z.array(z.record(z.string(), z.unknown())).max(60),
     inkColor: z.enum(Object.keys(INK_COLORS) as [string, ...string[]]),
     dateBand: z.boolean().optional(),
-    // A line from the stamp bot: its clean form as JSON and the hash of the drawing put in the cart (see Design.bot).
-    // The server redraws it, compares, and freezes its own drawing into the order; a drawing sent by the browser is dropped.
-    bot: z.object({ form: z.string().min(2).max(8000), hash: z.string().max(64).optional() }).optional(),
+    // A line from the stamp bot: its clean form as JSON (see Design.bot). The server redraws it and freezes its own
+    // drawing into the order; a drawing sent by the browser is dropped.
+    bot: z.object({ form: z.string().min(2).max(8000) }).optional(),
   })
   .passthrough();
 

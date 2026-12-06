@@ -269,7 +269,7 @@ export function assertBotLine(design: Design, model: StampModel, product: Produc
   const got = botDrawing(marked, model, product);
   if ('err' in got) throw new CheckoutError(got.err, 400, undefined, line);
   const bot = marked.bot!;
-  const frozen: Design = { ...marked, bot: { form: bot.form, ...(bot.hash ? { hash: bot.hash } : {}), svg: got.svg } };
+  const frozen: Design = { ...marked, bot: { form: bot.form, svg: got.svg } };
   if (botProductionError(frozen, slug)) throw new CheckoutError('לא הצלחנו להכין את קובץ הייצור של החותמת. תקנו אותה או פנו אלינו', 400, undefined, line);
   return frozen;
 }
@@ -1003,7 +1003,7 @@ async function afterLineReplaced(o: Order, itemId: string, hadFiles: boolean, ac
 
 /**
  * Admin: replace one item with a stamp drawn on the bot's card (/admin/orders/[id]/edit/stamp/[item]/). The caller
- * checks the role. Only the card's ask is taken (its form, product slug, ink and the hash of the drawing staff saw): the
+ * checks the role. Only the card's ask is taken (its form, product slug and ink): the
  * line is built by the cart's own builder (stamp-bot/order.ts botLine) and frozen by the checkout's (assertBotLine), so
  * the product, the size, the date window and the drawing are the server's. ask.quantity is ignored: the item keeps its
  * id, quantity and extras. Works on a bot line and on a line designed in the old editor (its design is replaced; no
@@ -1016,11 +1016,9 @@ export async function replaceItemBot(id: string, itemId: string, rev: number, as
   const position = o.items.findIndex((i) => i.id === itemId);
   const it = o.items[position];
   if (!it) throw new Error('פריט לא נמצא');
-  // staff save the drawing they saw: an ask without its hash is not taken
-  if (typeof ask?.hash !== 'string' || !ask.hash) throw new Error('לא הצלחנו לקרוא את החותמת. נסו ליצור אותה שוב.');
   // the live catalog (hidden products, prices) and the stamp's attached drawing, before anything is drawn
   await ensureSettings();
-  await loadArt(ask.form);
+  await loadArt(ask?.form);
   const line = botLine(ask);
   if (typeof line === 'string') throw new Error(line);
   const product = getProduct(line.productSlug);

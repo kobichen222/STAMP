@@ -11,7 +11,7 @@ import type { Design, TextElement } from '@/designer/types';
 import { getProduct } from '@/lib/content';
 import { lineInputFor, quoteLine } from '@/lib/pricing';
 import { ART_LOST } from '@/stamp-bot/art';
-import { STAMP_CHANGED, drawingHash, toStamp } from '@/stamp-bot/card';
+import { toStamp } from '@/stamp-bot/card';
 import type { LineAsk } from '@/stamp-bot/card-types';
 import { botLine } from '@/stamp-bot/order';
 import { openedCard } from '@/components/home/stamp-box-store';
@@ -40,11 +40,14 @@ function sizeOf(slug: string) {
   return `${m.width}x${m.height}`;
 }
 
-/** What the card sends on "שמירה בהזמנה": the form and drawing hash of the stamp it shows, on one of its bodies. */
+/** What the card sends on "שמירה בהזמנה": the form of the stamp it shows, on one of its bodies. */
 function askOf(raw: Record<string, unknown>, slug: string, ink = 'black'): LineAsk {
   const s = toStamp({ ...raw, color: ink });
-  return { form: s.form, slug, ink: s.ink, quantity: 1, hash: s.hash };
+  return { form: s.form, slug, ink: s.ink, quantity: 1 };
 }
+
+/** The drawing the card showed for an ask. */
+const shown = (ask: LineAsk) => toStamp({ ...JSON.parse(ask.form), color: ask.ink }).svg;
 
 /** The form the line keeps: the card's, pinned to the size and look it was drawn in (botLine), as a cart line keeps it. */
 function pinned(ask: LineAsk): string {
@@ -125,7 +128,7 @@ describe('replacing an order line through the bot', () => {
     expect(it.design.bot!.form).toContain('דנה לוי');
     // the drawing is the server's, the very one the card showed
     expect(it.design.bot!.svg).toBeTruthy();
-    expect(drawingHash(it.design.bot!.svg!)).toBe(ask.hash);
+    expect(it.design.bot!.svg).toBe(shown(ask));
     expect(it.ink).toBe('blue');
     expect(it.design.inkColor).toBe('blue');
     expect(it.designVersionId).not.toBe(old.designVersionId);
@@ -164,7 +167,7 @@ describe('replacing an order line through the bot', () => {
     const it = after.items[0];
     expect(it.design.elements).toEqual([]);
     expect(it.design.bot!.form).toBe(pinned(ask));
-    expect(drawingHash(it.design.bot!.svg!)).toBe(ask.hash);
+    expect(it.design.bot!.svg).toBe(shown(ask));
     expect(after.audit.filter((a) => a.action === 'design_edited').at(-1)!.note).toContain('עוצב קודם בעורך');
   }, 60_000);
 
@@ -201,8 +204,6 @@ describe('replacing an order line through the bot', () => {
       ['a QR stamp on print 20', () => askOf(written(['פיצה הגפן'], { qr: LINK }), PRINT_20), NOT_ON],
       ['a plain stamp on a dater', () => ({ ...askOn(PRINT_S, TEXT), slug: DATER }), NOT_ON],
       ['a drawing attached that is not in the store', () => askOf(written(TEXT, { size: sizeOf(PRINT_20), art: 'a'.repeat(32) }), PRINT_20), ART_LOST],
-      ['a hash that is not the drawing\'s', () => ({ ...askOn(PRINT_20, ['דנה לוי']), hash: '0123456789abcdef' }), STAMP_CHANGED],
-      ['no hash at all', () => ({ ...askOn(PRINT_20, ['דנה לוי']), hash: undefined }), UNREADABLE],
       ['an unreadable form', () => ({ ...askOn(PRINT_20), form: '{not json' }), UNREADABLE],
     ];
     for (const [name, make, why] of refusals) {
@@ -299,7 +300,7 @@ describe('replacing an order line through the bot', () => {
       const stored = (await loadOrder(o.id))!;
       expect(stored.items[0].design.bot!.form).toBe(pinned(ask));
       // a refusal comes back as the action's error, and nothing is stored
-      const bad = await saveOrderItemBot(o.id, id, stored.items[0].rev, { ...askOn(PRINT_20, ['משה']), hash: '0123456789abcdef' });
+      const bad = await saveOrderItemBot(o.id, id, stored.items[0].rev, { ...askOn(PRINT_20, ['משה']), form: '{not json' });
       expect(bad.ok).toBe(false);
       expect((await loadOrder(o.id))!.items[0].design.bot!.form).toBe(pinned(ask));
       cookie = undefined;

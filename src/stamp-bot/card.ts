@@ -1,6 +1,5 @@
 // NOT a 'use server' file on purpose: a form -> the Stamp a card on the home page shows. shared by api.ts, order.ts
 // and the evals. the bodies are read from the catalog as it is now - the caller applies the admin settings first
-import crypto from 'node:crypto'
 import type { Body, Remedy, Stamp, StampMark, StampStyle, StampType } from './card-types'
 import { ART_LOST, isArtKey, lostArt } from './art'
 import { bodiesFor } from './bodies'
@@ -12,16 +11,6 @@ import { asks, badIds, cleanForm, getTemplate, LIMITS, lockedLook, oddIds, slotV
 import { ICON_POS_LABELS, INK_NAMES, KINDS, sizeName, type IconPos, type Ink, type Kind } from './kinds'
 
 export const MAX_FORM = 8000 // as turn.ts reads a form from the browser
-
-// the short hash of a drawing: what the customer saw travels as this (Stamp.hash, LineAsk.hash, design.bot.hash), and
-// the order is refused when the server's drawing of the same form is no longer it
-export function drawingHash(svg: string): string {
-  return crypto.createHash('sha256').update(svg).digest('hex').slice(0, 16)
-}
-
-// "continue to order" of a card whose drawing changed since it was shown (the engine changed under it): the card shows
-// the new drawing with this sentence
-export const STAMP_CHANGED = 'החותמת עודכנה: בדקו אותה שוב לפני ההזמנה.'
 
 // a form as JSON from the browser or a stored line (untrusted) -> the raw object, before cleanForm. null = unreadable
 export function rawForm(json: unknown): Record<string, unknown> | null {
@@ -214,6 +203,7 @@ function stampOf(raw: unknown): Stamp {
   const mark = markRow(form, d)
   const band = d.layout === 'date' ? bandOf(d.size) : null
   const qr = qrRow(form, d)
+  const license = licenseOffer(form)
   return {
     svg: d.svg,
     form: JSON.stringify(form),
@@ -227,11 +217,19 @@ function stampOf(raw: unknown): Stamp {
     ...(mark ? { mark } : {}),
     ...(band ? { band } : {}),
     ...(qr ? { qr } : {}),
-    hash: drawingHash(d.svg),
     orderable: !why,
     why,
     ...(remedy ? { remedy } : {}),
+    ...(license ? { license: true as const } : {}),
   }
+}
+
+// the templates whose licence number the card offers to add when it is empty (not "licensed": many of its professions
+// have no licence). the offer never blocks the order
+const LICENSE_TEMPLATES = ['lawyer', 'doctor']
+
+function licenseOffer(form: Form): boolean {
+  return LICENSE_TEMPLATES.includes(form.tmpl) && !(form.slots.license ?? '').trim()
 }
 
 // a dater's date window as fractions of a stamp of this size ('41x24'): where the card shows a sample date

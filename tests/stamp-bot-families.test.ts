@@ -155,7 +155,7 @@ describe('a form with no product draws as before', () => {
       expect(form.on).toBe('');
       expect(form.family).toBe('');
       expect(hash(drawForm(form).svg)).toBe(BEFORE[name]);
-      expect(toStamp(pinned).hash).toBe(BEFORE[name]);
+      expect(hash(toStamp(pinned).svg)).toBe(BEFORE[name]);
       if (moved) expect(drawForm(cleanForm(raw)).size).toBe(moved[1]);
     });
   }
