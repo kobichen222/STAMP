@@ -311,7 +311,7 @@ describe('replacing an order line through the bot', () => {
 describe('the box of one order line', () => {
   it('opens the line\'s stamp as a card to redraw (lineStamp), with the line\'s model and quantity', () => {
     const c = openedCard({ form: '{"tmpl":"written"}', ink: 'blue', body: PRINT_20, qty: 4 }, 'k1', 'g1');
-    expect(c).toMatchObject({ id: 'k1', group: 'g1', msgs: [], stamp: null, body: PRINT_20, qty: 4, busy: false, inking: false, panel: null });
+    expect(c).toMatchObject({ id: 'k1', group: 'g1', msgs: [], stamp: null, body: PRINT_20, qty: 4, busy: false, inking: false });
     expect(c.restore).toEqual({ form: '{"tmpl":"written"}', ink: 'blue', unpin: true });
     expect(c.line).toBeUndefined(); // no cart line to replace
   });

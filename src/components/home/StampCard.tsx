@@ -29,7 +29,7 @@ export type StampCardData = {
   busy: boolean; // a bot turn is waiting in the queue or running
   running: boolean; // that turn is running now (not waiting its turn)
   inking: boolean; // an ink or frame redraw is in flight
-  panel: 'fix' | null; // the fix form is open; model, ink and quantity are always shown beside a ready stamp
+  same?: boolean; // the last turn left the stamp as it was: `reply` is its answer, shown beside the stamp
   line?: string; // the id of the cart line this card edits: ordering replaces that line
   restore?: Restore; // the redraw that brings the stamp back (after a refresh, or from a cart line) until it returns
 };
@@ -61,6 +61,111 @@ function DateSample({ stamp, className }: { stamp: Stamp; className: string }) {
   );
 }
 
+/**
+ * A card's small writing box with its round send arrow: the correction of the stamp, and the text of another stamp made
+ * from it. It grows with its text and, while empty, with its placeholder (two lines on a phone, as the main box does).
+ * It takes focus only when `wantFocus` is set - the customer opened it - never when it opened by itself after a
+ * question; `tick` asks again for a box already open.
+ */
+function CardInput({
+  id,
+  label,
+  hideLabel = false,
+  placeholder,
+  value,
+  onValue,
+  onSend,
+  disabled,
+  sendLabel,
+  wantFocus,
+  tick = 0,
+  className,
+}: {
+  id: string;
+  label: string;
+  hideLabel?: boolean;
+  placeholder: string | undefined;
+  value: string;
+  onValue: (v: string) => void;
+  onSend: () => void;
+  disabled: boolean;
+  sendLabel: string;
+  wantFocus: { current: boolean };
+  tick?: number;
+  className: string;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (!el.value && el.placeholder) {
+      el.value = el.placeholder;
+      el.style.height = `${el.scrollHeight}px`;
+      el.value = '';
+    } else el.style.height = `${el.scrollHeight}px`;
+    if (wantFocus.current) {
+      wantFocus.current = false;
+      el.focus();
+      // a prefilled label ("מ.ר. ") is continued, not typed over
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [value, placeholder, tick, wantFocus]);
+
+  return (
+    <form
+      className={className}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSend();
+      }}
+    >
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-ink'}>
+        {label}
+      </label>
+      <div className="flex items-end gap-2 rounded-xl border border-line bg-white p-1.5 ps-3 transition focus-within:border-blue focus-within:ring-4 focus-within:ring-blue/10">
+        <textarea
+          ref={area}
+          id={id}
+          rows={1}
+          value={value}
+          onChange={(e) => onValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (enterSends(e)) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder={placeholder}
+          className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted/70 focus-visible:outline-none"
+        />
+        {/* On a touch screen an invisible 44px ring around the 32px circle takes the tap; the circle stays as drawn.
+            Grey until there is something to send: a card's box is always open, and an empty one must not compete with
+            the main box's blue arrow. */}
+        <button
+          type="submit"
+          disabled={disabled || !value.trim()}
+          aria-label={sendLabel}
+          className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue text-white transition after:absolute after:rounded-full enabled:hover:bg-blue-600 enabled:active:scale-[0.96] disabled:bg-muted/30 pointer-coarse:after:-inset-1.5"
+        >
+          <Icon name="arrowLeft" size={16} strokeWidth={2.25} />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** The text another stamp from this one starts from, and what its box asks for. */
+const COPY_LABEL = 'עוד חותמת דומה';
+const COPY_TITLE = 'חותמת חדשה מזו';
+const COPY_PLACEHOLDER = 'מה שונה בה? למשל שם אחר, תפקיד, או "נאמן למקור"';
+/** The correction box's hint when the bot asked nothing and nothing is missing. */
+const FIX_PLACEHOLDER = 'מה לשנות בחותמת? למשל: להוסיף טלפון';
+/** The licence number a lawyer's or doctor's stamp lacks: the pill, and the label the correction box starts with. */
+const LICENSE_OFFER = 'להוסיף מספר רישיון?';
+const LICENSE_PREFIX = 'מ.ר. ';
+
 function sizeLabel(s: Stamp) {
   const [w, h] = s.size.split('x');
   return s.kind === 'round' ? `קוטר ${w} מ״מ` : `${w}×${h} מ״מ`;
@@ -85,6 +190,7 @@ export function StampCard({
   onMark,
   onUnattach,
   onRemove,
+  onCopy,
   fixedQty = false,
 }: {
   card: StampCardData;
@@ -108,13 +214,20 @@ export function StampCard({
   onMark: (pos: string, size: string) => void; // the logo's row: the attached logo moved or sized
   onUnattach: () => void; // "הסרת הלוגו"
   onRemove: () => void;
+  // "עוד חותמת דומה": a new card from this stamp, with what is different on it. unset = not offered (the box
+  // of one order line has one card)
+  onCopy?: (text: string) => void;
 }) {
   const [text, setText] = useState('');
-  const area = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  // Focus only when the customer opened the row, not when it opened by itself after a question.
+  // The correction box is always open under a stamp; it takes focus only when the customer asked for it (the licence
+  // offer), never when a question or a missing detail arrives.
   const wantFocus = useRef(false);
-  const fixOpen = card.panel === 'fix';
+  const [fixTick, setFixTick] = useState(0);
+  // The box of another stamp from this one: nothing is made until its text is sent.
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyText, setCopyText] = useState('');
+  const copyFocus = useRef(false);
   const { stamp } = card;
   const body = stamp?.bodies.find((b) => b.slug === card.body);
   const total = cardTotal(card, rules);
@@ -122,24 +235,8 @@ export function StampCard({
   // The bot often says the same thing as `why`; print it once.
   const reply = blocked && card.reply.trim() === stamp?.why.trim() ? '' : card.reply;
   const remedy = blocked ? stamp?.remedy : undefined;
-  const placeholder = fixPlaceholder(!!reply && !card.err, remedy);
+  const placeholder = fixPlaceholder(!!reply && !card.err, remedy) ?? FIX_PLACEHOLDER;
   const still = card.busy || card.inking;
-
-  useEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    // While empty, size to the placeholder (the missing details can take two lines on a phone), as the main box does.
-    if (!el.value && el.placeholder) {
-      el.value = el.placeholder;
-      el.style.height = `${el.scrollHeight}px`;
-      el.value = '';
-    } else el.style.height = `${el.scrollHeight}px`;
-    if (wantFocus.current) {
-      wantFocus.current = false;
-      el.focus();
-    }
-  }, [text, fixOpen, placeholder]);
 
   function send() {
     const t = text.trim();
@@ -148,10 +245,27 @@ export function StampCard({
     onFix(t);
   }
 
+  // "להוסיף מספר רישיון?": the correction box focused, starting with the licence label (text already typed there is
+  // kept as it is)
+  function offerLicense() {
+    setText((t) => (t.trim() ? t : LICENSE_PREFIX));
+    wantFocus.current = true;
+    setFixTick((n) => n + 1);
+  }
+
+  function sendCopy() {
+    const t = copyText.trim();
+    if (!t || still || !onCopy) return;
+    setCopyText('');
+    setCopyOpen(false);
+    onCopy(t);
+  }
+
   // Three states share one DOM. Phones and tablets: always one column - the stamp column dissolves (display:
-  // contents) so `order` puts a ready stamp's options under its messages, and the fix form and actions after them.
+  // contents) so `order` puts a ready stamp's options under its messages and its correction box, and the actions (with
+  // the box of another stamp) after them.
   // Desktop (lg), two columns from the top, the 300px stamp column on the right (first in RTL):
-  // - ready (`wide`): title, stamp, messages and actions in the stamp column; the options fill the rest.
+  // - ready (`wide`): title, stamp, messages, correction box and actions in the stamp column; the options fill the rest.
   // - being made (`skeleton`): the ready card's shape in grey, so nothing jumps when the stamp arrives.
   // - cannot be ordered yet (`blocked`): the stamp and its actions in the stamp column, and what the customer reads and
   //   does to fix it (reason, remedies, another type, errors, fix form) fills the rest - not the picture stretched over
@@ -163,6 +277,9 @@ export function StampCard({
   // a stamp being brought back (inking with no stamp yet) has the same static skeleton
   const skeleton = stamp == null && (card.busy || card.inking);
   const grid = wide || skeleton;
+  // The correction box: open under every stamp, and under a question the bot asked before drawing one (it is the
+  // answer box). Not while the stamp is still being made.
+  const fixShown = !skeleton && (stamp != null || !!reply);
   const pulse = card.running ? 'motion-safe:animate-pulse' : '';
   return (
     <li
@@ -254,68 +371,58 @@ export function StampCard({
                 )}
               </div>
             ) : (
-              // the bot's question (or refusal) is what the customer answers next: content, not a muted note
+              // the bot's question, refusal or answer (a stamp it left as it was) is what the customer answers next:
+              // content, not a muted note
               reply && <p className="mt-1.5 text-[16px] leading-6 text-ink">{reply}</p>
             ))}
 
-          {fixOpen && (
-            <form
-              className="order-2 mt-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                send();
-              }}
-            >
-              <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-ink">
-                מה לשנות בחותמת הזו?
-              </label>
-              <div className="flex items-end gap-2 rounded-xl border border-line bg-white p-1.5 ps-3 transition focus-within:border-blue focus-within:ring-4 focus-within:ring-blue/10">
-                <textarea
-                  ref={area}
-                  id={inputId}
-                  rows={1}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (enterSends(e)) {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  placeholder={placeholder}
-                  className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted/70 focus-visible:outline-none"
-                />
-                {/* On a touch screen an invisible 44px ring around the 32px circle takes the tap; the circle stays as drawn. */}
-                <button
-                  type="submit"
-                  disabled={card.busy || card.inking}
-                  aria-label="שליחת התיקון"
-                  className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue text-white transition after:absolute after:rounded-full hover:bg-blue-600 active:scale-[0.96] disabled:opacity-60 pointer-coarse:after:-inset-1.5"
-                >
-                  <Icon name="arrowLeft" size={16} strokeWidth={2.25} />
-                </button>
-              </div>
-            </form>
+          {/* A lawyer's or doctor's stamp with no licence number: an offer, not status text - the stamp can be ordered
+              without it. */}
+          {stamp?.license && (
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <button type="button" disabled={still} onClick={offerLicense} className={REMEDY}>
+                {LICENSE_OFFER}
+              </button>
+            </div>
+          )}
+
+          {/* Right under the stamp and its messages: on phones too, before the options. */}
+          {fixShown && (
+            <CardInput
+              id={inputId}
+              label="מה לשנות בחותמת הזו?"
+              hideLabel
+              placeholder={placeholder}
+              value={text}
+              onValue={setText}
+              onSend={send}
+              disabled={card.busy || card.inking}
+              sendLabel="שליחת התיקון"
+              wantFocus={wantFocus}
+              tick={fixTick}
+              className="mt-3"
+            />
           )}
         </div>
 
         {/* On phones a ready stamp's actions come after its options, a line between them. A blocked stamp's actions sit
-            under the stamp on lg, as a ready one's do. */}
-        <div
-          className={`order-2 mt-3 flex flex-wrap items-center gap-x-5 text-sm leading-5 ${wide ? 'border-t border-line pt-1 lg:border-0 lg:pt-0' : ''} ${blocked ? 'lg:col-start-1 lg:row-start-2' : ''}`}
-        >
-          <button
-            type="button"
-            aria-expanded={fixOpen}
-            aria-controls={fixOpen ? inputId : undefined}
-            onClick={() => {
-              wantFocus.current = !fixOpen;
-              onChange({ panel: fixOpen ? null : 'fix' });
-            }}
-            className="min-h-11 text-blue hover:underline lg:min-h-0"
-          >
-            תיקון
-          </button>
+            under the stamp on lg, as a ready one's do. The box of another stamp opens right under them. */}
+        <div className={`order-2 mt-3 ${blocked ? 'lg:col-start-1 lg:row-start-2' : ''}`}>
+        <div className={`flex flex-wrap items-center gap-x-5 text-sm leading-5 ${wide ? 'border-t border-line pt-1 lg:border-0 lg:pt-0' : ''}`}>
+          {stamp && onCopy && (
+            <button
+              type="button"
+              aria-expanded={copyOpen}
+              aria-controls={copyOpen ? `${inputId}-copy` : undefined}
+              onClick={() => {
+                copyFocus.current = !copyOpen;
+                setCopyOpen((o) => !o);
+              }}
+              className="min-h-11 text-blue hover:underline lg:min-h-0"
+            >
+              {COPY_LABEL}
+            </button>
+          )}
           {/* the stamp's logo: attached here, or taken off (it is moved and sized in the options). a stamp with a QR
               code has its one mark already: no logo is offered beside it */}
           {stamp &&
@@ -343,13 +450,48 @@ export function StampCard({
                   onClick={() => file.current?.click()}
                   className="min-h-11 text-blue hover:underline disabled:opacity-60 lg:min-h-0"
                 >
-                  {ATTACH_LABEL}
+                  {/* a phone's row holds the three actions only with the short name */}
+                  <span className="sm:hidden">צירוף לוגו</span>
+                  <span className="hidden sm:inline">{ATTACH_LABEL}</span>
                 </button>
               </>
             ))}
           <button type="button" onClick={onRemove} className={`min-h-11 text-muted hover:text-ink hover:underline lg:min-h-0 ${grid ? 'ms-auto' : blocked ? 'lg:ms-auto' : ''}`}>
             הסרה
           </button>
+        </div>
+
+        {/* Another stamp from this one. Sent, it becomes a new card right after this one; this stamp stays as it is. */}
+        {stamp && onCopy && copyOpen && (
+          <div className="mt-3 border-t border-line pt-3">
+            <div className="mb-2 flex items-baseline text-sm">
+              <span className="font-medium text-ink">{COPY_TITLE}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCopyOpen(false);
+                  setCopyText('');
+                }}
+                className="ms-auto min-h-11 text-muted hover:text-ink hover:underline lg:min-h-0"
+              >
+                ביטול
+              </button>
+            </div>
+            <CardInput
+              id={`${inputId}-copy`}
+              label={COPY_TITLE}
+              hideLabel
+              placeholder={COPY_PLACEHOLDER}
+              value={copyText}
+              onValue={setCopyText}
+              onSend={sendCopy}
+              disabled={still}
+              sendLabel={COPY_LABEL}
+              wantFocus={copyFocus}
+              className=""
+            />
+          </div>
+        )}
         </div>
       </div>
 

@@ -65,7 +65,6 @@ function card(p: Partial<StampCardData> = {}): StampCardData {
     busy: false,
     running: false,
     inking: false,
-    panel: null,
     ...p,
   };
 }
@@ -163,7 +162,7 @@ describe('what a restored card becomes', () => {
 
   it('a drawn stamp: redrawn from its form, the static skeleton meanwhile', () => {
     const r = back(card());
-    expect(r).toMatchObject({ stamp: null, busy: false, running: false, err: '', reply: '', panel: null, restore: { form: FORM, ink: 'blue' } });
+    expect(r).toMatchObject({ stamp: null, busy: false, running: false, err: '', reply: '', restore: { form: FORM, ink: 'blue' } });
   });
 
   it('a card waiting for the bot: back in the queue with its same last message', () => {
@@ -178,9 +177,9 @@ describe('what a restored card becomes', () => {
     expect(first.restore).toBeUndefined();
   });
 
-  it('a question with nothing drawn: the question and its answer box', () => {
-    const r = back(card({ stamp: null, msgs: [{ role: 'user', text: 'חותמת' }, { role: 'ai', text: 'מה לכתוב בה?' }], reply: 'מה לכתוב בה?', panel: 'fix' }));
-    expect(r).toMatchObject({ stamp: null, busy: false, reply: 'מה לכתוב בה?', panel: 'fix' });
+  it('a question with nothing drawn: the question, which its answer box is shown under', () => {
+    const r = back(card({ stamp: null, msgs: [{ role: 'user', text: 'חותמת' }, { role: 'ai', text: 'מה לכתוב בה?' }], reply: 'מה לכתוב בה?' }));
+    expect(r).toMatchObject({ stamp: null, busy: false, reply: 'מה לכתוב בה?' });
     expect(r.restore).toBeUndefined();
   });
 

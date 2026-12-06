@@ -97,7 +97,10 @@ async function sendArt(file: File): Promise<{ key: string } | { err: string }> {
   }
 }
 
-/** The customer's own message above its cards: muted, two lines at most, with a toggle when it is longer. */
+/**
+ * The customer's own message above its cards, as a message: a grey bubble at the start of the line, as wide as its text
+ * up to the main box's width, two lines at most, with a toggle when it is longer.
+ */
 function SentText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -113,7 +116,7 @@ function SentText({ text }: { text: string }) {
   }, [open, text]);
 
   return (
-    <div className="text-sm text-muted">
+    <div className="w-fit max-w-2xl rounded-2xl rounded-es-sm bg-surface px-3.5 py-2 text-sm leading-6 text-ink">
       <p ref={ref} className={`whitespace-pre-line break-words ${open ? '' : 'line-clamp-2'}`}>
         {text}
       </p>
@@ -299,10 +302,6 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
                     // No stamp: keep the previous stamp, body and quantity.
                     stamp: stamp ?? c.stamp,
                     body: stamp ? pickBody(stamp, c.body) : c.body,
-                    // No stamp or the same stamp means the bot asked, answered or declined, and a stamp that cannot be
-                    // ordered yet carries its remedy in the correction box: open the row (without focus) so the
-                    // customer can answer.
-                    panel: stamp?.orderable && !same ? null : 'fix',
                   },
             ),
           );
@@ -357,9 +356,8 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
                       ...c,
                       inking: false,
                       restore: undefined,
-                      // a turn that finished meanwhile drew a newer stamp: keep it. one that cannot be ordered yet
-                      // comes back with its correction box open, as the turn left it
-                      ...(c.stamp ? {} : { stamp: st, body: pickBody(st, c.body), ...(st.orderable ? {} : { panel: 'fix' as const }) }),
+                      // a turn that finished meanwhile drew a newer stamp: keep it
+                      ...(c.stamp ? {} : { stamp: st, body: pickBody(st, c.body) }),
                       // an error left when the last message is the bot's was about drawing, and the stamp is back now;
                       // a failed turn (the customer's message last) keeps its error and its retry
                       ...(c.msgs.at(-1)?.role === 'user' ? {} : { err: '', retry: false }),
@@ -531,7 +529,6 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
           busy: true,
           running: false,
           inking: false,
-          panel: null,
         }),
       ),
     ]);
@@ -551,7 +548,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
     enqueue(card.id, next);
   }
 
-  // "עוד חותמת עם הפרטים האלה" sent: a NEW card right after this one (its own message above it), made by the bot from
+  // "עוד חותמת דומה" sent: a NEW card right after this one (its own message above it), made by the bot from
   // this stamp's form with what the customer said is different - this card stays as it is. Nothing is made before the
   // text is sent, so the same stamp never stands twice untouched.
   function copy(card: StampCardData, t: string) {
@@ -574,7 +571,6 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
       busy: true,
       running: false,
       inking: false,
-      panel: null,
     };
     alive.current.add(id);
     // The cards sit under their messages, in the order of the messages: the new message goes right after the source's.
@@ -605,8 +601,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
   }
 
   // Redraw the same stamp without the model: another ink or frame, or a remedy of a stamp that cannot be ordered yet.
-  // A remedy that makes it orderable turns it into a normal card (the correction box closes); one still blocked keeps
-  // the box open for its next remedy.
+  // A remedy that makes it orderable turns it into a normal card; one still blocked shows its next remedy.
   // `want`: the body to choose once the new stamp is back (a model of another size), instead of keeping the current one.
   async function redraw(card: StampCardData, draw: (form: string) => Promise<Stamp | null>, failed: string, want?: string) {
     const cur = card.stamp;
@@ -621,7 +616,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
         c.id !== card.id
           ? c
           : next
-            ? { ...c, inking: false, stamp: next, body: pickBody(next, want ?? c.body), panel: !next.orderable ? 'fix' : cur.orderable ? c.panel : null }
+            ? { ...c, inking: false, stamp: next, body: pickBody(next, want ?? c.body) }
             : { ...c, inking: false, err: failed },
       ),
     );
@@ -672,7 +667,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
       setSent((ss) => [...ss, { id: group, text: '' }]);
       setCards((cs) => [
         ...cs,
-        { id, group, msgs: [], stamp: null, body: '', qty: startQty, reply: '', err: '', retry: false, orderErr: '', busy: false, running: false, inking: true, panel: null },
+        { id, group, msgs: [], stamp: null, body: '', qty: startQty, reply: '', err: '', retry: false, orderErr: '', busy: false, running: false, inking: true },
       ]);
     }
     inking.current.add(id);
@@ -687,7 +682,7 @@ export function StampBox({ idPrefix, focusOnLoad = false, rules, edit }: { idPre
       return;
     }
     setCards((cs) =>
-      cs.map((c): StampCardData => (c.id !== id ? c : { ...c, inking: false, stamp: st, body: pickBody(st, c.body), panel: st.orderable ? c.panel : 'fix' })),
+      cs.map((c): StampCardData => (c.id !== id ? c : { ...c, inking: false, stamp: st, body: pickBody(st, c.body) })),
     );
     if (words) {
       // the box's words: shown above the card, and sent as its first message with the stamp of the drawing alone

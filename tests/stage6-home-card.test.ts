@@ -80,7 +80,6 @@ describe('prices come from the rules the page passes', () => {
     busy: false,
     running: false,
     inking: false,
-    panel: null,
   });
 
   it('ink surcharge, tier and online discount all from the passed rules', () => {

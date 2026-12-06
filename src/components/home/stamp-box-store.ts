@@ -37,8 +37,12 @@ export type SavedCard = {
   unpin?: true; // a cart stamp whose first redraw (lineStamp) has not returned yet
   err?: string; // the card was in an error state
   retry?: true; // ...with its retry button
+  same?: true; // the last turn left the stamp as it was: its answer (the last message) is shown with the answer box
   at: number; // when it was saved
 };
+
+/** A message as saved: its form, and the copy flag of the first message of a card made by "עוד חותמת דומה". */
+const savedMsg = (m: Msg): Msg => ({ role: m.role, text: m.text, ...(m.form ? { form: m.form } : {}), ...(m.copy ? { copy: true } : {}) });
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -53,7 +57,7 @@ export function toSaved(card: StampCardData, text: string, now: number): SavedCa
     id: card.id,
     group: card.group,
     text,
-    msgs: card.msgs.map((m): Msg => (m.form ? { role: m.role, text: m.text, form: m.form } : { role: m.role, text: m.text })),
+    msgs: card.msgs.map(savedMsg),
     form,
     ink,
     body: card.body,
@@ -62,6 +66,7 @@ export function toSaved(card: StampCardData, text: string, now: number): SavedCa
     ...(!card.stamp && card.restore?.unpin ? { unpin: true as const } : {}),
     ...(err ? { err } : {}),
     ...(err && card.retry ? { retry: true as const } : {}),
+    ...(card.same && form ? { same: true as const } : {}),
     at: now,
   };
 }
@@ -73,7 +78,7 @@ function readMsg(m: unknown): Msg | null {
   const r = m as Record<string, unknown>;
   if ((r.role !== 'user' && r.role !== 'ai') || !str(r.text, MAX_TEXT)) return null;
   if (r.form !== undefined && !str(r.form, MAX_FORM)) return null;
-  return r.form ? { role: r.role, text: r.text, form: r.form as string } : { role: r.role, text: r.text };
+  return savedMsg({ role: r.role, text: r.text, form: r.form as string | undefined, copy: r.role === 'user' && r.copy === true });
 }
 
 /** One stored record -> a card to bring back, or null when it cannot be read, is of an old shape, or is too old. */
@@ -105,6 +110,7 @@ export function readSaved(raw: unknown, now: number): SavedCard | null {
     ...(r.unpin === true && r.form ? { unpin: true as const } : {}),
     ...(err ? { err } : {}),
     ...(err && r.retry === true ? { retry: true as const } : {}),
+    ...(r.same === true && r.form ? { same: true as const } : {}),
     at: r.at,
   };
 }
@@ -141,13 +147,13 @@ export function writeCards(store: Store | null, idPrefix: string, cards: SavedCa
 /**
  * What a saved card becomes on load. A card with a form is redrawn (static skeleton until then); a card whose last
  * message is the customer's and that has no error was waiting for the bot and goes back into the queue with that
- * message; a bot question with nothing drawn comes back with the question and its answer box; an error comes back
- * as it was, with its retry button.
+ * message; a bot question with nothing drawn, or an answer that left the stamp as it was (`same`), comes back with
+ * the bot's words and their answer box; an error comes back as it was, with its retry button.
  */
 export function restoredCard(s: SavedCard): StampCardData {
   const last = s.msgs.at(-1);
   const wait = last?.role === 'user' && !s.err;
-  const reply = last?.role === 'ai' && !last.form ? last.text : '';
+  const reply = last?.role === 'ai' && (!last.form || s.same) ? last.text : '';
   return {
     id: s.id,
     group: s.group,
@@ -162,7 +168,7 @@ export function restoredCard(s: SavedCard): StampCardData {
     busy: wait,
     running: false,
     inking: false,
-    panel: reply ? 'fix' : null,
+    ...(reply && s.same ? { same: true } : {}),
     ...(s.line ? { line: s.line } : {}),
     ...(s.form ? { restore: { form: s.form, ink: s.ink, ...(s.unpin ? { unpin: true } : {}) } } : {}),
   };
@@ -211,7 +217,6 @@ export function openedCard(open: OpenLine, id: string, group: string): StampCard
     busy: false,
     running: false,
     inking: false,
-    panel: null,
     restore: { form: open.form, ink: open.ink, unpin: true },
   };
 }
