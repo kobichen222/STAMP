@@ -63,7 +63,8 @@ function DateSample({ stamp, className }: { stamp: Stamp; className: string }) {
 
 /**
  * A card's small writing box with its round send arrow: the correction of the stamp, and the text of another stamp made
- * from it. It grows with its text and, while empty, with its placeholder (two lines on a phone, as the main box does).
+ * from it. At rest it is one line on every screen: it grows with its text only, and a placeholder longer than the line
+ * ends in an ellipsis (what is missing is written in full in the reason above it). Yehuda, 7.12.2026.
  * It takes focus only when `wantFocus` is set - the customer opened it - never when it opened by itself after a
  * question; `tick` asks again for a box already open.
  */
@@ -100,11 +101,8 @@ function CardInput({
     const el = area.current;
     if (!el) return;
     el.style.height = 'auto';
-    if (!el.value && el.placeholder) {
-      el.value = el.placeholder;
-      el.style.height = `${el.scrollHeight}px`;
-      el.value = '';
-    } else el.style.height = `${el.scrollHeight}px`;
+    // empty: one row (rows={1}), whatever the length of the placeholder
+    if (el.value) el.style.height = `${el.scrollHeight}px`;
     if (wantFocus.current) {
       wantFocus.current = false;
       el.focus();
@@ -138,7 +136,7 @@ function CardInput({
             }
           }}
           placeholder={placeholder}
-          className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted/70 focus-visible:outline-none"
+          className="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:truncate placeholder:text-muted/70 focus-visible:outline-none"
         />
         {/* On a touch screen an invisible 44px ring around the 32px circle takes the tap; the circle stays as drawn.
             Grey until there is something to send: a card's box is always open, and an empty one must not compete with
@@ -159,9 +157,10 @@ function CardInput({
 /** The text another stamp from this one starts from, and what its box asks for. */
 const COPY_LABEL = 'עוד חותמת דומה';
 const COPY_TITLE = 'חותמת חדשה מזו';
-const COPY_PLACEHOLDER = 'מה שונה בה? למשל שם אחר, תפקיד, או "נאמן למקור"';
+// The two hints at rest fit the 300px stamp column whole (the box at rest is one line).
+const COPY_PLACEHOLDER = 'מה שונה בה? למשל שם אחר או תפקיד';
 /** The correction box's hint when the bot asked nothing and nothing is missing. */
-const FIX_PLACEHOLDER = 'מה לשנות בחותמת? למשל: להוסיף טלפון';
+const FIX_PLACEHOLDER = 'מה לשנות? למשל: להוסיף טלפון';
 /** The licence number a lawyer's or doctor's stamp lacks: the pill, and the label the correction box starts with. */
 const LICENSE_OFFER = 'להוסיף מספר רישיון?';
 const LICENSE_PREFIX = 'מ.ר. ';
