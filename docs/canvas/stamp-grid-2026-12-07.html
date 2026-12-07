@@ -39,7 +39,7 @@ section { margin-top: 48px; }
 .steps button:hover .dot { border-color: var(--s-blue); }
 
 /* the stage: a browser window and the guide beside it */
-.stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; margin-top: 12px; align-items: start; }
+.stage { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
 .browser { border-radius: 16px; overflow: hidden; background: var(--s-white); box-shadow: 0 1px 2px rgba(11,20,38,.06), 0 18px 48px -18px rgba(11,20,38,.28); border: 1px solid var(--rule); }
 .chrome { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; background: #f1f3f7; border-bottom: 1px solid var(--s-line); direction: ltr; }
 .lights { display: flex; gap: 7px; }
@@ -47,7 +47,7 @@ section { margin-top: 48px; }
 .url { flex: 1; max-width: 520px; margin: 0 auto; height: 28px; border-radius: 8px; background: #fff; border: 1px solid var(--s-line); color: #5b6678; font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .url svg { width: 12px; height: 12px; }
 .viewport { overflow-x: auto; }
-.screen { display: none; min-width: 1100px; min-height: 620px; padding: 28px 32px 36px; background: var(--s-white); color: var(--s-ink); font-size: 14px; line-height: 1.45; --ink: #1b1b1f; }
+.screen { display: none; min-width: 1150px; min-height: 620px; padding: 28px 32px 36px; background: var(--s-white); color: var(--s-ink); font-size: 14px; line-height: 1.45; --ink: #1b1b1f; }
 .screen.on { display: block; }
 .sitebar { display: flex; align-items: center; gap: 28px; margin: -28px -32px 28px; padding: 14px 32px; border-bottom: 1px solid var(--s-line); font-size: 15px; }
 .sitebar .logo { font-weight: 800; font-size: 19px; letter-spacing: -.3px; }
@@ -58,21 +58,23 @@ section { margin-top: 48px; }
 .badge { min-width: 20px; height: 20px; border-radius: 10px; background: var(--s-blue); color: #fff; font-size: 12px; font-weight: 700; display: none; place-items: center; padding: 0 6px; }
 .badge.on { display: grid; }
 
-.guide { position: sticky; top: 118px; background: var(--panel); border: 1px solid var(--rule); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.guide { background: var(--panel); border: 1px solid var(--rule); border-radius: 16px; padding: 18px 22px; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px 36px; align-items: center; min-height: 150px; }
+.gmain { display: flex; flex-direction: column; gap: 6px; }
 .guide .gnum { color: var(--s-blue); font-weight: 700; font-size: 14px; }
-.guide h3 { margin: -10px 0 0; font-size: 21px; font-weight: 800; line-height: 1.25; }
-.guide p { color: var(--fg-2); font-size: 15px; }
-.guide .open { border-top: 1px solid var(--rule); padding-top: 12px; }
-.guide .open b { display: block; font-size: 14px; color: #b26f00; margin-bottom: 4px; }
-.guide .open p { font-size: 14px; }
-.guide .nav { display: flex; gap: 8px; border-top: 1px solid var(--rule); padding-top: 14px; }
-.gbtn { flex: 1; height: 40px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--fg); cursor: pointer; font-weight: 500; }
+.guide h3 { margin: 0; font-size: 22px; font-weight: 800; line-height: 1.25; }
+.guide p { color: var(--fg-2); font-size: 15px; max-width: 88ch; }
+.guide .open { margin-top: 6px; border-inline-start: 3px solid #e0a52c; padding: 2px 0 2px 0; padding-inline-start: 12px; }
+.guide .open b { font-size: 14px; color: #b26f00; margin-inline-end: 6px; }
+.guide .open p { display: inline; font-size: 14px; }
+.gside { display: flex; flex-direction: column; gap: 10px; }
+.guide .nav { display: flex; gap: 8px; }
+.gbtn { flex: 1; height: 42px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--fg); cursor: pointer; font-weight: 500; }
 .gbtn.pri { background: var(--s-blue); border-color: var(--s-blue); color: #fff; }
 .gbtn.pri:hover { background: var(--s-blue-600); }
 .gbtn:disabled { opacity: .4; cursor: default; }
-.hint { font-size: 13px; color: var(--muted); }
+.hint { font-size: 13px; color: var(--muted); text-align: center; }
 .hint kbd { font-family: inherit; font-size: 12px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
-@media (max-width: 1100px) { .stage { grid-template-columns: minmax(0, 1fr); } .guide { position: static; order: -1; } }
+@media (max-width: 860px) { .guide { grid-template-columns: minmax(0, 1fr); } }
 
 /* shared site pieces */
 .btn-primary { height: 48px; padding: 0 28px; border-radius: 999px; border: 0; background: var(--s-blue); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
@@ -101,7 +103,7 @@ section { margin-top: 48px; }
 .status { color: var(--s-muted); font-size: 14px; margin: 8px 0 18px; display: flex; align-items: center; gap: 8px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-blue); animation: blink 1s infinite; }
 .minibox { display: flex; align-items: center; gap: 8px; border: 1px solid var(--s-line); border-radius: 16px; padding: 8px; padding-inline-start: 16px; max-width: 672px; color: #8a93a3; font-size: 15px; }
-.minibox span { flex: 1; }
+.minibox > span:first-child { flex: 1; }
 .skel { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; }
 .skel i { display: block; border-radius: 12px; background: #edf0f5; animation: shimmer 1.2s ease-in-out infinite alternate; }
 @keyframes shimmer { to { background: #f6f8fb; } }
@@ -154,24 +156,146 @@ section { margin-top: 48px; }
 .opts .row > span { color: var(--s-muted); }
 .chosen { display: flex; align-items: center; gap: 16px; font-size: 15px; }
 .chosen a { color: var(--s-blue); font-size: 14px; text-decoration: none; cursor: pointer; }
-.stepper { display: inline-flex; align-items: center; gap: 18px; border: 1px solid var(--s-line); border-radius: 999px; padding: 6px 16px; font-size: 16px; }
+.stepper { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--s-line); border-radius: 999px; padding: 3px; font-size: 16px; }
+.stepper button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: none; color: var(--s-ink); font-size: 18px; cursor: pointer; }
+.stepper button:hover { background: var(--s-surface); }
+.stepper b { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+.qty { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.tiers { color: var(--s-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.links { display: flex; gap: 18px; }
+.sumbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; border: 1px solid var(--s-line); border-radius: 20px; padding: 12px 12px 12px 12px; padding-inline-start: 20px; box-shadow: 0 8px 24px -12px rgba(11,20,38,.18); }
+.sumbar p { font-size: 15px; font-variant-numeric: tabular-nums; }
+
+/* cart, checkout and order */
+.muted { color: var(--s-muted); }
+.ptitle { margin: 0 0 8px; font-size: 40px; font-weight: 800; line-height: 1.15; }
+.okline { color: var(--s-ok); font-weight: 500; margin-bottom: 18px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+h5 { margin: 0 0 14px; font-size: 21px; font-weight: 800; }
+.line { display: grid; grid-template-columns: 224px minmax(0, 1fr) auto; gap: 20px; align-items: start; }
+.proof { height: 150px; background: var(--s-paper); border-radius: 12px; display: grid; place-items: center; color: var(--ink); padding: 12px; }
+.proof svg { width: 100%; max-height: 126px; height: auto; display: block; }
+.proof.sm { width: 84px; height: 56px; padding: 5px; border-radius: 8px; }
+.proof.sm svg { max-height: 46px; }
+.linebody { display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+.linebody b { font-size: 17px; }
+.stamptext { border-inline-start: 3px solid var(--s-line); padding-inline-start: 10px; color: var(--fg-2); font-size: 14px; line-height: 1.55; }
+.lineend { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.lp { font-size: 19px; font-variant-numeric: tabular-nums; }
+.summary { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
+.kv { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.kv.total { border-top: 1px solid var(--s-line); padding-top: 12px; margin-top: 4px; align-items: baseline; }
+.kv.total b { font-size: 26px; }
+.small { color: var(--s-muted); font-size: 13px; margin-top: -4px; }
+.wide { width: 100%; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.f { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.f.full { grid-column: 1 / -1; }
+.f i { font-style: normal; height: 44px; border: 1px solid var(--s-line); border-radius: 10px; padding: 0 12px; display: flex; align-items: center; font-size: 15px; }
+.f small { color: var(--s-muted); font-size: 13px; }
+.check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; cursor: pointer; grid-column: 1 / -1; }
+.box2 { flex: none; width: 20px; height: 20px; border: 1.5px solid #aab3c2; border-radius: 5px; display: grid; place-items: center; color: #fff; font-size: 13px; margin-top: 1px; }
+.check.on .box2 { background: var(--s-blue); border-color: var(--s-blue); }
+.check.on .box2::after { content: "✓"; }
+.err { color: #d6283b; font-size: 13px; display: none; margin-top: -4px; }
+.err.on { display: block; }
+.ships { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.ships .g { color: var(--s-muted); font-size: 13px; margin-top: 6px; }
+.ship { display: flex; align-items: center; gap: 12px; border: 1px solid var(--s-line); border-radius: 12px; padding: 10px 14px; cursor: pointer; background: #fff; text-align: start; color: var(--s-ink); }
+.ship .r { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #aab3c2; flex: none; }
+.ship.on { border-color: var(--s-blue); background: var(--s-blue-50); }
+.ship.on .r { border: 5px solid var(--s-blue); }
+.ship .t { flex: 1; display: flex; flex-direction: column; }
+.ship .t span { color: var(--s-muted); font-size: 13px; }
+.ship .p { font-variant-numeric: tabular-nums; font-weight: 500; }
+.mini { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--s-line); font-variant-numeric: tabular-nums; }
+.mini div:nth-child(2) { display: flex; flex-direction: column; font-size: 14px; }
+.done { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.okcircle { width: 64px; height: 64px; border-radius: 50%; background: #e7f6ee; color: var(--s-ok); font-size: 32px; font-weight: 700; display: grid; place-items: center; margin: 8px auto 0; }
+.order { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.order .okline { margin: 0; }
+.ohead { display: flex; justify-content: space-between; align-items: flex-start; }
+.ohead > div { display: flex; flex-direction: column; }
+.oid { font-size: 28px; direction: ltr; text-align: end; }
+.ostatus { color: #0d7a3c; font-size: 15px; font-weight: 500; }
+.track { list-style: none; margin: 4px 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 13px; color: var(--s-muted); }
+.track li { display: flex; flex-direction: column; gap: 6px; }
+.track li::before { content: ""; height: 6px; border-radius: 3px; background: var(--s-line); }
+.track li.on { color: var(--s-ink); font-weight: 500; }
+.track li.on::before { background: var(--s-blue); }
+.orow { display: flex; align-items: center; justify-content: center; gap: 24px; margin-top: 8px; }
 
 /* notes */
-.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
 .note { background: var(--panel); border: 1px solid var(--rule); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
 .note .q { font-weight: 700; font-size: 17px; }
 .note p { color: var(--fg-2); }
 </style>
 
 <div class="wrap">
-  <h1>החותמת בכל הגדלים, במקום שמות של דגמים</h1>
-  <p class="lede">הלקוח כתב את הפרטים שלו, והבוט מראה לו את אותה חותמת בכל גודל שבו הטקסט נקרא טוב. מעל הגריד שלוש הגדרות שחלות על כל החותמות שבו בבת אחת: צבע הדיו, מסגרת, וריווח השורות בחמש דרגות מרגיל עד מאוזן. החותמות מצוירות במנוע של האתר, וכולן באותו קנה מידה, כך שההבדל בגודל נראה בעין. הצ'אט הוא תמונה, אבל בכרטיס אפשר ללחוץ על ההגדרות ועל חותמת.</p>
+  <h1>החותמת בכל הגדלים: הדרך של לקוח מהקלדה עד הזמנה</h1>
+  <p class="lede">דנה, רואת חשבון, נכנסת לאתר ומזמינה חותמת. עוברים איתה שבעה מסכים, ובכל אחד לוחצים על מה שהיא הייתה לוחצת: מקלידים, בוחרים גודל מתוך הגריד, משנים דיו וכמות, ומגיעים לסל, לקופה ולאישור. החותמות מצוירות במנוע של האתר ובאותו קנה מידה; המחירים, הטקסטים ודרכי המשלוח לקוחים מהקוד של האתר. מעל כל מסך: מה קורה בו, ומה עוד פתוח בו.</p>
 
-  <section>
-    <h2>הכרטיס אחרי שהלקוח שלח את הכיתוב</h2>
-    <p class="sub">הגודל שהבוט היה בוחר לבד מסומן מראש. הרקע הבהיר מאחורי כל חותמת הוא השטח שלה, כדי שגם בלי מסגרת יראו כמה היא גדולה. המסגרת והריווח חלים על המלבנית; לעגולה ולמרובעת יש צורה אחת.</p>
-    <div class="scroll"><div class="screen" id="s1">
-      <div class="sent"><span>דנה כהן, רואת חשבון, מספר רישיון 12345, רח' הרצל 12 חיפה, 052-1234567</span></div>
+  <nav class="rail" aria-label="שלבי ההזמנה">
+    <ol class="steps" id="steps">
+      <li><button data-go="0"><span class="dot">1</span><span class="lbl">כותבים מה רוצים</span></button></li>
+      <li><button data-go="1"><span class="dot">2</span><span class="lbl">הבוט מצייר</span></button></li>
+      <li><button data-go="2"><span class="dot">3</span><span class="lbl">בוחרים גודל</span></button></li>
+      <li><button data-go="3"><span class="dot">4</span><span class="lbl">דיו וכמות</span></button></li>
+      <li><button data-go="4"><span class="dot">5</span><span class="lbl">סל</span></button></li>
+      <li><button data-go="5"><span class="dot">6</span><span class="lbl">קופה</span></button></li>
+      <li><button data-go="6"><span class="dot">7</span><span class="lbl">ההזמנה התקבלה</span></button></li>
+    </ol>
+  </nav>
+
+  <div class="stage">
+    <aside class="guide" aria-live="polite">
+      <div class="gmain">
+        <span class="gnum" id="gnum"></span>
+        <h3 id="gtitle"></h3>
+        <p id="gtext"></p>
+        <div class="open" id="gopen"><b>פתוח</b><p id="gopentext"></p></div>
+      </div>
+      <div class="gside">
+        <div class="nav"><button class="gbtn" id="prev">הקודם</button><button class="gbtn pri" id="next">הבא</button></div>
+        <p class="hint">או החיצים <kbd>←</kbd> <kbd>→</kbd> במקלדת</p>
+      </div>
+    </aside>
+    <div class="browser">
+      <div class="chrome"><div class="lights"><i></i><i></i><i></i></div><div class="url"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="5.5" width="7" height="5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg><span id="url">stamp2go.co.il</span></div></div>
+      <div class="viewport">
+
+    <!-- step 1: the first screen -->
+    <div class="screen" id="s-home">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <div class="hero">
+        <h4>איזו חותמת להכין לכם?</h4>
+        <div class="bigbox" id="bigbox"><div class="txt" id="typed" data-ph="לדוגמה: ישראל ישראלי, עורך דין, מ.ר. 12345, הרצל 1 תל אביב, 050-1234567"></div><button class="bigsend" id="bigsend" aria-label="הכינו לי חותמת" data-arrow></button></div>
+        <p class="under">אפשר לכתוב כמה חותמות בהודעה אחת · רואים את החותמת לפני שמשלמים · החל מ-59 ₪</p>
+      </div>
+      <div class="promises"><span><b>החותמות מוכנות תוך 2 דקות</b></span><span><b>משלוחים לכל הארץ</b> או איסוף מרמת גן</span><span><b>החזר כספי מלא</b> אם לא מרוצים</span></div>
+    </div>
+
+    <!-- step 2: the bot draws -->
+    <div class="screen" id="s-wait">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <div class="minibox"><span>להוסיף עוד חותמת…</span><span class="send" data-arrow></span></div>
+      <p class="status"><i></i><span id="statustext">מכינים את החותמת…</span></p>
+      <div class="sent"><span data-said></span></div>
+      <div class="card">
+        <div class="skel">
+          <div style="display:flex;flex-direction:column;gap:12px"><i style="height:22px;width:60%"></i><i style="height:200px"></i><i style="height:40px"></i></div>
+          <div style="display:flex;flex-direction:column;gap:22px;padding-top:6px"><i style="height:40px;width:85%"></i><i style="height:40px;width:55%"></i><i style="height:40px;width:45%"></i><i style="height:40px;width:35%"></i></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- step 3: the grid -->
+    <div class="screen" id="s1">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <div class="minibox" style="margin-bottom:18px"><span>להוסיף עוד חותמת…</span><span class="send" data-arrow></span></div>
+      <div class="sent"><span data-said></span></div>
       <p class="bot">הנה החותמת שלך בכל הגדלים שבהם היא נקראת טוב, בערך בגודל האמיתי. לחצו על זו שנראית לכם.</p>
       <div class="card">
         <div class="settings">
@@ -190,32 +314,134 @@ section { margin-top: 48px; }
         </div>
         <div class="box"><span class="ph">מה לשנות בחותמת? למשל: להוסיף מייל</span><span class="send" data-arrow></span></div>
       </div>
-    </div></div>
-  </section>
+    </div>
 
-  <section>
-    <h2>הכרטיס אחרי שהלקוח בחר חותמת</h2>
-    <p class="sub">הבחירה וההגדרות בגריד למעלה מתעדכנות כאן, ולהפך. השורה "חותמת" עם הצ'יפים של הדגמים מתחלפת בשם של מה שנבחר, וקישור שפותח שוב את הגריד.</p>
-    <div class="scroll"><div class="screen" id="s2">
+    <!-- step 4: the card after a choice -->
+    <div class="screen" id="s2">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <div class="minibox" style="margin-bottom:18px"><span>להוסיף עוד חותמת…</span><span class="send" data-arrow></span></div>
+      <div class="sent"><span data-said></span></div>
       <div class="card card2">
         <div class="col">
           <div class="head"><b data-c="name"></b><span class="dim" data-c="dim"></span><span class="price" data-c="price"></span></div>
           <div class="paper" data-c="svg"></div>
-          <div class="box" style="margin-top:0"><span class="ph">מה לשנות בחותמת?</span><span class="send" data-arrow></span></div>
+          <div class="box" style="margin-top:0"><span class="ph">מה לשנות? למשל: להוסיף טלפון</span><span class="send" data-arrow></span></div>
+          <div class="links"><button class="text-link">עוד חותמת דומה</button><button class="text-link">צירוף לוגו או חתימה</button><button class="text-link" style="margin-inline-start:auto">הסרה</button></div>
         </div>
         <div class="opts">
-          <div class="row"><span>חותמת</span><div class="chosen"><span data-c="name2"></span><a>לכל הגדלים</a></div></div>
+          <div class="row"><span>חותמת</span><div class="chosen"><span data-c="name2"></span><button class="text-link" data-go="2">לכל הגדלים</button></div></div>
           <div class="row" data-rect><span>ריווח השורות</span><div class="chips" data-set="look"><button class="chip on" data-v="classic">רגיל</button><button class="chip" data-v="capA">קרוב לרגיל</button><button class="chip" data-v="capB">קרוב לאמצע</button><button class="chip" data-v="middle">אמצע</button><button class="chip" data-v="even">מאוזן</button></div></div>
           <div class="row" data-rect><span>מסגרת</span><div class="chips" data-set="frame"><button class="chip on" data-v="none">בלי</button><button class="chip" data-v="single">עם</button></div></div>
-          <div class="row"><span>דיו</span><div class="chosen"><span class="ink-dot"></span><span class="inkname">שחור</span></div></div>
-          <div class="row"><span>כמות</span><div><span class="stepper"><span>+</span><b>1</b><span>−</span></span></div></div>
+          <div class="row"><span>דיו</span><div class="chosen"><div class="inks" data-inks></div><span class="inkname">שחור</span></div></div>
+          <div class="row"><span>כמות</span><div class="qty"><span class="stepper"><button data-q="1" aria-label="עוד אחת">+</button><b data-c="qty">1</b><button data-q="-1" aria-label="אחת פחות">−</button></span><span class="tiers" data-c="tiers"></span></div></div>
         </div>
       </div>
-    </div></div>
-  </section>
+      <div class="sumbar"><p><b data-c="count">חותמת אחת</b> · <span data-c="sum"></span></p><button class="btn-primary" data-go="4">המשך להזמנה</button></div>
+    </div>
+
+    <!-- step 5: the cart -->
+    <div class="screen" id="s-cart">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <h4 class="ptitle">סל הקניות</h4>
+      <p class="okline">✓ החותמת נוספה לסל</p>
+      <div class="two">
+        <div class="card line">
+          <div class="proof" data-c="svg"></div>
+          <div class="linebody">
+            <b data-c="lineName"></b>
+            <span class="muted" data-c="lineMeta"></span>
+            <div class="stamptext" data-c="lines"></div>
+            <div class="links"><button class="text-link" data-go="3">עריכה</button><button class="text-link">שכפול</button><button class="text-link">הסרה</button></div>
+          </div>
+          <div class="lineend"><span class="stepper"><button data-q="1">+</button><b data-c="qty">1</b><button data-q="-1">−</button></span><b class="lp" data-c="sum"></b></div>
+        </div>
+        <div class="card summary">
+          <h5>סיכום</h5>
+          <div class="kv"><span data-c="items">מוצרים (1)</span><span data-c="sum"></span></div>
+          <div class="kv"><span>משלוח</span><span>מ-₪25 · איסוף עצמי חינם</span></div>
+          <p class="small">שליח עד הבית חינם בהזמנה מעל ₪300</p>
+          <div class="kv total"><span>סה״כ לפני משלוח</span><b data-c="sum"></b></div>
+          <p class="small">כולל מע״מ</p>
+          <button class="btn-primary wide" data-go="5">המשך לקופה</button>
+          <button class="text-link" data-go="0" style="align-self:center">+ הוספת חותמת נוספת</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- step 6: checkout -->
+    <div class="screen" id="s-checkout">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span><span class="badge" data-badge>1</span></span></div>
+      <h4 class="ptitle">קופה</h4>
+      <div class="two">
+        <div class="stack">
+          <div class="card">
+            <h5>פרטים</h5>
+            <div class="fields">
+              <label class="f"><span>שם מלא *</span><i>דנה כהן</i></label>
+              <label class="f"><span>טלפון *</span><i>052-1234567</i><small>לשליח, ולעדכון כשהחותמת מוכנה.</small></label>
+              <label class="f full"><span>אימייל (לאישור ומעקב)</span><i>dana@example.co.il</i><small>אם ההזמנה לא תושלם, נשלח תזכורת אחת עם קישור להמשך.</small></label>
+              <label class="check"><span class="box2"></span>הזמנה לחברה / עסק</label>
+            </div>
+          </div>
+          <div class="card">
+            <h5>קבלת ההזמנה</h5>
+            <div class="ships" id="ships"></div>
+            <div class="fields" id="addr">
+              <label class="f"><span>רחוב ומספר *</span><i>הרצל 12</i></label>
+              <label class="f"><span>עיר *</span><i>חיפה</i></label>
+              <label class="f"><span>מיקוד</span><i></i></label>
+            </div>
+            <button class="text-link" style="margin-top:12px">הוספת הערה להזמנה</button>
+          </div>
+          <div class="card">
+            <h5>תשלום</h5>
+            <p><b>תשלום מאובטח בכרטיס אשראי</b></p>
+            <p class="muted">בשלב הבא ממלאים את פרטי הכרטיס כאן בעמוד, בטופס המאובטח של טרנזילה. פרטי הכרטיס לא נשמרים באתר.</p>
+          </div>
+        </div>
+        <div class="card summary">
+          <h5>ההזמנה שלך</h5>
+          <div class="mini"><div class="proof sm" data-c="svg"></div><div><b data-c="lineName"></b><span class="muted" data-c="lineQty"></span></div><span data-c="sum"></span></div>
+          <button class="text-link" style="align-self:flex-start">יש לכם קוד קופון?</button>
+          <div class="kv"><span>מוצרים</span><span data-c="sum"></span></div>
+          <div class="kv"><span>משלוח</span><span data-c="ship"></span></div>
+          <div class="kv total"><span>לתשלום</span><b data-c="grand"></b></div>
+          <p class="small">כולל מע״מ</p>
+          <label class="check" id="approve"><span class="box2"></span>אני מאשר/ת שבדקתי את הטקסט והעיצוב, ושהחותמת תיוצר בדיוק כפי שמוצג.</label>
+          <p class="err" id="approveErr">סמנו שבדקתם את הטקסט כדי להמשיך</p>
+          <button class="btn-primary wide" id="pay"></button>
+          <p class="small">עדיין לא חויבתם. את פרטי הכרטיס ממלאים בשלב הבא.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- step 7: the order page -->
+    <div class="screen" id="s-done">
+      <div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="cart"><span>האזור שלי</span><span data-cartsvg></span><span>סל</span></span></div>
+      <div class="done">
+        <div class="okcircle">✓</div>
+        <h4 class="ptitle" style="text-align:center">ההזמנה התקבלה</h4>
+        <p class="muted" style="text-align:center;font-size:16px">שלחנו אישור ל־dana@example.co.il ונעדכן בכל שלב.</p>
+        <div class="card order">
+          <div class="ohead"><div><span class="muted">מספר הזמנה</span><b class="oid">10427</b><span class="muted">8.12.2026</span></div><span class="ostatus">שולם</span></div>
+          <p class="okline">✓ הקובץ עבר בדיקה ומוכן לייצור</p>
+          <ol class="track" id="track"></ol>
+          <div class="mini"><div class="proof sm" data-c="svg"></div><div><b data-c="lineName"></b><span class="muted" data-c="lineMeta2"></span></div><span data-c="sum"></span></div>
+          <div class="kv"><span data-c="shipName"></span><span data-c="ship"></span></div>
+          <div class="kv total"><span>סה״כ</span><b data-c="grand"></b></div>
+          <div class="kv"><span>תשלום</span><span>שולם בכרטיס אשראי</span></div>
+        </div>
+        <div class="orow"><button class="btn-primary">מעקב אחר ההזמנה</button><button class="text-link" id="restart">מתחילים מחדש</button></div>
+      </div>
+    </div>
+
+      </div>
+    </div>
+  </div>
 
   <section>
     <h2>מה עוד צריך להחליט</h2>
+    <p class="sub">ההחלטות שפתוחות על הגריד עצמו. ליד כל מסך מופיעה רק זו ששייכת אליו.</p>
     <div class="notes">
       <div class="note"><div class="q">חמש דרגות הריווח</div><p>"רגיל" ו"מאוזן" הם שני הסגנונות שיש היום באתר. כל אחת משלוש הדרגות שביניהן מקטינה את השם ומגדילה את התיאור עד חלק קבוע מהדרך מ"רגיל" ל"מאוזן": כרבע, כחצי וכשלושה רבעים (0.28, 0.55, 0.82), והפרטים גדלים עם המקום שמתפנה. החלקים נלקחו מהקנבס "חמש גרסאות של אותה חותמת", ולכן "פרחי העמק" יוצאת בהן כמו שם, וכל טקסט אחר מקבל חמש דרגות שונות. הדרגות ושני תיקוני הרווח של 7.12.2026 צוירו בעותק זמני של המנוע, ואינם באתר. במלבן 30 עם מסגרת "רגיל" כבר בגובה האות המינימלי, ולכן שם הדרגות רק מקטינות את השם. </p></div>
       <div class="note"><div class="q">מה קורה אחרי הבחירה</div><p>בסקיצה הגריד מתקפל לכרטיס הרגיל עם החותמת שנבחרה בגדול, וקישור "לכל הגדלים" פותח אותו שוב. אפשר גם להשאיר את הגריד פתוח ולהוסיף מתחתיו את הכמות.</p></div>
@@ -228,38 +454,202 @@ section { margin-top: 48px; }
 <script>
 const arrow = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>';
 document.querySelectorAll('[data-arrow]').forEach((el) => { el.innerHTML = arrow; });
-const state = { look: 'classic', frame: 'none', cell: null };
-function paintInk(btn) {
-  document.querySelectorAll('.ink').forEach((b) => b.classList.toggle('on', b === btn));
-  document.querySelectorAll('.screen').forEach((s) => s.style.setProperty('--ink', btn.dataset.hex));
-  document.querySelectorAll('.inkname').forEach((n) => { n.textContent = btn.dataset.name; });
-  document.querySelectorAll('.ink-dot').forEach((d) => { d.style.cssText = `width:18px;height:18px;border-radius:50%;background:${btn.dataset.hex}`; });
+const cartSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11h10.8L21 8H6.2"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg>';
+document.querySelectorAll('[data-cartsvg]').forEach((el) => { el.innerHTML = cartSvg; });
+
+// --- what the customer wrote, and the site's live rules (src/lib/pricing.ts DEFAULT_RULES)
+const SAID = "דנה כהן, רואת חשבון, מספר רישיון 12345, רח' הרצל 12 חיפה, 052-1234567";
+const TIERS = [{ min: 2, pct: 5 }, { min: 5, pct: 10 }, { min: 10, pct: 15 }];
+const ONLINE_PCT = 5;
+const CATALOG = { 'מלבן 30': 'חותמת פרינט 30', 'מלבן 40': 'חותמת פרינט 40', 'מלבן 50': 'חותמת פרינט 50', 'מלבן 60': 'חותמת פרינט 60', 'עגול 40': 'PRINT R 540', 'עגול 50': 'PRINT R 550', 'מרובע 30': 'PRINT Q 530', 'מרובע 40': 'PRINT Q 540' };
+const SHIPS = [
+  ['איסוף', [{ id: 'pickup', label: 'איסוף עצמי – הרא״ה 3, רמת גן', price: 0, eta: 'אפשר עוד היום', addr: false }, { id: 'locker', label: 'איסוף מנקודת מסירה / לוקר', price: 25, eta: 'עד 3 ימי עסקים', addr: false }]],
+  ['שליח', [{ id: 'courier', label: 'שליח עד הבית', price: 35, eta: 'עד 3 ימי עסקים', free: 300, addr: true }]],
+  ['משלוח מהיר', [{ id: 'express', label: 'שליח עד 24 שעות', price: 60, eta: 'עד 24 שעות · בהזמנה עד 13:00', addr: true }, { id: 'rush', label: 'שליח עד 3 שעות', price: 99, eta: 'עד 3 שעות מאישור ההזמנה · א׳–ה׳ בשעות הפעילות', addr: true }]],
+];
+const SHIP_LIST = SHIPS.flatMap(([, list]) => list);
+const TRACK = { pickup: ['התקבלה', 'בייצור', 'מוכנה לאיסוף', 'נאספה'], locker: ['התקבלה', 'בייצור', 'נשלחה לנקודת המסירה', 'נאספה'], courier: ['התקבלה', 'בייצור', 'יצאה אליכם', 'נמסרה'] };
+
+const r2 = (n) => Math.round(n * 100) / 100;
+const money = (n) => '₪' + n.toLocaleString('he-IL', { maximumFractionDigits: 2 });
+// the same order as quoteLine: base + ink, then the quantity tier, then the online-design discount
+function quote(base, qty, inkCost) {
+  let unit = base + inkCost;
+  const tier = TIERS.filter((t) => qty >= t.min).at(-1);
+  if (tier) unit = r2(unit - r2((unit * tier.pct) / 100));
+  unit = r2(unit - r2((unit * ONLINE_PCT) / 100));
+  return { unit, total: r2(unit * qty), tier };
 }
+function tiersLine(qty, unit) {
+  const at = TIERS.filter((t) => qty >= t.min).at(-1);
+  if (!at) return TIERS.map((t, i) => `${t.min} ומעלה: ${t.pct}%${i === 0 ? ' הנחה' : ''}`).join(' · ');
+  const next = TIERS.find((t) => t.min > at.min);
+  return `הנחת כמות ${at.pct}%: ${money(unit)} ליחידה${next ? ` · ${next.min} ומעלה: ${next.pct}%` : ''}`;
+}
+
+// --- state
+const INKS = [...document.querySelectorAll('.settings .ink')].map((b) => ({ hex: b.dataset.hex, name: b.dataset.name, cost: b.dataset.name === 'שחור' ? 0 : 9 }));
+const state = { step: 0, look: 'classic', frame: 'none', cell: null, ink: 0, qty: 1, ship: 'courier', approved: false, sent: false, inCart: false };
+
+// the card's ink row gets the same dots as the grid's settings
+document.querySelectorAll('[data-inks]').forEach((box) => {
+  box.innerHTML = INKS.map((k, i) => `<button class="ink" style="background:${k.hex}" data-i="${i}" aria-label="${k.name}"></button>`).join('');
+});
+document.querySelectorAll('.settings .ink').forEach((b, i) => { b.dataset.i = i; });
+
 function current(cell) {
   const vs = [...cell.querySelectorAll('.v')];
   return vs.find((v) => v.dataset.look === state.look && v.dataset.frame === state.frame) || vs[0];
 }
+const all = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
+const setText = (key, text) => all(`[data-c=${key}]`, (el) => { el.textContent = text; });
+
 function render() {
-  document.querySelectorAll('[data-set]').forEach((g) => g.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === state[g.dataset.set])));
-  document.querySelectorAll('.cell').forEach((cell) => {
+  const ink = INKS[state.ink];
+  all('.screen', (s) => s.style.setProperty('--ink', ink.hex));
+  all('.ink', (b) => b.classList.toggle('on', +b.dataset.i === state.ink));
+  all('.inkname', (n) => { n.textContent = ink.cost ? `${ink.name} +₪${ink.cost}` : ink.name; });
+  all('[data-set]', (g) => g.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === state[g.dataset.set])));
+  all('.cell', (cell) => {
     const show = current(cell);
     cell.querySelectorAll('.v').forEach((v) => v.classList.toggle('show', v === show));
     cell.classList.toggle('on', cell === state.cell);
+    const cap = cell.parentElement.querySelector('.cap span');
+    if (cap) cap.textContent = `${cell.dataset.dim} · ${money(quote(+cell.dataset.price, 1, ink.cost).unit)}`;
   });
+  all('[data-said]', (el) => { el.textContent = SAID; });
+
   const c = state.cell;
-  const s2 = document.getElementById('s2');
   const rect = c.dataset.kind === 'rect';
-  s2.querySelector('[data-c=name]').textContent = c.dataset.name;
-  s2.querySelector('[data-c=dim]').textContent = c.dataset.dim;
-  s2.querySelector('[data-c=price]').textContent = '₪' + c.dataset.price;
-  s2.querySelector('[data-c=name2]').textContent = c.dataset.name + ' · ' + c.dataset.dim;
-  s2.querySelector('[data-c=svg]').innerHTML = current(c).innerHTML;
-  s2.querySelectorAll('[data-rect]').forEach((r) => { r.style.display = rect ? '' : 'none'; });
+  const q = quote(+c.dataset.price, state.qty, ink.cost);
+  const ship = SHIP_LIST.find((s) => s.id === state.ship);
+  const shipCost = ship.free && q.total >= ship.free ? 0 : ship.price;
+  const grand = r2(q.total + shipCost);
+  setText('name', c.dataset.name);
+  setText('dim', c.dataset.dim);
+  setText('price', state.qty > 1 ? `${state.qty} יח׳ · ${money(q.total)}` : money(q.unit));
+  setText('name2', `${c.dataset.name} · ${c.dataset.dim}`);
+  setText('qty', state.qty);
+  setText('tiers', tiersLine(state.qty, q.unit));
+  setText('count', state.qty === 1 ? 'חותמת אחת' : `${state.qty} חותמות`);
+  setText('sum', money(q.total));
+  setText('items', `מוצרים (${state.qty})`);
+  setText('lineName', `${c.dataset.name} (${CATALOG[c.dataset.name]})`);
+  setText('lineMeta', `${c.dataset.dim} · דיו ${ink.name}`);
+  setText('lineMeta2', `${c.dataset.dim} · דיו ${ink.name} · כמות ${state.qty}`);
+  setText('lineQty', `${c.dataset.dim} · ×${state.qty}`);
+  setText('ship', shipCost ? money(shipCost) : 'חינם');
+  setText('shipName', ship.label);
+  setText('grand', money(grand));
+  // the stamp's own lines, as the engine drew them (the drawing's title holds them)
+  const lines = (current(c).querySelector('title')?.textContent || '').split(' | ');
+  all('[data-c=lines]', (el) => { el.innerHTML = lines.map((l) => `<div>${l}</div>`).join(''); });
+  const svg = current(c).innerHTML;
+  all('[data-c=svg]', (el) => { el.innerHTML = svg; });
+  all('#s2 [data-rect]', (r) => { r.style.display = rect ? '' : 'none'; });
+  all('[data-badge]', (b) => { b.textContent = state.qty; b.classList.toggle('on', state.inCart); });
+
+  // checkout
+  document.getElementById('ships').innerHTML = SHIPS.map(([g, list]) => `<p class="g">${g}</p>` + list.map((s) => {
+    const free = s.free && q.total >= s.free;
+    return `<button class="ship${s.id === state.ship ? ' on' : ''}" data-ship="${s.id}"><span class="r"></span><span class="t">${s.label}<span>${s.eta}${s.free ? ` · חינם מעל ₪${s.free}` : ''}</span></span><span class="p">${s.price && !free ? money(s.price) : 'חינם'}</span></button>`;
+  }).join('')).join('');
+  document.getElementById('addr').style.display = ship.addr ? '' : 'none';
+  document.getElementById('approve').classList.toggle('on', state.approved);
+  document.getElementById('pay').textContent = `המשך לתשלום · ${money(grand)}`;
+  const track = TRACK[state.ship] || TRACK.courier;
+  document.getElementById('track').innerHTML = track.map((t, i) => `<li class="${i === 0 ? 'on' : ''}">${t}</li>`).join('');
 }
-document.querySelectorAll('.ink').forEach((b) => b.addEventListener('click', () => paintInk(b)));
-document.querySelectorAll('[data-set] .chip').forEach((c) => c.addEventListener('click', () => { state[c.parentElement.dataset.set] = c.dataset.v; render(); }));
-document.querySelectorAll('.cell').forEach((c) => c.addEventListener('click', () => { state.cell = c; render(); }));
-paintInk(document.querySelector('.ink'));
+
+// --- the steps and the guide beside them
+const SCREENS = ['s-home', 's-wait', 's1', 's2', 's-cart', 's-checkout', 's-done'];
+const URLS = ['stamp2go.co.il', 'stamp2go.co.il', 'stamp2go.co.il', 'stamp2go.co.il', 'stamp2go.co.il/cart', 'stamp2go.co.il/checkout', 'stamp2go.co.il/order/10427'];
+const GUIDE = [
+  ['כותבים מה רוצים', 'המסך הראשון של האתר: כותרת, שורת הקלדה ושורת ההבטחות בתחתית. דנה כותבת את הפרטים שלה כמו שהייתה כותבת לחבר: שם, מקצוע, רישיון, כתובת וטלפון. לחצו על התיבה כדי להקליד את הדוגמה, ואחר כך על החץ הכחול.', ''],
+  ['הבוט מצייר', 'ההודעה עולה לבועה, ושורת המצב מתחת לתיבה אומרת מה קורה. במקום הכרטיס עומד שלד בצורתו שמהבהב, כדי שהדף לא יקפוץ כשהחותמת מגיעה. כאן המסך עובר לבד אחרי שתי שניות.', ''],
+  ['בוחרים גודל מתוך הגריד', 'במקום רשימה של שמות דגמים, דנה רואה את החותמת שלה בכל גודל שבו הטקסט נקרא טוב, כולם באותו קנה מידה ובערך בגודל האמיתי. הגודל שהבוט היה בוחר לבד מסומן מראש. ההגדרות שמעל הגריד חלות על כל החותמות יחד: נסו לשנות דיו, מסגרת וריווח. לחצו על חותמת כדי לבחור בה.', 'חמש דרגות הריווח הן הצעה, וצוירו בעותק זמני של המנוע. בטלפון ארבעה גדלים לא נכנסים בשורה, ושם צריך סידור אחר. פירוט בתחתית הדף.'],
+  ['דיו, כמות והמשך להזמנה', 'הגריד מתקפל לכרטיס הרגיל של האתר, עם החותמת שנבחרה בגדול. השורה "חותמת" מראה את מה שנבחר, ו"לכל הגדלים" מחזיר לגריד. המחיר מחושב כמו באתר: מחיר הדגם, 9 ₪ לכל דיו שאינו שחור, הנחת כמות, ו-5% הנחה על עיצוב באתר. הוסיפו כמה יחידות וראו את שורת ההנחה משתנה.', 'אפשר גם להשאיר את הגריד פתוח ולהוסיף מתחתיו את הכמות, במקום לקפל אותו.'],
+  ['סל הקניות', 'החותמת נכנסת כשורה רגילה של האתר, בשם של הכרטיס ואחריו שם הקטלוג בסוגריים. מתחת לשם הטקסט של החותמת כשורות שאפשר לקרוא ולבדוק. "עריכה" מחזירה אותה לכרטיס בדף הבית, והשורה נשארת בסל עד שהכרטיס שומר אותה מחדש.', ''],
+  ['קופה', 'שלושה כרטיסים, פרטים, קבלת ההזמנה ותשלום, והסיכום בצד. בחרו דרך משלוח והסכום מתעדכן; שליח עד הבית חינם מעל 300 ₪. לפני התשלום דנה מאשרת שבדקה את הטקסט. כך הקופה נראית באתר שבאוויר; באתר המקומי התשלום ידני, והכפתור הוא "אישור הזמנה".', ''],
+  ['ההזמנה התקבלה', 'דף ההזמנה הוא גם האישור: מספר הזמנה, מצב ההזמנה בארבעה שלבים לפי דרך המשלוח, החותמת והסכום. הקובץ לייצור כבר נבדק. כאן הדרך נגמרת.', ''],
+];
+let waitTimer = null;
+function go(n) {
+  n = Math.max(0, Math.min(SCREENS.length - 1, n));
+  state.step = n;
+  if (n >= 2) state.sent = true;
+  if (n >= 4) state.inCart = true;
+  SCREENS.forEach((id, i) => document.getElementById(id).classList.toggle('on', i === n));
+  document.getElementById('url').textContent = URLS[n];
+  all('#steps li', (li, i) => { li.className = i < n ? 'done' : i === n ? 'now' : ''; });
+  const [t, text, open] = GUIDE[n];
+  document.getElementById('gnum').textContent = `שלב ${n + 1} מתוך ${SCREENS.length}`;
+  document.getElementById('gtitle').textContent = t;
+  document.getElementById('gtext').textContent = text;
+  document.getElementById('gopen').style.display = open ? '' : 'none';
+  document.getElementById('gopentext').textContent = open;
+  document.getElementById('prev').disabled = n === 0;
+  document.getElementById('next').textContent = n === SCREENS.length - 1 ? 'מההתחלה' : 'הבא';
+  clearTimeout(waitTimer);
+  if (n === 1) waitTimer = setTimeout(() => { if (state.step === 1) go(2); }, 2000);
+  render();
+}
+
+// step 1: typing the example
+const typed = document.getElementById('typed');
+const bigsend = document.getElementById('bigsend');
+let typing = null;
+function typeExample() {
+  if (typing || typed.textContent === SAID) return;
+  typed.textContent = '';
+  typed.classList.add('typing');
+  let i = 0;
+  typing = setInterval(() => {
+    typed.textContent = SAID.slice(0, ++i);
+    if (i >= SAID.length) { clearInterval(typing); typing = null; typed.classList.remove('typing'); bigsend.classList.add('ready'); }
+  }, 22);
+}
+document.getElementById('bigbox').addEventListener('click', (e) => { if (e.target.closest('#bigsend')) return; typeExample(); });
+bigsend.addEventListener('click', () => { if (bigsend.classList.contains('ready')) go(1); else typeExample(); });
+
+// clicks inside the screens
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  const goBtn = t.closest('[data-go]');
+  if (goBtn) { go(+goBtn.dataset.go); return; }
+  const ink = t.closest('.ink');
+  if (ink) { state.ink = +ink.dataset.i; render(); return; }
+  const chip = t.closest('[data-set] .chip');
+  if (chip) { state[chip.parentElement.dataset.set] = chip.dataset.v; render(); return; }
+  const cell = t.closest('.cell');
+  if (cell) { state.cell = cell; go(3); return; }
+  const q = t.closest('[data-q]');
+  if (q) { state.qty = Math.max(1, Math.min(99, state.qty + +q.dataset.q)); render(); return; }
+  const ship = t.closest('[data-ship]');
+  if (ship) { state.ship = ship.dataset.ship; render(); return; }
+  if (t.closest('#approve')) { state.approved = !state.approved; document.getElementById('approveErr').classList.remove('on'); render(); return; }
+  if (t.closest('#pay')) { if (!state.approved) { document.getElementById('approveErr').classList.add('on'); return; } go(6); }
+});
+// back from the grid skips the waiting screen, which would move on by itself
+const back = () => { if (state.step > 0) go(state.step === 2 ? 0 : state.step - 1); };
+function restart() {
+  Object.assign(state, { qty: 1, ship: 'courier', approved: false, sent: false, inCart: false, cell: document.querySelector('.cell[data-auto]') });
+  typed.textContent = '';
+  bigsend.classList.remove('ready');
+  go(0);
+}
+document.getElementById('restart').addEventListener('click', restart);
+document.getElementById('prev').addEventListener('click', back);
+document.getElementById('next').addEventListener('click', () => {
+  if (state.step === 0 && typed.textContent !== SAID) { typeExample(); return; }
+  if (state.step === 5) state.approved = true;
+  if (state.step === SCREENS.length - 1) restart(); else go(state.step + 1);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') document.getElementById('next').click();
+  if (e.key === 'ArrowRight') back();
+});
+
 state.cell = document.querySelector('.cell[data-auto]');
-render();
+go(0);
 </script>
