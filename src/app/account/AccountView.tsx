@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { ReorderButton } from '@/components/ReorderButton';
 import { StampThumb } from '@/components/StampThumb';
 import { addToCart } from '@/lib/cart-store';
 import { deleteDesign, designsStore, duplicateDesign, ordersStore } from '@/lib/designs-store';
@@ -158,21 +159,27 @@ export function AccountView() {
       ) : (
         <section id="orders" className="mt-6 space-y-4">
           {orders.map((o) => (
-            <Link key={o.id} href={`/order/${o.id}/?t=${o.token}`} className="card shadow-soft card-hover flex items-center gap-4 p-4">
-              <div className="grid h-16 w-24 shrink-0 place-items-center rounded-lg bg-[#fdfcf8] p-1.5">
-                {o.svg !== undefined ? <StampThumb svg={o.svg} className="max-h-full max-w-full" /> : <OrderPicture id={o.id} token={o.token} itemId={o.itemId} />}
+            // the card leads to the order and holds no button (docs/DESIGN.md): "order again" sits under it
+            <div key={o.id}>
+              <Link href={`/order/${o.id}/?t=${o.token}`} className="card shadow-soft card-hover flex items-center gap-4 p-4">
+                <div className="grid h-16 w-24 shrink-0 place-items-center rounded-lg bg-[#fdfcf8] p-1.5">
+                  {o.svg !== undefined ? <StampThumb svg={o.svg} className="max-h-full max-w-full" /> : <OrderPicture id={o.id} token={o.token} itemId={o.itemId} />}
+                </div>
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-semibold" dir="ltr">
+                    {o.id}
+                  </p>
+                  <p className="truncate text-muted">
+                    {formatDate(o.createdAt)} · {o.names.join(', ')}
+                  </p>
+                </div>
+                {o.status ? <span className="text-sm font-semibold text-ink">{statusLabel(o.status as OrderStatus, o.shippingMethod ?? undefined) ?? '—'}</span> : <OrderStatus id={o.id} token={o.token} />}
+                <span className="font-semibold">{formatPrice(o.total)}</span>
+              </Link>
+              <div className="mt-1 px-4">
+                <ReorderButton id={o.id} token={o.token} className="text-link min-h-11" />
               </div>
-              <div className="min-w-0 flex-1 text-sm">
-                <p className="font-semibold" dir="ltr">
-                  {o.id}
-                </p>
-                <p className="truncate text-muted">
-                  {formatDate(o.createdAt)} · {o.names.join(', ')}
-                </p>
-              </div>
-              {o.status ? <span className="text-sm font-semibold text-ink">{statusLabel(o.status as OrderStatus, o.shippingMethod ?? undefined) ?? '—'}</span> : <OrderStatus id={o.id} token={o.token} />}
-              <span className="font-semibold">{formatPrice(o.total)}</span>
-            </Link>
+            </div>
           ))}
           <h2 className="pt-4 font-semibold">הזמנה ממכשיר אחר?</h2>
           <Lookup />

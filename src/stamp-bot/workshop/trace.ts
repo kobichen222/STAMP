@@ -6,6 +6,7 @@
 import type { Msg } from '../form'
 import { loadArt } from '../art-store'
 import { AskTimeout, ask } from '../proc'
+import { storeFacts } from '../prompt'
 import { settings, systems, warmAll } from '../serve'
 import { runTurn, type Stations, type Turned } from '../turn'
 import { inspect, sortFlags } from './inspect'
@@ -27,14 +28,16 @@ export async function traceTurn(msgs: Msg[], signal?: AbortSignal): Promise<Turn
     if (!Array.isArray(msgs) || !msgs.length) return fail('no message')
     const sys = systems()
     warmAll(sys)
-    const ready = settings()
+    // as stampTurn: the live settings before the turn, and the shop's facts read from them
+    await settings()
+    const store = storeFacts()
     const st: Stations = { extract: (req) => ask(sys.extract, req, signal), place: (req) => ask(sys.place, req, signal) }
 
     // as stampTurn: a second round only when a process died mid-turn - never after a timeout or an abort
     for (let i = 0; i < 2; i++) {
       let t: Turned | { err: string }
       try {
-        t = await runTurn(msgs, st)
+        t = await runTurn(msgs, st, { store })
       } catch (e) {
         if (e instanceof AskTimeout) return fail('timeout')
         if (signal?.aborted) return fail('aborted')
@@ -42,7 +45,7 @@ export async function traceTurn(msgs: Msg[], signal?: AbortSignal): Promise<Turn
       }
       if ('err' in t) return fail(message.trim() ? 'unreadable reply' : 'no message')
       const made = secs() // the bot's time, before the stamp is looked at
-      await Promise.all([ready, loadArt(t.form)]) // as stampTurn: the attached drawing before the stamp is drawn
+      await loadArt(t.form) // as stampTurn: the attached drawing before the stamp is drawn
       const report = t.form ? inspect(t.form) : null
 
       const own: Flag[] = []

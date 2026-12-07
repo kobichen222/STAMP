@@ -66,7 +66,9 @@ export type Want = {
   family?: string // the product family the customer named (form.family, a key of stamp-bot/families.ts), '' = none
   qr?: string // the text of the stamp's QR code (form.qr), character for character; '' = no code
 }
-export type Turn = { text: string; want: Want; edit?: (form: Form) => void }
+// copy = the turn is the card's "עוד חותמת עם הפרטים האלה" on the stamp so far: a NEW card whose only message is this
+// text with that stamp's form and the copy flag (components/home/StampBox.tsx copy)
+export type Turn = { text: string; want: Want; edit?: (form: Form) => void; copy?: true }
 export type Case = { name: string; group: string; turns: Turn[] }
 
 const NUTS = 'ח.פ. 514174358'
@@ -1043,4 +1045,35 @@ export const CASES: Case[] = [
   { name: 'family: a QR stamp with two lines', group: 'family', turns: [{ text: 'חותמת עם קוד QR לאתר https://pizza-gefen.co.il ושתי שורות: פיצה הגפן, 03-5551234', want: { outcome: 'ok', family: 'cat-36', kind: 'rect', has: [/פיצה הגפן/, /03-?5551234/], left: [], not: [/https|QR/] } }] },
   // a website the customer wants printed, with no word about a QR code, is a line of the stamp and no code
   { name: 'family: a website line is printed, not a QR', group: 'family', turns: [{ text: 'חותמת לפיצה הגפן, www.pizza-gefen.co.il', want: { outcome: 'ok', family: '', qr: '', has: [/www\.pizza-gefen\.co\.il/] } }] },
+
+  // ---- "עוד חותמת עם הפרטים האלה": a NEW stamp from a card's stamp; the message says what is different on it. a new
+  // name replaces the name, a new role the role, a new phrase is a line of its own, everything else is copied ----
+  {
+    name: 'copy: the same lawyer with נאמן למקור',
+    group: 'copy',
+    turns: [
+      { text: 'משה כהן עו"ד מ.ר. 12345', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['משה כהן, עו"ד', 'מ.ר. 12345'] } },
+      { text: 'נאמן למקור', copy: true, want: { outcome: 'ok', has: [/משה כהן/, 'מ.ר. 12345', /נאמן למקור/] } },
+    ],
+  },
+  // the number is the one the owner gave for this case; it fails the check digit, so the bot also asks about it - the
+  // case is about the lines only
+  {
+    name: 'copy: a company stamp for another person and role',
+    group: 'copy',
+    turns: [
+      { text: 'דני לוי, מנהל מכירות, אלפא בע"מ ח.פ. 512345678', want: { outcome: 'ok', has: [/דני לוי/, /מנהל מכירות/, /אלפא/, /512345678/] } },
+      { text: 'דנה כהן, מנהלת חשבונות', copy: true, want: { outcome: 'ok', has: [/דנה כהן/, /מנהלת חשבונות/, /אלפא/, /512345678/], not: [/דני לוי/, /מנהל מכירות/] } },
+    ],
+  },
+
+  // ---- a question about the shop on an existing stamp: answered from the shop's facts, the stamp as it was ----
+  {
+    name: 'store: when is it ready and can it be picked up today',
+    group: 'store',
+    turns: [
+      { text: 'חותמת לעו"ד דוד לוי, מ.ר. 48213', want: { outcome: 'ok', tmpl: 'lawyer', lines: ['דוד לוי, עו"ד', 'מ.ר. 48213'] } },
+      { text: 'מתי זה מוכן? אפשר לאסוף היום?', want: { outcome: 'chat', same: true, say: /איסוף|לאסוף|היום/ } },
+    ],
+  },
 ]

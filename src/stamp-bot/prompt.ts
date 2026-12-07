@@ -7,6 +7,9 @@ import { sourceLines } from './check'
 import { asks, cleanForm, FRAME_KINDS, getTemplate, lockedLook, QR_MAX, WRITTEN,type Form, type Kind, type Level, type Phone, type SlotDef, type Template } from './form'
 import { ICONS, ICON_NAMES } from './icons'
 import { INK_COLORS } from '@/designer/types'
+import { SITE } from '@/lib/config'
+import { formatPrice } from '@/lib/format'
+import { DEFAULT_RULES } from '@/lib/pricing'
 import { ICON_POS_LABELS, INK_NAMES, KINDS, KIND_NAMES, sizeName } from './kinds'
 import { families } from './families'
 
@@ -60,18 +63,52 @@ function lookText(form: Form) {
   )
 }
 
+// the note on a message that asks for a NEW stamp starting from <stamp> (the card's "עוד חותמת עם הפרטים האלה")
+const COPY_NOTE = `This message asks for a NEW stamp that starts from the lines in <stamp>. The message says what is different on the new stamp:
+- a new person's name replaces the line of the name;
+- a new role or position replaces the line of the role;
+- a new phrase (such as "נאמן למקור") is added as a line of its own;
+- every other line is copied exactly as it is in <stamp>.
+"text" is ALL the lines of the new stamp.`
+
 // the lines on the stamp now, its fields and its look, the last messages, the new message.
-// every request goes to a fresh process, so it carries all the model needs
-export function extractRequest(prev: Form | null, history: Said[], message: string): string {
+// every request goes to a fresh process, so it carries all the model needs.
+// copy = the message asks for a new stamp that starts from prev (the note above). store = the shop's facts
+// (storeFacts), for a question that is not about the stamp. both stay out of the system prompt and its examples: the
+// process pools are keyed by the system prompt's text (proc.ts), and the facts change with the admin's settings
+export function extractRequest(prev: Form | null, history: Said[], message: string, extra: { copy?: boolean; store?: string } = {}): string {
   const convo = history.slice(-HISTORY).map((m) => `${m.role === 'ai' ? 'you' : 'customer'}: ${m.text}`)
   const lines = prev ? bullets(sourceLines(prev), '(no lines yet)') : 'none - a new stamp'
   return [
+    ...(extra.store ? [`<store>\n${extra.store}\n</store>`] : []),
+    ...(prev && extra.copy ? [`<copy>\n${COPY_NOTE}\n</copy>`] : []),
     `<stamp>\n${lines}\n</stamp>`,
     ...(prev && missing(prev).length ? [`<missing>\n${bullets(missing(prev), '')}\n</missing>`] : []),
     `<fields>\n${bullets(prev?.fields ?? [], 'none')}\n</fields>`,
     `<look>\n${prev ? lookText(prev) : 'a new stamp: the defaults'}\n</look>`,
     `<conversation>\n${convo.length ? convo.join('\n') : 'none'}\n</conversation>`,
     `<message>\n${message}\n</message>`,
+  ].join('\n')
+}
+
+// the shop's facts for a question that is not about the stamp ("מתי מוכן", "אפשר לאסוף היום", "איפה אתם", "כמה עולה
+// משלוח"), as the site states them now: the contact details and the active delivery methods are the live settings (the
+// caller awaits them first: serve.ts settings), the production time is the home page's promise (docs/HOME_PAGE.md), the
+// pickup line is the FAQ's (lib/faq.ts). the stamp's own price is on its card. nothing here about refunds: their terms
+// were never given
+export function storeFacts(): string {
+  const ship = DEFAULT_RULES.shipping.map((m) => {
+    const free = m.freeFrom != null && m.price > 0 ? ` (חינם בהזמנה מ-${formatPrice(m.freeFrom)})` : ''
+    return `  - ${m.label}: ${m.price > 0 ? formatPrice(m.price) : 'חינם'}${free} · ${m.eta}`
+  })
+  return [
+    `- כתובת: ${SITE.address}`,
+    `- שעות פעילות: ${SITE.hours}`,
+    `- טלפון: ${SITE.phone}`,
+    '- החותמות מוכנות תוך 2 דקות',
+    ...(DEFAULT_RULES.shipping.some((m) => m.id === 'pickup') ? ['- באיסוף עצמי אפשר לקבל את החותמת עוד באותו יום'] : []),
+    ...(ship.length ? ['- דרכי משלוח:', ...ship] : []),
+    '- מחיר החותמת: המחיר כתוב בכרטיס',
   ].join('\n')
 }
 
@@ -157,6 +194,7 @@ You do NOT design the stamp and you do NOT decide what kind of stamp it is. You 
 - <look>: the look now, and what of it this kind of stamp fixes.
 - <conversation>: the last messages, for context only.
 - <message>: the customer's new message. This is what you read.
+- <store>: the shop's facts - address, hours, phone, delivery, when a stamp is ready. Only for questions about the shop (below).
 
 # Reply format
 One JSON object and nothing else - no text before or after it, no markdown fences:
@@ -183,6 +221,11 @@ One JSON object and nothing else - no text before or after it, no markdown fence
 - A comma separates only when the words on each side of it are a detail of their own. A comma inside one name or one phrase is part of it and stays in its line: the items of a list the customer closes with ו or & are one name, and so are words after a comma that do not stand alone as a detail. Words the customer wrote together with no separator stay together on one line, even when they look like a name followed by a profession or a number: "עורך דין משה יבגי זקן 335485" is one line. Which detail is which is not your job.
 - Lines to fill in by hand are fields, not text: "עם מקום לתאריך" gives fields ["תאריך"], "עם תאריך וחתימה" gives ["תאריך", "חתימה"]. Every one the customer names.
 - You never choose a template and never sort the lines into a layout. Never write a word that is not in the message, in the customer's messages in <conversation>, or in <stamp>.
+- A detail the customer refers to but never gave - it is not in the message, in <conversation> or in <stamp> ("עם הכתובת של המשרד", and no address anywhere): never invent it. text null, and "say" asks for it in one short question ("מה הכתובת של המשרד?").
+
+# Questions about the shop
+A question that is not about what is on the stamp ("מתי זה מוכן?", "אפשר לאסוף היום?", "איפה אתם?", "כמה עולה משלוח?", "כמה זה עולה?") is answered in "say" only, in one or two short Hebrew sentences, ONLY from the facts in <store>; text null, look {}.
+Anything <store> does not say (refunds, returns, invoices, whether a stamp is legally valid, anything else): "say" that a representative will answer at the phone number in <store>, and give the number. Never state refund or return terms, and never add a fact that is not in <store>.
 
 # The look
 Only the keys the customer asks to change - never your idea. Never a key that <look> says is fixed: then "say" that it is not possible for this kind of stamp, and change nothing.

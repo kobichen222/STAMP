@@ -121,7 +121,9 @@ export type Form = {
 export type Block = { slot: Slot; text: string; ph?: boolean; parts?: string[] }
 
 // what goes between the browser, the server and the model
-export type Msg = { role: 'user' | 'ai'; text: string; form?: string; svg?: string; secs?: number } // form = the form as JSON: after the turn (ai), as the customer saw it (user)
+// form = the form as JSON: after the turn (ai), as the customer saw it (user). copy = a customer message that asks for a
+// NEW stamp starting from `form` ("עוד חותמת עם הפרטים האלה"): its text says what is different on the new one
+export type Msg = { role: 'user' | 'ai'; text: string; form?: string; svg?: string; secs?: number; copy?: boolean }
 export type LookShot = { id: string; label: string; svg: string } // svg '' = this look cannot hold this text
 export type Shown = {
   svg: string

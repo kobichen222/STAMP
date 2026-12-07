@@ -127,7 +127,9 @@ async function runCase(c: Case, trace: Trace): Promise<CaseResult> {
       form = readForm(JSON.stringify(f))
     }
     const sent = form
-    msgs.push({ role: 'user', text: turn.text, form: sent ? JSON.stringify(sent) : undefined })
+    // "עוד חותמת עם הפרטים האלה": a new card, its conversation only this message, from the stamp so far
+    if (turn.copy) msgs.length = 0
+    msgs.push({ role: 'user', text: turn.text, form: sent ? JSON.stringify(sent) : undefined, ...(turn.copy ? { copy: true } : {}) })
     let t: TurnTrace
     try {
       t = await trace(msgs.map((m) => ({ ...m })))

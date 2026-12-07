@@ -39,9 +39,10 @@ import { walkedKind } from './draw'
 export type Outcome = 'ok' | 'look' | 'chat' | 'none' | 'unread'
 // ok = content placed (maybe with a look change). look = only the look changed. chat = nothing changed, Extracted.say
 // is the answer. none = a new stamp with nothing on it that can be printed. unread = station 1's reply is not usable
-export type Turned = { say: string; form: Form | null; prev: Form | null; outcome: Outcome; text: string[]; left: string[]; why: string }
+export type Turned = { say: string; form: Form | null; prev: Form | null; outcome: Outcome; text: string[]; left: string[]; why: string; same: boolean }
 // text = the clean text of station 1 ([] when none). left = the customer's words that did not get onto the stamp.
-// why = for the log and the evals: which check failed and on which words
+// why = for the log and the evals: which check failed and on which words. same = the stamp did not change this turn:
+// form is the one the customer sent (a 'chat' answer, or a refusal that keeps the stamp as it was)
 export type Miss = { at: string; outcome: Outcome; message: string; text: string[]; tmpl: string; why: string }
 export type Stations = { extract: (req: string) => Promise<string>; place: (req: string) => Promise<string>; log?: (m: Miss) => void }
 
@@ -370,9 +371,15 @@ function printable(form: Form): Form {
 // maybe in the editor's "exactly as I wrote it" mode - the same flow applies, its lines are sourceLines(prev)).
 // st = the two stations, each sends one request text to the model and returns its raw answer.
 // start = what a NEW stamp starts with: on = the slug of the product the customer came from (the home page's ?on=),
-// untrusted - cleanForm keeps it only when the bot can draw that product. a stamp that exists carries its own
-export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown } = {}): Promise<Turned | { err: string }> {
-  const clean = msgs.slice(-60).map((m): Msg => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text ?? '').slice(0, MAX_TEXT), form: typeof m.form === 'string' ? m.form : undefined }))
+// untrusted - cleanForm keeps it only when the bot can draw that product. a stamp that exists carries its own.
+// store = the shop's facts (prompt.ts storeFacts), sent with station 1's request for a question that is not about the
+// stamp; '' = none.
+// a last message with `copy` asks for a NEW stamp that starts from its form: station 1 is told so, and from there it is
+// a turn on that form like any other (the new stamp keeps the form's product, look and confirmed numbers)
+export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown; store?: string } = {}): Promise<Turned | { err: string }> {
+  const clean = msgs.slice(-60).map(
+    (m): Msg => ({ role: m.role === 'ai' ? 'ai' : 'user', text: String(m.text ?? '').slice(0, MAX_TEXT), form: typeof m.form === 'string' ? m.form : undefined, ...(m.role !== 'ai' && m.copy === true ? { copy: true } : {}) }),
+  )
   const last = clean.at(-1)
   if (!last || last.role !== 'user' || !last.text.trim()) return { err: 'לא התקבלה הודעה' }
   // the form on the new message; when the browser sent none, the latest one in the conversation
@@ -381,7 +388,7 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
   const asked = history.findLast((m) => m.role === 'ai')?.text ?? ''
 
   // STATION 1
-  const ex = readExtracted(parseObj(await st.extract(extractRequest(prev, history, last.text))))
+  const ex = readExtracted(parseObj(await st.extract(extractRequest(prev, history, last.text, { copy: !!prev && last.copy === true, store: start.store ?? '' }))))
   if (!ex) return { err: 'קלוד החזיר תשובה שלא ניתן לקרוא, נסה שוב' }
 
   const prevText = sourceLines(prev)
@@ -414,7 +421,8 @@ export async function runTurn(msgs: Msg[], st: Stations, start: { on?: unknown }
         st.log?.({ at: new Date().toISOString(), outcome, message: last.text, text: said, tmpl, why })
       } catch {} // the log never fails the turn
     }
-    return { say: [say, badQuestion(form)].filter(Boolean).join(' '), form, prev, outcome, text: said, left, why }
+    // the stamp did not change: a 'chat' answer or a refusal hands back the very form the customer sent
+    return { say: [say, badQuestion(form)].filter(Boolean).join(' '), form, prev, outcome, text: said, left, why, same: !!form && form === prev }
   }
   // the stamp stays exactly as it was
   const refuse = (outcome: 'none' | 'unread', why: string, tmpl = '') => done(outcome, prev, SAY[outcome], why, tmpl)

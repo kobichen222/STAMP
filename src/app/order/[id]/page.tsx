@@ -16,6 +16,7 @@ import { declineReason } from '@/server/payment-log';
 import { isIsraeliMobile, normalizePhone, toInternational } from '@/lib/phone';
 import { ApprovalBox, CopyOrderId, OrderConfirmation, PaymentWatcher, PayNow, PrintButton } from './OrderActions';
 import { PurchaseEvent } from '@/components/analytics/PurchaseEvent';
+import { ReorderButton } from '@/components/ReorderButton';
 
 export const metadata: Metadata = { title: 'ההזמנה שלי', robots: { index: false } };
 export const dynamic = 'force-dynamic';
@@ -198,6 +199,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
           מעקב אחר ההזמנה
         </Link>
         <PrintButton />
+        <ReorderButton id={order.id} token={order.token} />
         <Link href="/account/" className="text-link">
           האזור שלי
         </Link>
