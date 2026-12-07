@@ -1,0 +1,293 @@
+<title>כרטיס החותמת המחודש</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
+<style>
+/* Layout: one reading column; each proposal is a framed "screen" of the real site, today above, proposed below. */
+:root {
+  --bg: #f3f5f9;
+  --fg: #0b1426;
+  --fg-2: #3a4558;
+  --muted: #5b6678;
+  --rule: #dfe4ec;
+  --panel: #ffffff;
+  --accent: #2457ff;
+  --accent-soft: #e8eeff;
+  --old: #b4232f;
+  --new: #0f7a40;
+  /* the site itself, as the customer sees it: fixed, it is a picture of a light page */
+  --s-ink: #0b1426;
+  --s-muted: #5b6678;
+  --s-line: #e3e8ef;
+  --s-surface: #f5f7fa;
+  --s-blue: #2457ff;
+  --s-blue-50: #eef3ff;
+  --s-paper: #fdfcf8;
+  --s-white: #ffffff;
+  --font: "Heebo", "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1320; --fg: #e8ecf4; --fg-2: #b9c2d3; --muted: #8e99ad; --rule: #273047; --panel: #161d2e;
+    --accent: #7d9bff; --accent-soft: #1d2848; --old: #ff7d86; --new: #5fd394; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1320; --fg: #e8ecf4; --fg-2: #b9c2d3; --muted: #8e99ad; --rule: #273047; --panel: #161d2e;
+  --accent: #7d9bff; --accent-soft: #1d2848; --old: #ff7d86; --new: #5fd394; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 16px; line-height: 1.6; direction: rtl; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 80px; }
+h1 { font-size: clamp(30px, 5vw, 44px); font-weight: 800; line-height: 1.15; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 26px; font-weight: 800; margin: 0 0 6px; text-wrap: balance; }
+h3 { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
+p { margin: 0; }
+.lede { color: var(--fg-2); max-width: 62ch; font-size: 18px; }
+section { margin-top: 56px; }
+.sub { color: var(--muted); max-width: 64ch; margin-bottom: 20px; }
+
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 28px; }
+.answer { background: var(--panel); border: 1px solid var(--rule); border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.answer .q { font-weight: 700; font-size: 17px; }
+.answer p { color: var(--fg-2); }
+.answer .verdict { color: var(--fg); font-weight: 500; }
+
+.frame-label { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 10px; font-weight: 700; }
+.frame-label .tag { font-size: 13px; font-weight: 700; padding: 1px 10px; border-radius: 999px; }
+.tag.old { color: var(--old); border: 1px solid var(--old); }
+.tag.new { color: var(--new); border: 1px solid var(--new); }
+.frame-label .note { font-weight: 400; color: var(--muted); font-size: 14px; }
+.scroll { overflow-x: auto; border-radius: 18px; border: 1px solid var(--rule); background: var(--s-white); }
+.screen { min-width: 900px; padding: 24px 28px 28px; background: var(--s-white); color: var(--s-ink); font-size: 14px; line-height: 1.45; }
+
+/* ---------- the site's own pieces ---------- */
+.sent-old { color: var(--s-muted); font-size: 13px; max-width: 300px; margin-bottom: 10px; }
+.sent-new { display: flex; justify-content: flex-start; margin-bottom: 10px; }
+.sent-new span { background: var(--s-surface); color: var(--s-ink); border-radius: 16px 16px 4px 16px; padding: 7px 14px; font-size: 14px; max-width: 520px; }
+.card { border: 1px solid var(--s-line); border-radius: 20px; padding: 20px; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 32px; align-items: start; background: var(--s-white); }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.head { display: flex; align-items: baseline; gap: 12px; }
+.head b { font-size: 19px; }
+.head .size { font-size: 18px; font-weight: 400; }
+.head .price { margin-inline-start: auto; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.paper { height: 200px; background: var(--s-paper); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; }
+.paper .n { font-size: 22px; font-weight: 700; }
+.paper .l { font-size: 17px; }
+.paper .d { font-size: 22px; color: #555d6b; margin: 4px 0 10px; letter-spacing: .5px; }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: 14px; }
+.links a { color: var(--s-blue); text-decoration: none; }
+.links .rm { color: var(--s-muted); margin-inline-start: auto; }
+.links.old a.hl { background: #dbe6ff; }
+.box { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--s-line); border-radius: 12px; padding: 6px 6px 6px 6px; padding-inline-start: 12px; background: var(--s-white); }
+.box .ph { flex: 1; color: #8a93a3; font-size: 14px; padding-block: 6px; min-width: 0; }
+.box .typed { flex: 1; color: var(--s-ink); font-size: 14px; padding-block: 6px; min-width: 0; }
+.box .typed::after { content: ""; display: inline-block; width: 1px; height: 16px; background: var(--s-ink); vertical-align: -3px; margin-inline-start: 1px; }
+.box.focus { border-color: var(--s-blue); box-shadow: 0 0 0 4px rgba(36, 87, 255, .1); }
+.send { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: #d5dbe5; color: #fff; }
+.send.on { background: var(--s-blue); }
+.send svg { width: 15px; height: 15px; }
+.copybox { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--s-line); padding-top: 12px; }
+.copybox .top { display: flex; align-items: baseline; font-size: 14px; font-weight: 500; }
+.copybox .top a { margin-inline-start: auto; color: var(--s-muted); font-weight: 400; text-decoration: none; }
+.question { font-size: 16px; color: var(--s-ink); }
+
+.opts { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--s-line); align-items: center; }
+.row:last-child { border-bottom: 0; }
+.row > span { color: var(--s-muted); font-size: 14px; }
+.chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.chip { height: 40px; border: 1px solid var(--s-line); border-radius: 10px; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
+.chip .df { margin-inline-start: auto; color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.chip.on { background: var(--s-blue-50); color: var(--s-blue); border-color: transparent; }
+.inks { display: flex; align-items: center; gap: 14px; }
+.ink { width: 28px; height: 28px; border-radius: 50%; }
+.ink.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--s-ink); }
+.qty { display: flex; align-items: center; gap: 16px; }
+.stepper { display: flex; align-items: center; gap: 18px; border: 1px solid var(--s-line); border-radius: 999px; padding: 6px 16px; font-size: 16px; }
+.tiers { color: var(--s-muted); font-size: 13px; }
+
+/* states row */
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.state { background: var(--panel); border: 1px solid var(--rule); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.state > p { color: var(--fg-2); font-size: 14px; }
+.state .mini { background: var(--s-white); color: var(--s-ink); border-radius: 14px; border: 1px solid var(--s-line); padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.45; }
+.state .mini .paper { height: 130px; }
+.state .mini .paper .n { font-size: 17px; }
+.state .mini .paper .l, .state .mini .paper .d { font-size: 14px; margin: 0; }
+
+/* phone */
+.phone-wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.phone { width: 360px; max-width: 100%; border: 1px solid var(--rule); border-radius: 28px; background: var(--s-white); color: var(--s-ink); padding: 18px 14px; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 12px; }
+.phone .card { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.phone .paper { height: 150px; }
+.phone .row { grid-template-columns: 1fr; gap: 6px; }
+.phone .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.phone-notes { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 12px; color: var(--fg-2); }
+
+/* changes */
+.changes { display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+.change { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+.change .what { font-weight: 700; }
+.change .what small { display: block; font-weight: 400; color: var(--muted); font-size: 14px; margin-top: 2px; }
+.change .why { color: var(--fg-2); }
+.kept { color: var(--fg-2); display: flex; flex-direction: column; gap: 8px; }
+.kept li { margin: 0; }
+ul.kept { padding-inline-start: 20px; margin: 0; }
+@media (max-width: 640px) { .change { grid-template-columns: 1fr; } .screen { padding: 16px; } }
+</style>
+
+<div class="wrap">
+  <h1>כרטיס החותמת המחודש</h1>
+  <p class="lede">הכרטיס של התאריכון של אברהם פיירשטיין, כמו שהוא היום וכמו שהוא יכול להיראות: תיבת התיקון פתוחה תמיד מתחת לחותמת, שתי פעולות ברורות בשורה אחת, וההודעה של הלקוח נראית כמו הודעה.</p>
+
+  <div class="answers">
+    <div class="answer">
+      <div class="q">"עוד חותמת עם הפרטים האלה" זה שכפול?</div>
+      <p>לא בדיוק. הלחיצה פותחת תיבה בתחתית הכרטיס, והלקוח כותב בה מה שונה, למשל שם של שותף. רק אחרי השליחה הבוט מכין כרטיס חדש מהטופס של החותמת הזו, עם השינוי, והחותמת המקורית נשארת. בלי טקסט לא נוצר כלום, כי אותה חותמת פעמיים היא בעצם כמות 2.</p>
+      <p class="verdict">הפעולה נכונה, השם לא מסביר אותה. ההצעה: "עוד חותמת דומה", והתיבה שלה נפתחת מתחת לקישור ולא בתחתית הכרטיס.</p>
+    </div>
+    <div class="answer">
+      <div class="q">תיבת התיקון צריכה להיות פתוחה תמיד?</div>
+      <p>כן. היום "תיקון" הוא קישור שפותח תיבה, והלקוח צריך לנחש שזה המקום לבקש שינוי. הבחירה של דגם, דיו וכמות כבר פתוחה תמיד (החלטה מ-28.11.2026), ותיבה פתוחה היא אותו עיקרון. היא גם פותרת קפיצה: כשהבוט שואל, התיבה כבר שם.</p>
+      <p class="verdict">ההצעה: תיבה שקטה של שורה אחת מתחת לחותמת, חץ אפור שמתכחל רק כשיש טקסט, והקישור "תיקון" יורד.</p>
+    </div>
+  </div>
+
+  <section>
+    <h2>המחשב: לפני ואחרי</h2>
+    <p class="sub">צד ימין של הכרטיס הוא מה שמשתנה. האפשרויות בצד שמאל נשארות כמו שהן.</p>
+
+    <div class="frame-label"><span class="tag old">היום</span><span class="note">ארבעה קישורים בשתי שורות, ו"הסרה" נשארת לבד בשורה השנייה</span></div>
+    <div class="scroll"><div class="screen">
+      <p class="sent-old">חותמת תאריכון עורך דין אברהם פיירשטיין 324546<br>נתן 10 רמת גן</p>
+      <div class="card">
+        <div class="col">
+          <div class="head"><b>תאריכון <span class="size">· 60×40 מ״מ</span></b><span class="price">₪151.05</span></div>
+          <div class="paper"><span class="n">אברהם פיירשטיין, עו״ד</span><span class="l">מ.ר. 324546</span><span class="d">05.12.2026</span><span class="l">נתן 10 רמת גן</span></div>
+          <div class="links old"><a>תיקון</a><a class="hl">עוד חותמת עם הפרטים האלה</a><a>צירוף לוגו או חתימה</a><a class="rm">הסרה</a></div>
+        </div>
+        <div class="opts" data-opts></div>
+      </div>
+    </div></div>
+
+    <div class="frame-label"><span class="tag new">מוצע</span><span class="note">התיבה פתוחה, שתי פעולות ו"הסרה" בשורה אחת</span></div>
+    <div class="scroll"><div class="screen">
+      <div class="sent-new"><span>חותמת תאריכון עורך דין אברהם פיירשטיין 324546 נתן 10 רמת גן</span></div>
+      <div class="card">
+        <div class="col">
+          <div class="head"><b>תאריכון <span class="size">· 60×40 מ״מ</span></b><span class="price">₪151.05</span></div>
+          <div class="paper"><span class="n">אברהם פיירשטיין, עו״ד</span><span class="l">מ.ר. 324546</span><span class="d">05.12.2026</span><span class="l">נתן 10 רמת גן</span></div>
+          <div class="box"><span class="ph">מה לשנות בחותמת? למשל: להוסיף טלפון</span><span class="send" data-arrow></span></div>
+          <div class="links"><a>עוד חותמת דומה</a><a>צירוף לוגו או חתימה</a><a class="rm">הסרה</a></div>
+        </div>
+        <div class="opts" data-opts></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section>
+    <h2>התיבה בכל מצב</h2>
+    <p class="sub">רק העמודה של החותמת, 300 פיקסלים כמו בכרטיס. שום דבר לא זז ממקומו בין המצבים: התיבה תמיד מתחת לחותמת.</p>
+    <div class="states">
+      <div class="state">
+        <h3>במנוחה</h3>
+        <p>שורה אחת, מסגרת דקה, חץ אפור. היא שם, אבל לא מתחרה בתיבה הראשית שבראש הדף.</p>
+        <div class="mini" data-mini="rest"></div>
+      </div>
+      <div class="state">
+        <h3>הלקוח כותב</h3>
+        <p>המסגרת מתכחלת, החץ נצבע. Enter שולח במחשב, כמו היום.</p>
+        <div class="mini" data-mini="typing"></div>
+      </div>
+      <div class="state">
+        <h3>הבוט שאל</h3>
+        <p>השאלה מעל התיבה, בצבע הטקסט הרגיל. התיבה לא נפתחת, היא כבר פתוחה, ורק הרמז שבה מתחלף.</p>
+        <div class="mini" data-mini="question"></div>
+      </div>
+      <div class="state">
+        <h3>עוד חותמת דומה</h3>
+        <p>התיבה של החותמת החדשה נפתחת מתחת לקישור, עם "ביטול". הכרטיס החדש נוצר רק אחרי השליחה, מתחת לזה.</p>
+        <div class="mini" data-mini="copy"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>הטלפון</h2>
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="sent-new" style="margin:0"><span>חותמת תאריכון עורך דין אברהם פיירשטיין 324546 נתן 10 רמת גן</span></div>
+        <div class="card">
+          <div class="head"><b>תאריכון <span class="size">· 60×40</span></b><span class="price">₪151.05</span></div>
+          <div class="paper"><span class="n">אברהם פיירשטיין, עו״ד</span><span class="l">מ.ר. 324546</span><span class="d">05.12.2026</span><span class="l">נתן 10 רמת גן</span></div>
+          <div class="box"><span class="ph">מה לשנות בחותמת? למשל: להוסיף טלפון</span><span class="send" data-arrow></span></div>
+          <div class="opts" data-opts-phone></div>
+          <div class="links" style="border-top:1px solid var(--s-line);padding-top:10px"><a>עוד חותמת דומה</a><a>צירוף לוגו</a><a class="rm">הסרה</a></div>
+        </div>
+      </div>
+      <div class="phone-notes">
+        <p>בטלפון התיבה עולה מיד מתחת לחותמת, לפני האפשרויות. היום טופס התיקון יורד אחרי כל האפשרויות, והלקוח צריך לגלול כדי לראות שנפתח.</p>
+        <p>שורת הפעולות נשארת בתחתית הכרטיס, מעל קו, כמו היום. ברוחב 360 "צירוף לוגו או חתימה" לא נכנס עם השתיים האחרות בשורה אחת, ולכן בטלפון הוא מתקצר ל"צירוף לוגו". זו הצעה: אפשר גם להשאיר את השם המלא ולתת לשורה להישבר.</p>
+        <p>אזור הנגיעה של כל קישור ושל החץ נשאר 44 פיקסלים.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>מה משתנה, ולמה</h2>
+    <div class="changes">
+      <div class="change"><div class="what">תיבת התיקון פתוחה תמיד, מתחת לחותמת<small>הקישור "תיקון" יורד</small></div><div class="why">המקום לבקש שינוי גלוי בלי לנחש. כשהבוט שואל או כשחסר פרט, שום דבר לא נפתח ולא קופץ, כי התיבה כבר שם.</div></div>
+      <div class="change"><div class="what">חץ השליחה אפור עד שיש טקסט<small>ובכרטיס אין כפתור כחול מלא במנוחה</small></div><div class="why">ספר העיצוב: פעולה ראשית אחת במסך. בדף עם שלושה כרטיסים היו נדלקים שלושה עיגולים כחולים ליד החץ של התיבה הראשית.</div></div>
+      <div class="change"><div class="what">"עוד חותמת עם הפרטים האלה" נקרא "עוד חותמת דומה"<small>והתיבה שלו נפתחת מתחתיו, לא בתחתית כל הכרטיס</small></div><div class="why">השם הקצר אומר מה יוצא: חותמת חדשה שדומה לזו. הרמז בתיבה מסביר את השאר ("מה שונה בחותמת החדשה?"). היום התיבה נפתחת ברוחב כל הכרטיס, רחוק מהקישור שפתח אותה.</div></div>
+      <div class="change"><div class="what">שתי פעולות ו"הסרה" בשורה אחת<small>במקום ארבעה קישורים בשתי שורות</small></div><div class="why">"הסרה" חוזרת לקצה השורה, במקום הקבוע שלה. השורה מתקצרת כי "תיקון" ירד והשם של השכפול התקצר.</div></div>
+      <div class="change"><div class="what">ההודעה שנשלחה נראית כמו הודעה<small>בועה אפורה בשורה אחת, במקום טקסט אפור שנשבר באמצע</small></div><div class="why">היום היא נראית כמו הערה שנשכחה מעל הכרטיס. כבועה ברור שזה מה שהלקוח כתב, וממנה יצאו הכרטיסים שמתחתיה.</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>מה נשאר כמו שהוא</h2>
+    <ul class="kept">
+      <li>התיבה הראשית בראש הדף תמיד יוצרת חותמת חדשה, ותיקון נכתב רק בכרטיס.</li>
+      <li>השורות של חותמת, סגנון, דיו וכמות, הכפתורים ומחירי ההפרש שעליהם.</li>
+      <li>השורה מעל החותמת: השם, המידה והמחיר, באותם גדלים.</li>
+      <li>אין טקסט מצב בכרטיס. השאלה של הבוט היא תוכן שעונים עליו, לא מצב.</li>
+      <li>"עוד חותמת דומה" לא יוצרת שום כרטיס לפני שהלקוח כתב מה שונה.</li>
+    </ul>
+  </section>
+</div>
+
+<template id="opts">
+  <div class="row"><span>חותמת</span><div class="chips">
+    <div class="chip"><span>תאריכון 41×24</span><span class="df">−₪38</span></div>
+    <div class="chip"><span>תאריכון 50×30</span><span class="df">−₪28.5</span></div>
+    <div class="chip"><span>תאריכון 50×40</span><span class="df">−₪9.5</span></div>
+    <div class="chip on"><span>✓ תאריכון 60×40</span></div>
+    <div class="chip"><span>תאריכון 75×38</span><span class="df">+₪19</span></div>
+  </div></div>
+  <div class="row"><span>סגנון</span><div class="chips"><div class="chip"><span>רגיל</span></div><div class="chip on"><span>✓ מאוזן</span></div></div></div>
+  <div class="row"><span>דיו</span><div class="inks"><span class="ink on" style="background:#15171c"></span><span class="ink" style="background:#1f45c4"></span><span class="ink" style="background:#c81e32"></span><span class="ink" style="background:#177a3c"></span><span class="ink" style="background:#6b2fb3"></span><span>שחור</span></div></div>
+  <div class="row"><span>כמות</span><div class="qty"><span class="stepper"><span>+</span><b>1</b><span>−</span></span><span class="tiers">2 ומעלה: 5% הנחה · 5 ומעלה: 10% · 10 ומעלה: 15%</span></div></div>
+</template>
+
+<script>
+  const arrow = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>';
+  document.querySelectorAll('[data-arrow]').forEach((el) => { el.innerHTML = arrow; });
+  const tpl = document.getElementById('opts');
+  document.querySelectorAll('[data-opts]').forEach((el) => el.appendChild(tpl.content.cloneNode(true)));
+  document.querySelectorAll('[data-opts-phone]').forEach((el) => {
+    el.appendChild(tpl.content.cloneNode(true));
+    el.querySelectorAll('.tiers').forEach((t) => { t.textContent = '2+: 5% · 5+: 10% · 10+: 15%'; });
+  });
+  const paper = '<div class="paper"><span class="n">אברהם פיירשטיין, עו״ד</span><span class="l">מ.ר. 324546</span><span class="d">05.12.2026</span><span class="l">נתן 10 רמת גן</span></div>';
+  const links = '<div class="links"><a>עוד חותמת דומה</a><a>צירוף לוגו או חתימה</a><a class="rm">הסרה</a></div>';
+  const send = (on) => `<span class="send${on ? ' on' : ''}">${arrow}</span>`;
+  const minis = {
+    rest: paper + `<div class="box"><span class="ph">מה לשנות בחותמת? למשל: להוסיף טלפון</span>${send(false)}</div>` + links,
+    typing: paper + `<div class="box focus"><span class="typed">להוסיף טלפון 03-5551234</span>${send(true)}</div>` + links,
+    question: paper + `<p class="question">איזה מספר טלפון לכתוב בחותמת?</p><div class="box"><span class="ph">כתבו כאן את התשובה</span>${send(false)}</div>` + links,
+    copy: paper + `<div class="box"><span class="ph">מה לשנות בחותמת? למשל: להוסיף טלפון</span>${send(false)}</div>` + links +
+      `<div class="copybox"><div class="top"><span>חותמת חדשה מזו</span><a>ביטול</a></div><div class="box focus"><span class="ph">מה שונה בה? למשל שם אחר או תפקיד</span>${send(false)}</div></div>`,
+  };
+  document.querySelectorAll('[data-mini]').forEach((el) => { el.innerHTML = minis[el.dataset.mini]; });
+</script>
