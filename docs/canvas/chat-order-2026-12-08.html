@@ -210,7 +210,7 @@ section { margin-top: 48px; }
 
 <div class="wrap">
   <h1>ההזמנה כולה בתוך הצ'אט: מהפרטים עד התשלום</h1>
-  <p class="lede">הלקוח כותב את הפרטים, והבוט עונה בחותמת אחת, המומלצת, ובשתי בחירות. משם הכול קורה בשיחה: עוד דוגמאות, עוד חותמת, משלוח, כתובת, שם ותשלום, בלי כרטיסים, בלי סל ובלי דף קופה. אפשר לעבור בין האתר לוואטסאפ בכל צעד: שני המסכים מצוירים מאותה רשימת הודעות, כמו שהבוט יעבוד בלי לדעת באיזה ערוץ הוא מדבר.</p>
+  <p class="lede">הלקוח כותב את הפרטים, והבוט עונה בחותמת אחת, המומלצת, ובשתי בחירות. משם הכול קורה בשיחה: עוד דוגמאות, עוד חותמת, משלוח, אישור של הכתובת והשם שכבר כתובים בחותמת, ותשלום, בלי כרטיסים, בלי סל ובלי דף קופה. אפשר לעבור בין האתר לוואטסאפ בכל צעד: שני המסכים מצוירים מאותה רשימת הודעות, כמו שהבוט יעבוד בלי לדעת באיזה ערוץ הוא מדבר.</p>
 
   <nav class="rail" aria-label="השלבים"><ol class="steps" id="steps"></ol></nav>
 
@@ -251,7 +251,7 @@ section { margin-top: 48px; }
 
   <section>
     <h2>מה הבוט שולח: ארבעה סוגי הודעות</h2>
-    <p class="sub">טקסט, תמונה, עד שלוש בחירות, וקישור. כל ערוץ מצייר אותם בדרך שלו: באתר בועות וכפתורים, בוואטסאפ תמונת PNG וכפתורי תשובה, במייל תמונה ושורות ממוספרות. כפתור הוא רק קיצור של מילים: מי שכותב ״כן״, ״3״ או ״זהו״ מקבל בדיוק מה שמקבל מי שלוחץ, ולכן גם ערוץ בלי כפתורים עובד.</p>
+    <p class="sub">טקסט, תמונה, עד שלוש בחירות, וקישור. כל ערוץ מצייר אותם בדרך שלו: באתר בועות וכפתורים, בוואטסאפ תמונת PNG וכפתורי תשובה, במייל תמונה ושורות ממוספרות. כפתור הוא רק קיצור של מילים: מי שכותב ״כן״, ״3״ או ״זהו״ מקבל בדיוק מה שמקבל מי שלוחץ, ולכן גם ערוץ בלי כפתורים עובד. ומה שהלקוח כבר כתב, כמו שם, כתובת וטלפון שבחותמת, מוצע לו לאישור בלחיצה אחת ולא נשאל שוב.</p>
   </section>
 
   <section>
@@ -302,6 +302,10 @@ function bill(blue) {
 // --- the conversation: one list of messages; both channels draw it.
 // parts: text | stamp | gallery | choices | lines | ships | pay | paid. A message appears from stop `at`.
 // web/wa: what the customer's message says in that channel, when it differs (a tap on the site, a typed number on WhatsApp)
+// everything the customer already wrote is offered back for a yes, never asked again: name, address and phone are on the stamp
+const CONFIRM = "לשלוח אל דנה כהן, רח' הרצל 12, חיפה, טל' 052-1234567?\nלקחתי את הפרטים מהחותמת.";
+const PAYPAGE = 11; // the stop that shows the payment page
+const PAID = 12;
 const GAL = ['מלבן 30', 'מלבן 40', 'מלבן 50', 'מלבן 60', 'עגול 40', 'מרובע 40'];
 const MSGS = [
   { at: 1, me: SAID },
@@ -322,14 +326,12 @@ const MSGS = [
   { at: 7, bot: [{ t: 'lines' }, { t: 'text', v: 'מכל אחת יחידה אחת. רוצה יותר? כתבי למשל ״3 מהעגולה״. מ-2 יחידות מאותה חותמת יש 5% הנחה.' }] },
   { at: 7, bot: [{ t: 'text', v: 'איך לשלוח?' }, { t: 'ships' }] },
   { at: 8, me: { web: 'שליח עד הבית', wa: '2' } },
-  { at: 8, bot: [{ t: 'text', v: 'שליח עד הבית, ₪35, עד 3 ימי עסקים. לאיזו כתובת לשלוח?' }] },
+  { at: 8, bot: [{ t: 'text', v: 'שליח עד הבית, ₪35, עד 3 ימי עסקים.' }, { t: 'text', v: CONFIRM }, { t: 'choices', list: ['כן, לשם', 'לפרטים אחרים'] }] },
   { at: 9, me: 'רגע, את העגולה בכחול' },
-  { at: 9, bot: [{ t: 'text', v: 'צבעתי את העגולה בכחול. דיו כחול מוסיף ₪9.' }, { t: 'stamp', name: 'עגול 40', ink: 'blue' }, { t: 'text', v: 'ועכשיו, לאיזו כתובת לשלוח?' }] },
-  { at: 10, me: 'הרצל 12, חיפה' },
-  { at: 10, bot: [{ t: 'text', web: 'ועל שם מי ההזמנה? כתבי שם וטלפון.', wa: 'ועל שם מי ההזמנה?' }] },
-  { at: 11, me: { web: 'דנה כהן, 052-1234567', wa: 'דנה כהן' } },
-  { at: 11, bot: [{ t: 'pay' }] },
-  { at: 13, bot: [{ t: 'paid' }] },
+  { at: 9, bot: [{ t: 'text', v: 'צבעתי את העגולה בכחול. דיו כחול מוסיף ₪9.' }, { t: 'stamp', name: 'עגול 40', ink: 'blue' }, { t: 'text', v: 'ועכשיו, ' + CONFIRM.split('\n')[0] }, { t: 'choices', list: ['כן, לשם', 'לפרטים אחרים'] }] },
+  { at: 10, me: 'כן, לשם' },
+  { at: 10, bot: [{ t: 'pay' }] },
+  { at: PAID, bot: [{ t: 'paid' }] },
 ];
 
 // --- the stops: where the conversation waits for the customer. wait = what moves it on
@@ -355,13 +357,12 @@ const STOPS = [
   { wait: { type: 'ship', v: 'courier', waType: '2' }, title: 'סיכום, כמות ודרך משלוח',
     body: 'הכמות לא נשאלת: אחת מכל חותמת, ומי שרוצה יותר כותב את זה. שש דרכי המשלוח הן יותר משלושה כפתורים, ולכן הן רשימה ממוספרת עם מחיר. בחרו ״שליח עד הבית״.',
     wa: 'רשימה ממוספרת בטקסט. הלקוחה כותבת ״2״.', open: 'הנחת הכמות היא לכל שורה (src/lib/pricing.ts:155). שתי חותמות שונות, אחת מכל אחת, לא מקבלות אותה.' },
-  { wait: { type: 'type', web: 'רגע, את העגולה בכחול', wa: 'רגע, את העגולה בכחול' }, title: 'כתובת, רק כשהדרך צריכה אותה',
-    body: 'באיסוף עצמי לא שואלים, ובלוקר מספיקה עיר. כאן הלקוחה נזכרת במשהו ומתקנת באמצע. לחצו על החץ.' },
-  { wait: { type: 'type', web: 'הרצל 12, חיפה', wa: 'הרצל 12, חיפה' }, title: 'תיקון באמצע ההזמנה',
-    body: 'הבוט יודע שהוא מחכה לכתובת. ״את העגולה בכחול״ היא לא כתובת, ולכן היא תיקון לחותמת שנקראה בשמה. הבוט מצייר מחדש, אומר כמה זה מוסיף, וחוזר לשאלה שעליה עצר.',
+  { wait: { type: 'type', web: 'רגע, את העגולה בכחול', wa: 'רגע, את העגולה בכחול' }, title: 'מה שכבר ידוע מוצע לאישור, ולא נשאל שוב',
+    body: 'השם, הכתובת והטלפון כתובים בחותמת, ולכן הבוט לא שואל ״לאן לשלוח?״ ו״על שם מי?״: הוא מציע אותם, והלקוחה עונה ״כן״. מי ששולח למקום אחר לוחץ ״לפרטים אחרים״ וכותב. באיסוף עצמי השאלה לא מופיעה, ובלוקר מספיקה עיר. כאן הלקוחה נזכרת במשהו ומתקנת באמצע. לחצו על החץ.',
+    wa: 'גם מספר הוואטסאפ ידוע, ולכן גם חותמת בלי טלפון לא מביאה שאלה על טלפון.' },
+  { wait: { type: 'choice', v: 'כן, לשם' }, title: 'תיקון באמצע ההזמנה',
+    body: 'הבוט יודע שהוא מחכה ל״כן״ או לפרטים אחרים. ״את העגולה בכחול״ היא לא אחד מהם, ולכן היא תיקון לחותמת שנקראה בשמה. הבוט מצייר מחדש, אומר כמה זה מוסיף, וחוזר לשאלה שעליה עצר. בחרו ״כן, לשם״.',
     open: 'השלב שמחליט ״זו תשובה או תיקון״ לא קיים היום: המודל מבחין רק בין שינוי לשאלה (src/stamp-bot/turn.ts:39), וכמות במילים הוא לא קורא בכלל (src/stamp-bot/prompt.ts:38).' },
-  { wait: { type: 'type', web: 'דנה כהן, 052-1234567', wa: 'דנה כהן' }, title: 'שם וטלפון',
-    body: 'באתר שואלים שם וטלפון. מייל לא חובה.', wa: 'הטלפון כבר ידוע, ולכן רק שם.' },
   { wait: { type: 'pay' }, title: 'סיכום וכפתור תשלום',
     body: 'זה הכפתור המלא היחיד בשיחה. ההזמנה נוצרת רק בלחיצה עליו ולא לפני: הזמנה שנוצרה לא משתנה, ובתשלום ידני היא יוצאת לצוות מיד (src/server/orders/service.ts:302, :425-428).',
     wa: 'קישור רגיל. הוא עובד מכל ערוץ, כי דף התשלום צריך רק מספר הזמנה ואסימון.', open: 'לקוחה שיש לה גם פריט בסל האתר תקבל שתי הזמנות. ההצעה: הצ\'אט לא נוגע בסל.' },
@@ -418,12 +419,12 @@ function inputText(view) {
 function renderWeb() {
   const el = document.getElementById('web');
   const bar = `<div class="sitebar"><span class="logo"><b>stamp</b>2go</span><nav><span>כל החותמות</span><span>עורכי דין</span><span>רופאים</span><span>חברות</span></nav><span class="me">האזור שלי</span></div>`;
-  document.getElementById('url').innerHTML = state.stop === 12 ? `${lock}<span>דף התשלום של חברת הסליקה</span>` : `${lock}<span>stamp2go.co.il</span>`;
+  document.getElementById('url').innerHTML = state.stop === PAYPAGE ? `${lock}<span>דף התשלום של חברת הסליקה</span>` : `${lock}<span>stamp2go.co.il</span>`;
   if (state.stop === 0) {
     el.innerHTML = `${bar}<div class="hero"><h4>איזו חותמת להכין לכם?</h4><div class="bigbox"><div class="tx">${esc(SAID)}</div><button class="send ready" data-send aria-label="שליחה">${arrow}</button></div><p class="under">כתבו את הפרטים, ונציג לכם את החותמת</p></div><div class="promises"><span>החותמות מוכנות תוך 2 דקות</span><span>משלוחים לכל הארץ</span><span>החזר כספי מלא</span></div>`;
     return;
   }
-  if (state.stop === 12) { el.innerHTML = bar + webPayPage(); return; }
+  if (state.stop === PAYPAGE) { el.innerHTML = bar + webPayPage(); return; }
   const thread = MSGS.filter((m) => m.at <= state.stop).map((m) => m.me != null
     ? `<div class="sent"><span>${esc(pick(m.me, 'web'))}</span></div>`
     : `<div class="said">${m.bot.map((p) => webPart(p, m)).join('')}</div>`).join('');
@@ -461,11 +462,11 @@ function waBot(msg) {
 function renderWa() {
   const el = document.getElementById('wa');
   const head = `<div class="phead"><span class="av">s2g</span><div><b>stamp2go</b><span>חשבון עסקי</span></div></div>`;
-  const shown = state.stop === 12 ? 11 : state.stop;
+  const shown = state.stop === PAYPAGE ? PAYPAGE - 1 : state.stop;
   const thread = MSGS.filter((m) => m.at <= shown).map((m) => m.me != null
     ? `<div class="wmsg me"><div class="bub">${esc(pick(m.me, 'wa'))}</div></div>` : waBot(m)).join('');
   const t = inputText('wa');
-  const sheet = state.stop === 12 ? `<div class="sheet"><div class="bar"><b>תשלום מאובטח</b>דף התשלום של חברת הסליקה</div><div class="body"><div class="paycard"><h5>הזמנה ${ORDER}</h5><div class="amt">${money(bill(true).total)}</div><div class="slot">כאן נפתח הדף של חברת הסליקה, בתוך הדפדפן של וואטסאפ.</div><button class="btn-primary" data-paid>שולם (הדמיה)</button></div></div></div>` : '';
+  const sheet = state.stop === PAYPAGE ? `<div class="sheet"><div class="bar"><b>תשלום מאובטח</b>דף התשלום של חברת הסליקה</div><div class="body"><div class="paycard"><h5>הזמנה ${ORDER}</h5><div class="amt">${money(bill(true).total)}</div><div class="slot">כאן נפתח הדף של חברת הסליקה, בתוך הדפדפן של וואטסאפ.</div><button class="btn-primary" data-paid>שולם (הדמיה)</button></div></div></div>` : '';
   el.innerHTML = `${head}<div class="pthread" id="pthread">${thread}</div><div class="pinput"><span class="f${t ? '' : ' ph'}">${t ? esc(t) : 'הודעה'}</span><button class="go${t ? ' ready' : ''}" ${t ? 'data-send' : ''} aria-label="שליחה">${arrow}</button></div>${sheet}`;
   const th = document.getElementById('pthread');
   th.scrollTop = th.scrollHeight;
