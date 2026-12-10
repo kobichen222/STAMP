@@ -1,11 +1,11 @@
-# הוראות לקלוד בפרויקט הזה
+# Instructions for Claude in this project
 
-הקובץ מפנה למסמכים שצריך לקרוא לפני שנוגעים בחלק מסוים של האתר.
+This file points to the documents to read before touching a given part of the site.
 
-## לפני עבודה על דף הבית קוראים את המסמך שלו
+## Before working on the home page, read its document
 
-`docs/HOME_PAGE.md` מחזיק את המחקר שעליו הדף נבנה, את ההחלטות שהתקבלו עליו ואת מה שנשאר לשלב הצ'אט. מה שכתוב שם כהחלטה לא נפתח מחדש בלי בקשה.
+`docs/HOME_PAGE.md` holds the research the page was built on, the decisions made about it, and what is left for the chat stage. What is written there as a decision is not reopened unless asked.
 
-## לפני עיצוב של דף שלקוח רואה קוראים את ספר העיצוב
+## Before designing a page a customer sees, read the design book
 
-`docs/DESIGN.md` מחזיק את כללי המראה של האתר, כפי שנכתבו מדף הבית: צבעים, כתב, רצועות, כרטיסים, פעולות ותנועה. דף חדש או דף שמשתנה נבדק מול החלק האחרון שבו. מסכי הניהול אינם חלק ממנו.
+`docs/DESIGN.md` holds the site's look rules, as written from the home page: colors, type, bands, cards, actions and motion. A new page or a page that changes is checked against its last part. The admin screens are not part of it.
