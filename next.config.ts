@@ -12,10 +12,15 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   poweredByHeader: false,
   images: { unoptimized: true },
-  // The server-side production engine reads the stamp fonts from disk.
+  // The server-side production engine reads the stamp fonts from disk, and it
+  // runs from many functions: checkout, the payment callback, admin pages and
+  // the server actions of the designer (saving an edited order stamp). A server
+  // action runs inside the function of the page that calls it, so the fonts
+  // ship with every server function, not only with /api/orders and the admin
+  // order page. Without them, saving a design from /designer/... failed with
+  // ENOENT on heebo-hebrew-400-normal.woff. The fonts are about 400 KB.
   outputFileTracingIncludes: {
-    '/api/orders': ['./public/fonts/stamp/**'],
-    '/admin/orders/[id]': ['./public/fonts/stamp/**'],
+    '/**': ['./public/fonts/stamp/**'],
   },
   async redirects() {
     return [
