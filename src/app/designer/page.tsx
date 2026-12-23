@@ -20,6 +20,7 @@ export default async function DesignerPage() {
   const roundTemplates = TEMPLATES.filter((t) => t.shape === 'round').map((t) => t.id);
   return (
     <Suspense>
+      <h1 className="sr-only">מעצב החותמות – עיצוב חותמת אונליין</h1>
       <DesignerRouter roundTemplates={roundTemplates} rect={<DesignerClient product={rect} products={products} generic />} round={<DesignerClient product={round} products={products} generic />} />
     </Suspense>
   );
