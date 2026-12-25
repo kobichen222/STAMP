@@ -80,7 +80,7 @@ export function pricingRules(): PricingRules {
  * "invalid code" message.
  */
 export async function pricingRulesFor(couponCode?: string): Promise<PricingRules> {
-  await ensureSettings();
+  await ensureSettings(true); // money: always the current prices and coupons
   const rules = pricingRules();
   const code = couponCode?.trim();
   if (!code || rules.coupons.some((c) => c.code.toLowerCase() === code.toLowerCase())) return rules;
@@ -96,7 +96,7 @@ export async function pricingRulesFor(couponCode?: string): Promise<PricingRules
 /** After payment: a personal one-time code for the next order (7%), e-mailed and shown on the tracking page. */
 export async function issueReward(o: Order): Promise<void> {
   if (o.rewardCode) return;
-  await ensureSettings();
+  await ensureSettings(true); // money: always the current prices and coupons
   const rules = pricingRules();
   if (!rules.rewardPct) return;
   const code = `S2G${rules.rewardPct}-${crypto.randomBytes(4).toString('hex').toUpperCase().slice(0, 6)}`;
